@@ -4,6 +4,58 @@ Living handoff for continuing on another Mac. Git and the user's latest
 instructions take precedence. Never commit passwords, tokens, authenticated
 media URLs, private server addresses or signing material here.
 
+## macOS SOURCE profile layout fix — 2026-12-01
+
+- Fixed the follow-up build regression: listRowSpacing is iOS-only and is now
+  confined to that platform. macOS uses a zero-spacing LazyVStack in the profile
+  popover's ScrollView, sharing the same selection/New/delete row content.
+- Mac profile name/Save and popover rows use a compact 28 pt minimum height;
+  connection/profile form rows have no extra vertical list insets. iOS retains
+  its confirmed 44 pt touch targets and compact List presentation.
+- Native macOS and generic iOS builds both passed, as did Git whitespace
+  checks. Mac visual confirmation remains for the user.
+
+## SOURCE profile spacing polish — 2026-12-01
+
+- Following the user's successful profile test, reduced iOS Navidrome Form
+  section spacing to 12 pt and removed the connection buttons' vertical row
+  insets. Profile name and Save rows both use a 44 pt minimum height with zero
+  vertical row insets, making the group shorter and its two halves equal at
+  standard text sizes. Larger accessibility text can still expand naturally.
+- Follow-up: tightened saved-profile popover rows by removing vertical row
+  insets/spacing and scroll-content margins; popup height now follows 44 pt rows
+  plus 8 pt allowance. Selection and delete controls retain their touch targets.
+- The main form’s macOS spacing and all connection/profile behavior are unchanged. Generic iOS
+  build and Git whitespace checks passed; user visual confirmation pending.
+
+## Saved Navidrome SOURCE profiles — 2026-11-30
+
+- Implemented the user's mockup in shared LibraryConnectionView: addresses and
+  credentials in one group, side-by-side Connect/Disconnect, editable inline
+  profile name with Save, double-chevron popover, independent red delete buttons,
+  and New profile as the last list item. No naming or rename dialog.
+- NavidromeConnectionProfile stores metadata in defaults; each saved profile has
+  its own Keychain password. Its UUID is deliberately separate from the verified
+  active connection credential UUID. Selecting/New/Save/Delete are editor-only;
+  Connect verifies and activates, triggering the existing immediate catalog load.
+  Disconnect preserves saved profiles. Failed draft verification preserves the
+  active connection. Existing single connections migrate once, retaining active
+  credentials; malformed profile data is preserved rather than overwritten.
+- Added five regression tests for offline save/rename, field clearing, credential
+  isolation, password-only Connect-before-Save, switching saved servers, restart,
+  legacy migration, deletion while active, disconnect retention, corrupt data,
+  failed verification and cancellation. Full Tools/verify.sh passed with 293
+  main-app tests, iOS device build and 69 Sync tests; the additional server-switch
+  regression subsequently passed separately (294 main-app tests covered total).
+  Signed Debug iOS Simulator build also passed.
+- Native iPhone simulator UI check confirmed Save, saved list/checkmark/red x,
+  New profile clearing all fields and selecting the saved profile restoring them.
+  Used a separate disposable simulator and dummy values, without network Connect
+  or modifying the user's existing simulator/server configuration. Physical
+  device and macOS visual checks remain for the user.
+- The pre-existing project.pbxproj version bump to 2.5 / build 14 belongs to the
+  user and was preserved. No commit, push or Store upload performed.
+
 ## Shared Player source/output typography — 2026-11-25
 
 - User requested both footer information lines scale together, with the longer
