@@ -19,6 +19,9 @@ final class NavidromeConnectionStore: ObservableObject {
     @Published var username = ""
     @Published var password = ""
 
+    @Published private(set) var connectionProfiles: [NavidromeConnectionProfile] = []
+    @Published private(set) var selectedConnectionProfileID: UUID?
+
     @Published private(set) var savedProfile: NavidromeServerProfile?
     @Published private(set) var identity: NavidromeServerIdentity?
     @Published private(set) var homeBaseURL: URL?
@@ -46,13 +49,16 @@ final class NavidromeConnectionStore: ObservableObject {
         let identity: NavidromeServerIdentity
         let homeBaseURL: URL?
         let remoteBaseURL: URL?
+        let connectionProfileID: UUID?
 
         init(
             profile: NavidromeServerProfile,
             identity: NavidromeServerIdentity,
             homeBaseURL: URL?,
-            remoteBaseURL: URL?
+            remoteBaseURL: URL?,
+            connectionProfileID: UUID? = nil
         ) {
+            self.connectionProfileID = connectionProfileID
             self.profile = profile
             self.identity = identity
             self.homeBaseURL = homeBaseURL
@@ -64,6 +70,7 @@ final class NavidromeConnectionStore: ObservableObject {
             case identity
             case homeBaseURL
             case remoteBaseURL
+            case connectionProfileID
         }
 
         init(from decoder: Decoder) throws {
@@ -84,6 +91,7 @@ final class NavidromeConnectionStore: ObservableObject {
                 URL.self,
                 forKey: .remoteBaseURL
             )
+            connectionProfileID = try container.decodeIfPresent(UUID.self, forKey: .connectionProfileID)
         }
     }
 
@@ -98,6 +106,10 @@ final class NavidromeConnectionStore: ObservableObject {
     private let client: any NavidromeIdentifying
     private let reachabilityClient: any NavidromeIdentifying
     private let storageKey = "NavidromeServerConnection.v1"
+    private let profilesStorageKey = "NavidromeConnectionProfiles.v1"
+    private var activeConnectionProfileID: UUID?
+    private var draftCredentialReference: UUID?
+    private var profileStorageIsReadable = true
     private let rendererStorageKey = "NavidromeRendererConnection.v1"
     private var pendingVerificationID: UUID?
     private var pendingVerificationTask: Task<Void, Never>?
@@ -122,10 +134,164 @@ final class NavidromeConnectionStore: ObservableObject {
             session: URLSession(configuration: configuration)
         )
         loadSavedConnection()
+        loadConnectionProfiles()
+    }
+
+    // MARK: - Saved connection profiles (editor only, never playback routing)
+
+    var canSaveConnectionProfile: Bool {
+        guard profileStorageIsReadable, !isConnecting,
+              !serverName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        guard let selected = connectionProfiles.first(where: { $0.id == selectedConnectionProfileID }) else { return true }
+        if serverName.trimmingCharacters(in: .whitespacesAndNewlines) != selected.name
+            || homeServerURL.trimmingCharacters(in: .whitespacesAndNewlines) != (selected.homeURL?.absoluteString ?? "")
+            || remoteServerURL.trimmingCharacters(in: .whitespacesAndNewlines) != (selected.remoteURL?.absoluteString ?? "")
+            || username.trimmingCharacters(in: .whitespacesAndNewlines) != selected.username
+            || !password.isEmpty { return true }
+        guard let reference = draftCredentialReference, reference != selected.id else { return false }
+        return (try? credentialStore.password(for: reference)) != (try? credentialStore.password(for: selected.id))
+    }
+
+    var isDraftConnectionCurrent: Bool {
+        guard isConfigured, let active = savedProfile, password.isEmpty,
+              username.trimmingCharacters(in: .whitespacesAndNewlines) == active.username,
+              homeServerURL.trimmingCharacters(in: .whitespacesAndNewlines) == (homeBaseURL?.absoluteString ?? ""),
+              remoteServerURL.trimmingCharacters(in: .whitespacesAndNewlines) == (remoteBaseURL?.absoluteString ?? ""),
+              let reference = draftCredentialReference else { return false }
+        if reference == active.id { return hasStoredPassword }
+        guard
+              let draftPassword = try? credentialStore.password(for: reference),
+              let activePassword = try? credentialStore.password(for: active.id) else { return false }
+        return draftPassword == activePassword
+    }
+
+    func newConnectionProfile() {
+        cancelPendingVerification()
+        selectedConnectionProfileID = nil
+        draftCredentialReference = nil
+        serverName = ""
+        homeServerURL = ""
+        remoteServerURL = ""
+        username = ""
+        password = ""
+        hasStoredPassword = false
+        errorMessage = nil
+        statusMessage = nil
+    }
+
+    func selectConnectionProfile(_ id: UUID) {
+        guard let profile = connectionProfiles.first(where: { $0.id == id }) else { return }
+        cancelPendingVerification()
+        selectedConnectionProfileID = id
+        draftCredentialReference = id
+        serverName = profile.name
+        homeServerURL = profile.homeURL?.absoluteString ?? ""
+        remoteServerURL = profile.remoteURL?.absoluteString ?? ""
+        username = profile.username
+        password = ""
+        statusMessage = nil
+        errorMessage = nil
+        do { hasStoredPassword = try credentialStore.password(for: id) != nil }
+        catch { hasStoredPassword = false; errorMessage = error.localizedDescription }
+    }
+
+    func saveConnectionProfile() {
+        guard canSaveConnectionProfile else { return }
+        do {
+            let home = try validatedHomeAddress(homeServerURL)
+            let remote = try validatedRemoteAddress(remoteServerURL)
+            guard home != nil || remote != nil else { throw NavidromeConnectionStoreError.addressRequired }
+            let user = username.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !user.isEmpty else { throw NavidromeProfileValidationError.usernameRequired }
+            let id = selectedConnectionProfileID ?? UUID()
+            let profile = NavidromeConnectionProfile(
+                id: id, name: serverName.trimmingCharacters(in: .whitespacesAndNewlines),
+                homeURL: home, remoteURL: remote, username: user
+            )
+            var profiles = connectionProfiles
+            if let index = profiles.firstIndex(where: { $0.id == id }) { profiles[index] = profile }
+            else { profiles.append(profile) }
+            let encoded = try JSONEncoder().encode(profiles)
+            let matchesActive = isDraftConnectionCurrent
+            let storedPassword = try draftCredentialReference.flatMap { try credentialStore.password(for: $0) }
+            let profilePassword = password.isEmpty ? storedPassword : password
+            if let profilePassword { try credentialStore.save(password: profilePassword, for: id) }
+            defaults.set(encoded, forKey: profilesStorageKey)
+            connectionProfiles = profiles
+            selectedConnectionProfileID = id
+            draftCredentialReference = id
+            serverName = profile.name
+            homeServerURL = home?.absoluteString ?? ""
+            remoteServerURL = remote?.absoluteString ?? ""
+            username = user
+            password = ""
+            hasStoredPassword = profilePassword != nil
+            if matchesActive, let active = savedProfile, let identity {
+                activeConnectionProfileID = id
+                try persist(profile: active, identity: identity, homeBaseURL: homeBaseURL, remoteBaseURL: remoteBaseURL)
+            }
+            errorMessage = nil
+            statusMessage = "Connection profile saved."
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    func deleteConnectionProfile(_ id: UUID) {
+        guard profileStorageIsReadable, !isConnecting,
+              connectionProfiles.contains(where: { $0.id == id }) else { return }
+        do {
+            let profiles = connectionProfiles.filter { $0.id != id }
+            let encoded = try JSONEncoder().encode(profiles)
+            // Its credential slot is separate, even when this profile is active.
+            try credentialStore.deletePassword(for: id)
+            if activeConnectionProfileID == id {
+                activeConnectionProfileID = nil
+                if let active = savedProfile, let identity {
+                    try persist(profile: active, identity: identity, homeBaseURL: homeBaseURL, remoteBaseURL: remoteBaseURL)
+                }
+            }
+            defaults.set(encoded, forKey: profilesStorageKey)
+            connectionProfiles = profiles
+            if selectedConnectionProfileID == id { newConnectionProfile() }
+            errorMessage = nil
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    private func loadConnectionProfiles() {
+        do {
+            if let data = defaults.data(forKey: profilesStorageKey) {
+                let profiles = try JSONDecoder().decode([NavidromeConnectionProfile].self, from: data)
+                guard Set(profiles.map(\.id)).count == profiles.count,
+                      !profiles.contains(where: { $0.id == savedProfile?.id }) else {
+                    throw NavidromeConnectionStoreError.invalidSavedProfiles
+                }
+                connectionProfiles = profiles
+                selectedConnectionProfileID = profiles.first(where: { $0.id == activeConnectionProfileID })?.id
+                if let selected = profiles.first(where: { $0.id == selectedConnectionProfileID }) {
+                    serverName = selected.name
+                }
+            } else if let active = savedProfile, let identity {
+                // One-time migration: keep the current connection and its original
+                // Keychain slot intact; give its saved editor copy a separate ID.
+                let id = UUID()
+                let profile = NavidromeConnectionProfile(id: id, name: active.name,
+                    homeURL: homeBaseURL, remoteURL: remoteBaseURL, username: active.username)
+                if let password = try credentialStore.password(for: active.id) {
+                    try credentialStore.save(password: password, for: id)
+                }
+                defaults.set(try JSONEncoder().encode([profile]), forKey: profilesStorageKey)
+                connectionProfiles = [profile]
+                selectedConnectionProfileID = id
+                activeConnectionProfileID = id
+                try persist(profile: active, identity: identity, homeBaseURL: homeBaseURL, remoteBaseURL: remoteBaseURL)
+            }
+        } catch {
+            profileStorageIsReadable = false
+            errorMessage = "Saved connection profiles could not be read. Your active connection has been preserved."
+        }
     }
 
     var isConfigured: Bool {
-        savedProfile != nil && identity != nil && errorMessage == nil
+        savedProfile != nil && identity != nil
     }
 
     @discardableResult
@@ -170,7 +336,7 @@ final class NavidromeConnectionStore: ObservableObject {
                 throw NavidromeProfileValidationError.usernameRequired
             }
 
-            let profileID = savedProfile?.id ?? UUID()
+            let selectedProfileID = selectedConnectionProfileID
             let name = serverName.trimmingCharacters(in: .whitespacesAndNewlines)
             let verifiedHomeURL = try validatedHomeAddress(homeServerURL)
             let verifiedRemoteURL = try validatedRemoteAddress(remoteServerURL)
@@ -178,13 +344,18 @@ final class NavidromeConnectionStore: ObservableObject {
                 throw NavidromeConnectionStoreError.addressRequired
             }
 
+            // Saved profile credentials and active playback credentials never
+            // share a Keychain slot. Save can therefore remain an offline edit.
+            let previousProfileID = savedProfile?.id
+            let profileID = savedProfile?.username == trimmedUsername
+                && homeBaseURL == verifiedHomeURL && remoteBaseURL == verifiedRemoteURL
+                ? (previousProfileID ?? UUID()) : UUID()
             let enteredPassword = password
             let connectionPassword: String
             if !enteredPassword.isEmpty {
                 connectionPassword = enteredPassword
-            } else if let storedPassword = try credentialStore.password(
-                for: profileID
-            ) {
+            } else if let reference = draftCredentialReference,
+                      let storedPassword = try credentialStore.password(for: reference) {
                 connectionPassword = storedPassword
             } else {
                 throw NavidromeConnectionStoreError.passwordRequired
@@ -246,12 +417,11 @@ final class NavidromeConnectionStore: ObservableObject {
                 profile: profile,
                 identity: verifiedIdentity,
                 homeBaseURL: verifiedHomeURL,
-                remoteBaseURL: verifiedRemoteURL
+                remoteBaseURL: verifiedRemoteURL,
+                connectionProfileID: selectedProfileID
             )
 
-            if !enteredPassword.isEmpty {
-                try credentialStore.save(password: enteredPassword, for: profile.id)
-            }
+            try credentialStore.save(password: connectionPassword, for: profile.id)
             defaults.set(
                 try JSONEncoder().encode(connection),
                 forKey: storageKey
@@ -260,6 +430,8 @@ final class NavidromeConnectionStore: ObservableObject {
 
             invalidateReachability()
             savedProfile = profile
+            activeConnectionProfileID = selectedProfileID
+            draftCredentialReference = profile.id
             identity = verifiedIdentity
             homeBaseURL = verifiedHomeURL
             remoteBaseURL = verifiedRemoteURL
@@ -275,6 +447,9 @@ final class NavidromeConnectionStore: ObservableObject {
                 ? "Navidrome connection verified and saved."
                 : "Navidrome connection saved. The other address could not be verified from this network."
             catalogConnectionRevision += 1
+            if let previousProfileID, previousProfileID != profile.id {
+                try? credentialStore.deletePassword(for: previousProfileID)
+            }
         } catch {
             guard pendingVerificationID == verificationID,
                   !Task.isCancelled else { return }
@@ -487,7 +662,8 @@ final class NavidromeConnectionStore: ObservableObject {
                     profile: profile,
                     identity: identity,
                     homeBaseURL: homeBaseURL,
-                    remoteBaseURL: remoteBaseURL
+                    remoteBaseURL: remoteBaseURL,
+                    connectionProfileID: activeConnectionProfileID
                 )
             ),
             forKey: storageKey
@@ -523,6 +699,8 @@ final class NavidromeConnectionStore: ObservableObject {
             )
 
             savedProfile = activeProfile
+            activeConnectionProfileID = connection.connectionProfileID
+            draftCredentialReference = activeProfile.id
             identity = connection.identity
             homeBaseURL = migratedHomeURL
             remoteBaseURL = migratedRemoteURL
@@ -564,6 +742,9 @@ final class NavidromeConnectionStore: ObservableObject {
     }
 
     private func resetFields() {
+        selectedConnectionProfileID = nil
+        activeConnectionProfileID = nil
+        draftCredentialReference = nil
         serverName = ""
         homeServerURL = ""
         remoteServerURL = ""
@@ -590,9 +771,12 @@ nonisolated enum NavidromeConnectionStoreError: LocalizedError, Equatable, Senda
     case addressesDoNotMatch
     case localConnectionRequired
     case serverUnavailable
+    case invalidSavedProfiles
 
     var errorDescription: String? {
         switch self {
+        case .invalidSavedProfiles:
+            "The saved connection profiles could not be read."
         case .passwordRequired:
             "Enter your Navidrome password."
         case .serverNotConfigured:

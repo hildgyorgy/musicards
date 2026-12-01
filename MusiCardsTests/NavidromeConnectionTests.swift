@@ -67,6 +67,231 @@ final class NavidromeConnectionTests: XCTestCase {
     }
 
     @MainActor
+    func testProfilesSaveRenameAndSelectOfflineWithoutChangingActiveConnection() async throws {
+        let suite = "NavidromeProfiles.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let credentials = NavidromeCredentialStoreStub()
+        let identifier = NavidromeIdentifierStub(resultsByHost: ["office.example.com": .success(endpointIdentity)])
+        let store = NavidromeConnectionStore(defaults: defaults, credentialStore: credentials, client: identifier)
+        store.serverName = "Office"
+        store.remoteServerURL = "https://office.example.com"
+        store.username = "listener"
+        store.password = "office-secret"
+        store.saveConnectionProfile()
+        let officeID = try XCTUnwrap(store.selectedConnectionProfileID)
+        XCTAssertNil(store.savedProfile)
+        let offlineCalls = await identifier.requestedHosts
+        XCTAssertTrue(offlineCalls.isEmpty)
+        XCTAssertFalse(store.canSaveConnectionProfile)
+        await store.verifyAndSave()
+        let active = try XCTUnwrap(store.savedProfile)
+        let revision = store.catalogConnectionRevision
+        XCTAssertNotEqual(active.id, officeID)
+        XCTAssertTrue(store.isDraftConnectionCurrent)
+
+        store.serverName = "Work"
+        store.saveConnectionProfile()
+        XCTAssertEqual(store.connectionProfiles.count, 1)
+        XCTAssertEqual(store.connectionProfiles.first?.id, officeID)
+        XCTAssertEqual(store.connectionProfiles.first?.name, "Work")
+        XCTAssertEqual(store.catalogConnectionRevision, revision)
+
+        store.newConnectionProfile()
+        XCTAssertTrue(store.homeServerURL.isEmpty)
+        XCTAssertTrue(store.remoteServerURL.isEmpty)
+        XCTAssertTrue(store.username.isEmpty)
+        XCTAssertTrue(store.password.isEmpty)
+        XCTAssertFalse(store.hasStoredPassword)
+        XCTAssertNil(store.selectedConnectionProfileID)
+        XCTAssertEqual(store.savedProfile, active)
+        store.serverName = "Home"
+        store.remoteServerURL = "https://home.example.com"
+        store.username = "home-user"
+        store.password = "home-secret"
+        store.saveConnectionProfile()
+        let homeID = try XCTUnwrap(store.selectedConnectionProfileID)
+        XCTAssertNotEqual(homeID, officeID)
+        XCTAssertEqual(try store.catalogCredentials().password, "office-secret")
+        XCTAssertEqual(store.catalogConnectionRevision, revision)
+
+        store.selectConnectionProfile(officeID)
+        XCTAssertEqual(store.serverName, "Work")
+        XCTAssertTrue(store.hasStoredPassword)
+        XCTAssertTrue(store.isDraftConnectionCurrent)
+        store.password = "updated-secret"
+        store.saveConnectionProfile()
+        XCTAssertEqual(try credentials.password(for: officeID), "updated-secret")
+        XCTAssertEqual(try store.catalogCredentials().password, "office-secret")
+        XCTAssertFalse(store.isDraftConnectionCurrent)
+        await store.verifyAndSave()
+        XCTAssertEqual(try store.catalogCredentials().password, "updated-secret")
+        XCTAssertTrue(store.isDraftConnectionCurrent)
+
+        // Connecting before Save must still allow a password-only profile update.
+        store.password = "third-secret"
+        await store.verifyAndSave()
+        XCTAssertTrue(store.canSaveConnectionProfile)
+        store.saveConnectionProfile()
+        XCTAssertFalse(store.canSaveConnectionProfile)
+        XCTAssertEqual(try credentials.password(for: officeID), "third-secret")
+        let reloaded = NavidromeConnectionStore(defaults: defaults, credentialStore: credentials, client: identifier)
+        XCTAssertEqual(reloaded.connectionProfiles.count, 2)
+        XCTAssertEqual(reloaded.selectedConnectionProfileID, officeID)
+        XCTAssertEqual(try reloaded.catalogCredentials().password, "third-secret")
+        let json = String(decoding: try XCTUnwrap(defaults.data(forKey: "NavidromeConnectionProfiles.v1")), as: UTF8.self)
+        XCTAssertFalse(json.contains("secret"))
+        XCTAssertFalse(json.contains("password"))
+
+        // Deleting an active saved profile keeps the verified connection alive.
+        store.deleteConnectionProfile(officeID)
+        XCTAssertNil(try credentials.password(for: officeID))
+        XCTAssertTrue(store.isConfigured)
+        XCTAssertEqual(try store.catalogCredentials().password, "third-secret")
+        store.removeServer()
+        XCTAssertFalse(store.isConfigured)
+        XCTAssertEqual(store.connectionProfiles.map(\.id), [homeID])
+        store.selectConnectionProfile(homeID)
+        XCTAssertTrue(store.hasStoredPassword)
+        XCTAssertEqual(store.username, "home-user")
+        XCTAssertEqual(try credentials.password(for: homeID), "home-secret")
+    }
+
+    @MainActor
+    func testSelectingSavedServerUsesItsOwnPasswordAndSwitchesOnlyOnConnect() async throws {
+        let suite = "NavidromeProfileSwitch.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let identifier = NavidromeIdentifierStub(resultsByHost: [
+            "office.example.com": .success(endpointIdentity), "home.example.com": .success(endpointIdentity)
+        ])
+        let credentials = NavidromeCredentialStoreStub()
+        let store = NavidromeConnectionStore(defaults: defaults, credentialStore: credentials, client: identifier)
+        store.serverName = "Office"
+        store.remoteServerURL = "https://office.example.com"
+        store.username = "office"
+        store.password = "office-secret"
+        store.saveConnectionProfile()
+        let officeID = try XCTUnwrap(store.selectedConnectionProfileID)
+        await store.verifyAndSave()
+        let firstActiveID = store.savedProfile?.id
+        let revision = store.catalogConnectionRevision
+        store.newConnectionProfile()
+        store.serverName = "Home"
+        store.remoteServerURL = "https://home.example.com"
+        store.username = "home"
+        store.password = "home-secret"
+        store.saveConnectionProfile()
+        let homeID = try XCTUnwrap(store.selectedConnectionProfileID)
+        store.selectConnectionProfile(officeID)
+        store.selectConnectionProfile(homeID)
+        XCTAssertEqual(store.savedProfile?.baseURL.host, "office.example.com")
+        XCTAssertEqual(store.catalogConnectionRevision, revision)
+        XCTAssertFalse(store.isDraftConnectionCurrent)
+        await store.verifyAndSave()
+        XCTAssertNil(store.errorMessage)
+        XCTAssertEqual(store.savedProfile?.baseURL.host, "home.example.com")
+        XCTAssertNotEqual(store.savedProfile?.id, firstActiveID)
+        XCTAssertEqual(try store.catalogCredentials().password, "home-secret")
+        XCTAssertEqual(store.catalogConnectionRevision, revision + 1)
+        XCTAssertEqual(try credentials.password(for: officeID), "office-secret")
+        XCTAssertTrue(store.isDraftConnectionCurrent)
+        let restored = NavidromeConnectionStore(defaults: defaults, credentialStore: credentials, client: identifier)
+        XCTAssertEqual(restored.selectedConnectionProfileID, homeID)
+        XCTAssertEqual(restored.username, "home")
+        XCTAssertEqual(try restored.catalogCredentials().password, "home-secret")
+    }
+
+    @MainActor
+    func testLegacyConnectionMigratesOnceWithoutChangingPlaybackCredentials() async throws {
+        let suite = "NavidromeProfileMigration.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let credentials = NavidromeCredentialStoreStub()
+        let identifier = NavidromeIdentifierStub(resultsByHost: ["music.example.com": .success(endpointIdentity)])
+        let original = NavidromeConnectionStore(defaults: defaults, credentialStore: credentials, client: identifier)
+        original.serverName = "Existing server"
+        original.remoteServerURL = "https://music.example.com"
+        original.username = "listener"
+        original.password = "legacy-secret"
+        await original.verifyAndSave()
+        let activeID = try XCTUnwrap(original.savedProfile?.id)
+        // Recreate the pre-profiles persisted format (no association key).
+        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(defaults.data(forKey: "NavidromeServerConnection.v1"))) as? [String: Any])
+        legacy.removeValue(forKey: "connectionProfileID")
+        defaults.set(try JSONSerialization.data(withJSONObject: legacy), forKey: "NavidromeServerConnection.v1")
+        let migrated = NavidromeConnectionStore(defaults: defaults, credentialStore: credentials, client: identifier)
+        let profileID = try XCTUnwrap(migrated.connectionProfiles.first?.id)
+        XCTAssertNotEqual(profileID, activeID)
+        XCTAssertEqual(migrated.selectedConnectionProfileID, profileID)
+        XCTAssertEqual(migrated.savedProfile?.id, activeID)
+        XCTAssertEqual(try credentials.password(for: profileID), "legacy-secret")
+        XCTAssertEqual(try migrated.catalogCredentials().password, "legacy-secret")
+        let again = NavidromeConnectionStore(defaults: defaults, credentialStore: credentials, client: identifier)
+        XCTAssertEqual(again.connectionProfiles.map(\.id), [profileID])
+        migrated.deleteConnectionProfile(profileID)
+        let deleted = NavidromeConnectionStore(defaults: defaults, credentialStore: credentials, client: identifier)
+        XCTAssertTrue(deleted.connectionProfiles.isEmpty)
+        XCTAssertTrue(deleted.isConfigured)
+        XCTAssertEqual(try deleted.catalogCredentials().password, "legacy-secret")
+    }
+
+    @MainActor
+    func testFailedProfileConnectionAndCorruptProfileListPreserveActiveConnection() async throws {
+        let suite = "NavidromeProfileFailure.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let credentials = NavidromeCredentialStoreStub()
+        let identifier = NavidromeIdentifierStub(resultsByHost: ["music.example.com": .success(endpointIdentity)])
+        let store = NavidromeConnectionStore(defaults: defaults, credentialStore: credentials, client: identifier)
+        store.remoteServerURL = "https://music.example.com"
+        store.username = "listener"
+        store.password = "active-secret"
+        await store.verifyAndSave()
+        let active = store.savedProfile
+        let revision = store.catalogConnectionRevision
+        store.newConnectionProfile()
+        store.remoteServerURL = "https://unreachable.example.com"
+        store.username = "other"
+        store.password = "bad-secret"
+        await store.verifyAndSave()
+        XCTAssertNotNil(store.errorMessage)
+        XCTAssertEqual(store.savedProfile, active)
+        XCTAssertTrue(store.isConfigured)
+        XCTAssertEqual(store.catalogConnectionRevision, revision)
+        XCTAssertEqual(try store.catalogCredentials().password, "active-secret")
+        let corrupt = Data("not JSON".utf8)
+        defaults.set(corrupt, forKey: "NavidromeConnectionProfiles.v1")
+        let restored = NavidromeConnectionStore(defaults: defaults, credentialStore: credentials, client: identifier)
+        XCTAssertTrue(restored.isConfigured)
+        XCTAssertEqual(try restored.catalogCredentials().password, "active-secret")
+        restored.serverName = "Do not overwrite"
+        restored.saveConnectionProfile()
+        XCTAssertEqual(defaults.data(forKey: "NavidromeConnectionProfiles.v1"), corrupt)
+    }
+
+    @MainActor
+    func testNewProfileCancelsPendingVerificationWithoutRestoringItsDraft() async throws {
+        let suite = "NavidromeProfileCancellation.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let identifier = PausedNavidromeIdentifier()
+        let store = NavidromeConnectionStore(defaults: defaults, credentialStore: NavidromeCredentialStoreStub(), client: identifier)
+        store.remoteServerURL = "https://music.example.com"
+        store.username = "listener"
+        store.password = "secret"
+        let task = try XCTUnwrap(store.beginVerification())
+        await identifier.waitForRequest()
+        store.newConnectionProfile()
+        await identifier.complete(with: endpointIdentity)
+        await task.value
+        XCTAssertNil(store.savedProfile)
+        XCTAssertTrue(store.remoteServerURL.isEmpty)
+        XCTAssertTrue(store.username.isEmpty)
+        XCTAssertFalse(store.isConnecting)
+    }
+
+    @MainActor
     private func savedStore(
         home: String = "", remote: String = "",
         identifier: NavidromeIdentifierStub,

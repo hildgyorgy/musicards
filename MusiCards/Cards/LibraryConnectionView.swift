@@ -18,11 +18,13 @@ struct LibraryConnectionView: View {
         case remoteAddress
         case username
         case password
+        case profileName
     }
 
     @FocusState private var focusedNavidromeField: NavidromeField?
     @State private var selectedSource: LibrarySource = .local
     @State private var isEditingSavedPassword = false
+    @State private var showsConnectionProfiles = false
 
     private var localIsConnected: Bool {
         localLibrary.summary.folderCount > 0
@@ -117,6 +119,9 @@ struct LibraryConnectionView: View {
                 localContent
             }
         }
+        #if os(iOS)
+        .listSectionSpacing(selectedSource == .navidrome ? .custom(12) : .default)
+        #endif
     }
 
     private var sourcePicker: some View {
@@ -255,7 +260,8 @@ struct LibraryConnectionView: View {
             VStack(alignment: .leading, spacing: 6) {
                 navidromeAddressHeading(
                     "Local network address",
-                    isActive: navidromeConnection.endpointState == .local
+                    isActive: navidromeConnection.isDraftConnectionCurrent
+                        && navidromeConnection.endpointState == .local
                         && navidromeConnection.homeServerURL.trimmingCharacters(in: .whitespacesAndNewlines)
                             == navidromeConnection.homeBaseURL?.absoluteString
                 )
@@ -280,7 +286,8 @@ struct LibraryConnectionView: View {
             VStack(alignment: .leading, spacing: 6) {
                 navidromeAddressHeading(
                     "Remote address",
-                    isActive: navidromeConnection.endpointState == .remote
+                    isActive: navidromeConnection.isDraftConnectionCurrent
+                        && navidromeConnection.endpointState == .remote
                         && navidromeConnection.remoteServerURL.trimmingCharacters(in: .whitespacesAndNewlines)
                             == navidromeConnection.remoteBaseURL?.absoluteString
                 )
@@ -301,11 +308,6 @@ struct LibraryConnectionView: View {
                     #endif
                     .focused($focusedNavidromeField, equals: .remoteAddress)
             }
-        } header: {
-            Text("Navidrome server")
-        }
-
-        Section {
             LabeledContent("Username") {
                 TextField(
                     "",
@@ -327,53 +329,97 @@ struct LibraryConnectionView: View {
             LabeledContent("Password") {
                 passwordControl
             }
+        } header: {
+            Text("Navidrome server")
         }
+        .disabled(navidromeConnection.isConnecting)
+        .headerProminence(.increased)
 
         Section {
-            if isSavedNavidromeConnectionCurrent {
-                if navidromeConnection.endpointState == .unavailable {
-                    Button("Reconnect") {
-                        Task { await navidromeConnection.refreshReachableEndpoint() }
-                    }
-                    .frame(maxWidth: .infinity)
-                    .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
-                } else {
-                    Text(navidromeConnection.endpointState == .checking ? "Checking connection…" : "Connected")
-                        .foregroundStyle(.blue)
-                        .frame(maxWidth: .infinity)
-                        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
-                }
-            } else if navidromeConnection.isConnecting {
-                Text("Connecting…")
-                    .foregroundStyle(.blue)
-                    .frame(maxWidth: .infinity)
-                    .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
-            } else {
+            HStack(spacing: 12) {
                 Button {
                     focusedNavidromeField = nil
-                    navidromeConnection.beginVerification()
+                    if isSavedNavidromeConnectionCurrent {
+                        Task { await navidromeConnection.refreshReachableEndpoint() }
+                    } else {
+                        navidromeConnection.beginVerification()
+                    }
                 } label: {
-                    Text("Connect")
+                    Text(connectButtonTitle)
                         .frame(maxWidth: .infinity)
                 }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
                 .tint(.blue)
-                .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
-            }
+                .disabled(navidromeConnection.isConnecting
+                    || (isSavedNavidromeConnectionCurrent && navidromeConnection.endpointState != .unavailable))
 
-            if navidromeConnection.savedProfile != nil {
                 Button(role: .destructive) {
                     focusedNavidromeField = nil
                     isEditingSavedPassword = false
                     navidromeConnection.removeServer()
                 } label: {
-                    Text("Disconnect Navidrome")
-                        .foregroundStyle(.red)
+                    Text("Disconnect")
                         .frame(maxWidth: .infinity)
                 }
-                #if os(macOS)
-                .buttonStyle(.plain)
-                #endif
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .tint(.red)
+                .disabled(!navidromeIsConnected && !navidromeConnection.isConnecting)
             }
+            .listRowBackground(Color.clear)
+            .listRowInsets(sourceControlInsets)
+        }
+
+        Section {
+            HStack {
+                Text("Connection profile")
+                Spacer(minLength: 8)
+                TextField("New profile", text: $navidromeConnection.serverName)
+                    .multilineTextAlignment(.trailing)
+                    .accessibilityLabel("Connection profile name")
+                    .focused($focusedNavidromeField, equals: .profileName)
+                    #if os(iOS)
+                    .autocorrectionDisabled()
+                    #else
+                    .labelsHidden()
+                    #endif
+                Button {
+                    focusedNavidromeField = nil
+                    showsConnectionProfiles = true
+                } label: {
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(minWidth: 28, minHeight: profileControlHeight)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Choose connection profile")
+                .popover(isPresented: $showsConnectionProfiles) {
+                    connectionProfilesList
+                        #if os(iOS)
+                        .presentationCompactAdaptation(.popover)
+                        #endif
+                }
+            }
+            .disabled(navidromeConnection.isConnecting)
+            .frame(minHeight: profileControlHeight)
+            .listRowInsets(sourceControlInsets)
+
+            Button {
+                focusedNavidromeField = nil
+                navidromeConnection.saveConnectionProfile()
+                if navidromeConnection.errorMessage == nil { isEditingSavedPassword = false }
+            } label: {
+                Text("Save")
+                    .frame(maxWidth: .infinity)
+                    .frame(minHeight: profileControlHeight)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(navidromeConnection.canSaveConnectionProfile ? Color.blue : Color.secondary)
+            .disabled(!navidromeConnection.canSaveConnectionProfile)
+            .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+            .listRowInsets(sourceControlInsets)
         } footer: {
             VStack(alignment: .leading, spacing: 12) {
                 if let errorMessage = navidromeConnection.errorMessage {
@@ -439,21 +485,103 @@ struct LibraryConnectionView: View {
         }
     }
 
-    private var isSavedNavidromeConnectionCurrent: Bool {
-        guard navidromeConnection.isConfigured,
-              let profile = navidromeConnection.savedProfile,
-              navidromeConnection.hasStoredPassword,
-              navidromeConnection.password.isEmpty else {
-            return false
+    private var connectButtonTitle: String {
+        if navidromeConnection.isConnecting { return "Connecting…" }
+        guard isSavedNavidromeConnectionCurrent else { return "Connect" }
+        switch navidromeConnection.endpointState {
+        case .unavailable: return "Reconnect"
+        case .checking: return "Checking…"
+        default: return "Connected"
         }
-        return navidromeConnection.homeServerURL.trimmingCharacters(
-            in: .whitespacesAndNewlines
-        ) == (navidromeConnection.homeBaseURL?.absoluteString ?? "")
-            && navidromeConnection.remoteServerURL.trimmingCharacters(
-                in: .whitespacesAndNewlines
-            ) == (navidromeConnection.remoteBaseURL?.absoluteString ?? "")
-            && navidromeConnection.username.trimmingCharacters(
-                in: .whitespacesAndNewlines
-            ) == profile.username
+    }
+
+    private var isSavedNavidromeConnectionCurrent: Bool {
+        navidromeConnection.isDraftConnectionCurrent
+    }
+
+    private var profileControlHeight: CGFloat {
+        #if os(iOS)
+        44
+        #else
+        28
+        #endif
+    }
+
+    private var sourceControlInsets: EdgeInsets {
+        #if os(iOS)
+        EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20)
+        #else
+        EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
+        #endif
+    }
+
+    private var connectionProfilesList: some View {
+        Group {
+            #if os(iOS)
+            List { connectionProfileRows }
+                .listStyle(.plain)
+                .listRowSpacing(0)
+                .contentMargins(.vertical, 0, for: .scrollContent)
+            #else
+            ScrollView {
+                LazyVStack(spacing: 0) { connectionProfileRows }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 4)
+            }
+            #endif
+        }
+        .frame(width: 320, height: min(440, CGFloat(navidromeConnection.connectionProfiles.count + 1) * profileControlHeight + 8))
+    }
+
+    @ViewBuilder
+    private var connectionProfileRows: some View {
+        ForEach(navidromeConnection.connectionProfiles) { profile in
+            HStack(spacing: 8) {
+                Button {
+                    navidromeConnection.selectConnectionProfile(profile.id)
+                    isEditingSavedPassword = false
+                    showsConnectionProfiles = false
+                } label: {
+                    HStack {
+                        Text(profile.name)
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Spacer()
+                        if navidromeConnection.selectedConnectionProfileID == profile.id {
+                            Image(systemName: "checkmark")
+                                .foregroundStyle(Color.accentColor)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: profileControlHeight, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                Button(role: .destructive) {
+                    navidromeConnection.deleteConnectionProfile(profile.id)
+                    isEditingSavedPassword = false
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.red)
+                        .frame(width: profileControlHeight, height: profileControlHeight)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Delete profile \(profile.name)")
+            }
+            .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 12))
+        }
+        Button {
+            navidromeConnection.newConnectionProfile()
+            isEditingSavedPassword = false
+            showsConnectionProfiles = false
+        } label: {
+            Label("New profile", systemImage: "plus")
+                .frame(maxWidth: .infinity, minHeight: profileControlHeight, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Color.accentColor)
+        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 12))
     }
 }
