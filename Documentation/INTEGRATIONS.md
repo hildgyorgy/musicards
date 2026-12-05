@@ -1,0 +1,92 @@
+# Integration boundaries
+
+Verified against source: 2026-12-05. These describe implemented behavior, not
+universal compatibility promises. See [Decisions](DECISIONS.md) for rationale.
+
+## MusicBrainz, artwork and biographies
+
+- `MusicBrainzService` uses public MusicBrainz requests with an application/version
+  User-Agent and a shared actor limiter (minimum admission interval 1.05 seconds).
+  Retries are bounded and distinguish cancellation, timeout, rate limiting,
+  server unavailability and no-results. Reuse that service for new background
+  metadata requests; do not bypass the limiter with independent URLSession calls.
+- Cover Art Archive requests use `front-250` thumbnails or `front-500` artwork.
+  `CoverArtCache` bounds memory and coalesces identical requests. Artwork can be
+  absent; the viewer and playback must still work. Do not apply Navidrome's
+  authenticated redirect restrictions blindly to public cover-image redirects.
+- Artist biography resolution uses MusicBrainz/Wikidata/Wikipedia information.
+  English is preferred; otherwise choose an appropriate available language and
+  display the actual language in the link. Details live in `MusicBrainzService`.
+- Third-party service links belong to release exploration; an external link is
+  not proof that MusiCards implements that service as an audio provider.
+
+## Local library
+
+The user selects a folder containing `library.json`; access uses bookmarks and
+security scopes. Mac/Sync/CLI can generate it; iOS only imports it. No silent
+whole-computer scan, tag editing or automatic file relocation. Supported indexer
+containers are FLAC and M4A; consult decoder capabilities separately rather than
+claiming every format is indexed or seekable. See [Data model](DATA_MODEL.md).
+
+## Navidrome / OpenSubsonic
+
+`OpenSubsonicClient`, request/authentication builders and `NavidromeConnectionStore`
+form the API boundary. Product support is Navidrome identified during verification,
+not an untested promise for every old Subsonic server.
+
+SOURCE holds local and/or remote addresses (at least one), an account, and saved
+editor profiles. Local reachability is preferred; remote is the fallback for
+system playback. HTTP is accepted only for validated local hosts/ranges; remote
+endpoints require HTTPS. Tailscale is one user's deployment option, not required.
+Connection state is explicit: not configured, checking, local, remote, unavailable.
+Credentials persist in Keychain; API/media authentication uses salted tokens.
+
+Authenticated API and range requests permit redirects only within the same scheme,
+host and effective port, without embedded credentials. Never relax this to support
+an unrelated image host. A selected renderer receives a reusable stream token by
+protocol design; neither LAN discovery nor DNS is cryptographic device identity.
+
+`HTTPRandomAccessByteSource` provides ranged data for native playback. Library
+catalog access and audio byte access are separate. Remote FLAC explicit seeking
+is currently unsupported; do not infer it from UPnP seek support.
+
+## UPnP / DLNA renderer
+
+- Discovery has multicast SSDP, bounded local /24 deep search, stored and manual
+  addresses; passive advertisements assist invisibly. A successful discovery can
+  vary by LAN/device. No response alone proves noncompliance. Do not embed a user IP.
+- Device LOCATION must be local HTTP(S); URLBase/service endpoints remain on the
+  discovered host (ports may differ). Discovery and SOAP reject redirects.
+- An active verified local Navidrome endpoint is required. Streams go straight to
+  the renderer. Local-file hosting and remote-endpoint fallback are not implemented.
+- AVTransport controls playback; RenderingControl provides advertised volume/mute.
+  The initial control value comes from the renderer, not a saved app default.
+- Explicit ConnectionManager HTTP DIDL_S support permits a bounded full remaining
+  release list. Literal playlist `Content-Type: text/xml` matters for tested Rygel
+  behavior. Complete GET, exact track count/current URI, empty NextURI and verified
+  NORMAL mode are required; the temporary renderer-only IPv4 XML listener closes
+  before Play. No permanent auxiliary server or audio proxy is installed.
+- Others use current/next fallback. SetNext represents one following track, not an
+  autonomous full-album queue. On a confirmed playlist, album EOS never requeues
+  its reset-to-first URI. See [playback contracts](../PLAYER_ARCHITECTURE.md).
+- Selected-renderer observation persists through Pause/Stop, retries control
+  timeouts with capped backoff and follows new albums started elsewhere. Adoption
+  is read-only and observers never replenish NextURI. Browsing stays independent.
+- User tests cover AVM and some Macast scenarios, including webapp-started playback
+  adoption. This is not a certification of all renderers, formats or gapless output.
+
+The independent [UPnP tools](../Tools/README.md#upnp-diagnostic-controller) must be
+preserved. Their experimental commands can replace real playback; tests use fakes
+or loopback and should not be confused with a hardware experiment.
+
+## Apple services and external projects
+
+iOS exposes optional barcode scanning, Shazam recognition and Apple Music Now
+Playing lookup, subject to permissions/availability. Native system playback uses
+Apple audio/session and Now Playing controls. AirPlay/Bluetooth/DAC are OS routes,
+not additional cloud providers. No fabricated PCM spectrum is shown for UPnP.
+
+MusiCards Sync shares the index format and copies files by rsync/SSH; it is not a
+Navidrome server or a background component required by MusiCards. MusicBrainz
+Explorer and MusiRenderer are separate projects. Standard renderer protocols and
+the shared index are interoperability boundaries; their internals belong there.

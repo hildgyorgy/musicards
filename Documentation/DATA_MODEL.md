@@ -1,0 +1,85 @@
+# Music data, matching and persistence
+
+Verified against source: 2026-12-05. Relevant code: `MusiCards/Models/`,
+`Services/Classical*`, `LibraryAccess/`, `LocalLibrary/`, `RemoteLibrary/`,
+`Playback/PlaybackModels.swift` and `Shared/MusicLibraryIndex/`.
+
+## Identities must stay distinct
+
+| Entity | Meaning in MusiCards |
+| --- | --- |
+| Release | A particular edition; canonical viewer and library availability identity |
+| Release group | Groups editions of a release; used for discography/versions, not proof a particular edition is owned |
+| Medium | A disc/layer within a release; position and format matter for playable track matching |
+| Release track | A particular track occurrence on an edition/medium; distinct from the recording |
+| Recording | The recorded performance reused across editions or track occurrences |
+| Artist / artist credit | Entity identity versus credited name/join phrases; collaborations are not comma-separated guesses |
+| Work | Composition and part/movement relationships behind classical presentation |
+| Label / label info | Label entity plus the release's catalogue information |
+| Relations | Source credits such as creators, performers and technical roles; retain role semantics |
+
+The decoded `MB*` models represent API responses. Search rows, grouped classical
+tracks and credit pages are purpose-built projections for listeners, not another
+copy of the MusicBrainz database. Missing source data stays missing; do not invent
+relationships, edition ownership, output formats or credits.
+
+## Matching the user's files
+
+- Exact Release MBID establishes edition availability. Album/artist-title equality
+  alone must never create a blue play symbol or resolve a discography arrow.
+- Local lookup prioritizes release-track MBID within the release. Recording-MBID
+  fallback is only for permitted legacy/incomplete cases; ambiguous occurrences
+  are rejected. Preserve the hybrid CD/SACD layer and repeated-recording tests.
+- Navidrome provides recording IDs and album membership. Matching also uses disc
+  and track positions where available; the unique-recording fallback excludes
+  positional/duplicate ambiguity. See `NavidromeLibraryProvider.matchedSong`.
+- Artist credits resolve through actual identities/credits; do not split combined
+  names on commas or select the first fuzzy search result.
+- Picard is the supported tagging workflow. The technical contract is the required
+  identifiers in tags/index/catalog, not a check of which tagger wrote the file.
+
+## The shared library index
+
+`library.json` is a JSON array of album objects. `album_mbid` identifies the
+release; `folder_path` plus each track's `filename` are relative asset paths.
+`track_mbid` means recording MBID; `release_track_mbid` means track occurrence.
+Optional metadata includes codec, depth, rate, bitrate, channels, size and timestamps.
+The native generator currently emits index version 2; legacy optional fields have
+loader defaults. Check `LocalLibraryManifest.swift` before extending the format.
+
+MusiCards for Mac, Sync and `Tools/generate_library.py` generate this interoperable
+index. iOS imports it and never scans the whole folder to create one. Navidrome
+needs no manifest. Generation is incremental and writes safely; import rejects
+paths escaping the selected root. Do not replace original access URLs/bookmarks
+with prettified paths shown in UI. Unidentified folders are omitted with a summary.
+
+## Playback projections
+
+`PlaybackTrack` carries display identity/metadata; `PlaybackSource` represents a
+local file, a remote asset, or a provider-owned unresolved reference.
+`PlaybackQueueItem` combines them without conflating file and MusicBrainz identity.
+`ReleasePlaybackQueueBuilder` preserves release/medium order and selected offset.
+Source resolution is lazy for ordinary playback; album handoff resolves the
+contiguous release's assets without changing the selected logical track.
+
+The renderer reports its current Navidrome song ID through TrackURI. The provider
+can reconstruct an album queue around that song. Controller adoption checks the
+latest transport before committing; it does not mean the user browsed that release.
+Late cover data updates matching queue items, preserving IDs and transport state.
+
+## Durable storage and migration boundaries
+
+| Storage | Owns | Rules |
+| --- | --- | --- |
+| SwiftData local records | Imported roots, bookmarks, indexed audio-file metadata | Preserve original access identity; current store has an in-memory fallback on persistent-container failure, not an explicit schema migration plan |
+| UserDefaults | UI preferences, recents, active-source/profile metadata | Preserve established keys or implement migration |
+| Keychain | Active and saved-profile passwords | Saved editor-profile UUID and verified active credential UUID are deliberately separate |
+| RecentContentCache | Version-1 disk snapshots for recent releases/artists | Cache schema is separate from index version; unknown cache version is not an asset migration |
+| CoverArtCache | Bounded images and coalesced in-flight requests | Memory cache, not a durable library or guarantee of artwork availability |
+| Navidrome provider | Current catalog/availability snapshots | Invalidate/reload on verified connection revision; guard late refreshes |
+
+Saved SOURCE profiles migrate an older single verified connection once. Malformed
+saved-profile data is retained rather than silently overwritten. Save/select/delete
+are editor actions; Connect verifies/activates. Disconnect preserves saved profiles.
+Before changing persistence, inspect current keys/Codable models and upgrade tests.
+Do not treat cache deletion as a migration strategy for user configuration.

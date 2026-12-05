@@ -1,3 +1,10 @@
+# Historical NFC/NFD repair examples
+
+These are preserved reference scripts containing original personal destinations,
+not current configuration or commands to execute automatically. Consult the
+[current Sync guide](MusiCards-Sync_base_info.md) and current source/tests before
+using any normalization repair; audit collisions and use a disposable fixture.
+
 1. script: NFD -> NFC normalizálás
 
 ssh umbrel@umbrel.local 'python3 -' <<'PY'

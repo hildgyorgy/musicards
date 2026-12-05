@@ -1,0 +1,82 @@
+# Design intent and presentation rules
+
+Verified against source and retained user decisions: 2026-12-05.
+
+## Character
+
+MusiCards is a calm, release-first way to explore music. The cover and meaningful
+metadata lead; playback and setup serve them. Preserve the five content cards and
+Home setup instead of adding a competing navigation/dashboard vocabulary. Show
+missing data honestly. The blue play symbol conveys actual active-source
+availability, not a recommendation or guessed edition match.
+
+## Hierarchy and typography
+
+Release artwork/title/artist lead, followed by readable medium/track/work detail.
+Creator, performer and technical credits are structured views of actual relations.
+Metadata labels are quieter than titles; a long technical string should not win
+visual hierarchy. System fonts, restrained tracking and secondary colors support
+this. Help uses semibold inline control/option names and code styling for filenames.
+Links/actions remain recognizable; do not color ordinary prose like a control.
+
+Expanded Player source/output information is one explicit two-line footnote block
+with a shared minimum scale factor: the longer line determines both lines' size.
+Player artwork can arrive after adoption without rebuilding the transport queue.
+The collapsed transport belongs to the Player card; do not introduce a dominant
+floating player merely to add another control surface.
+
+## Shared components and constants
+
+| Owner | Purpose |
+| --- | --- |
+| `MusiCards/Styles/AppStyle.swift` | Shared content typography, spacing and animation conventions |
+| `MusiCards/Deck/iOS/iOSDeckStyle.swift` | Touch deck labels, geometry, surfaces, shadows and active outlines |
+| `MusiCards/Deck/macOS/MacDeckStyle.swift` | Mac accordion geometry/material conventions |
+| `MusiCards/Deck/macOS/MacWindowMetrics.swift` | Mac content/window sizing |
+| `MusiCards/Deck/iOS/SideMeterDeckLayout.swift` | Shared iPad/fold side presentation and meter placement |
+| `MusiCards/Playback/CollapsedPlayerBar.swift` | Compact transport, seek and route presentation |
+| `MusiCards/Playback/PlayerCardContentView.swift` | Artwork, credits and expanded source/output/volume |
+| `MusiCards/Cards/LibraryConnectionView.swift` / `Playback/UPnP/RendererDiscoveryView.swift` | Native SOURCE/OUTPUT sheets |
+| `MusiCards Sync/AppDesign.swift` | Sync utility presentation; distinct from main-app glass/deck |
+
+Read these owners before introducing duplicate sizes/colors or one-off replacements.
+
+## Platforms and interaction
+
+- iOS uses directly selectable/draggable stacked cards; macOS keeps its accordion,
+  native traffic lights and optional Liquid glass setting. The Mac help appearance
+  switch sits at the trailing edge. SOURCE/OUTPUT/help remain native sheets.
+- The side layout is shared by sufficiently large iPad windows and supported
+  fold/rail phones. Ordinary phones and smaller tablet windows keep their fallback.
+  Do not force every iPad window into the side layout or identify hardware by name.
+- iPad/fold layouts use supported geometry/occlusion information and rotate;
+  conventional phone orientation behavior remains separate. Keyboard appearance
+  must not destroy the root layout branch and dismiss SOURCE.
+- On Duo only, Player content begins at the Release card's content position below
+  the card label. Its tight-spacing opt-in must not change iPad, ordinary iPhone
+  or Mac. Home's two-line playable-album report must remain visible above the deck.
+- User-initiated transitions remain; the removed automatic Search onboarding nudge
+  must not be reintroduced by view recreation, rotation or foregrounding.
+- Dark active-card treatment uses a continuous blue edge/glow, not multiple
+  overlapping rim effects that make corners look heavier.
+
+## Measurements and accessibility
+
+Side-rail spectrum uses actual system-decoded PCM, not simulated activity. It is
+an observation-only visual prototype, not a calibrated analyzer. Keep existing
+view leases, scene activity and Reduce Motion suppression; UPnP has no local PCM.
+Reserve geometry even before samples arrive to avoid a meter-start dependency.
+
+Preserve Dynamic Type, readable contrast and accessible control names. Hidden
+switch labels still need an accessible label. iOS profile actions retain 44 pt
+minimum touch targets and can expand for accessibility text; Mac uses denser rows.
+Evaluate clipping, long titles, missing artwork and narrow/rotated windows.
+
+## Visual reference policy
+
+No authoritative screenshot set is checked in yet. The code and the above design
+intent are the current baseline. When capturing references, use a small deliberate
+set (phone, iPad/Duo, Mac; light/dark where it changes assessment), note app/build
+and viewport, and omit personal paths, server details and credentials. Do not
+import the user's Desktop/screenshots wholesale. Visual approval in chat is
+useful evidence, not a substitute for checking the next changed layout.

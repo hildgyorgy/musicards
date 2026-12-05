@@ -49,12 +49,13 @@ The intended workflows are:
   the MusiCards web app.
 - macOS: use **Create / Update Library Index** to generate and connect in one
   step, or use **Connect Music Folder** for an existing index.
-- iPhone: use **Connect Music Folder** with an existing index. iOS does not
-  generate one.
+- iPhone/iPad: choose **This device** in **SOURCE**, then select a folder with
+  an existing index. iOS does not generate one.
 
-Keep `library.json` in the selected music folder. In MusiCards, open Player and
-choose **Connect Music Folder**. Selecting the same folder reloads its index;
-selecting another folder replaces the previous connection.
+Keep `library.json` in the selected music folder. In MusiCards, open **SOURCE**
+on Home, choose **This device**, and select the folder. Selecting the same folder
+reloads its index; selecting another replaces the previous connection. The Mac
+Home action **Create / update library index** prepares a folder first.
 
 MusiCards for Mac can also create the same manifest without Python. Choose
 **Create / Update Library Index**, then select the offline music folder. The app
@@ -83,3 +84,30 @@ The script stops at the first failure and performs these checks in order:
 
 It requires the Xcode version used by the project and does not modify source
 files or attempt to fix failures automatically.
+
+## UPnP diagnostic controller
+
+Preserve these tools independently of the native implementation:
+
+- `UPnP/navidrome_avm_didl_playlist_probe.command`: interactive Mac launcher.
+- `UPnP/didl_playlist_probe.py`: standalone DIDL_S playlist controller, no
+  third-party Python dependencies. Use `--help` for its current options.
+- `UPnP/test_didl_playlist_probe.py`: fake-renderer/loopback regression tests.
+- `UPnP/navidrome_avm_setnext_probe.command`: earlier current/next experiment.
+
+The playlist probe was physically successful on the user's AVM. It briefly
+serves XML, verifies transfer, closes the listener before Play and exits; it
+installs no permanent server and proxies no audio. Running the interactive probe
+can replace real renderer playback; offline tests are the verification route:
+
+```sh
+python3 -B -m unittest discover -s Tools/UPnP -p 'test_didl_playlist_probe.py'
+```
+
+Do not store supplied passwords, authenticated stream URLs or private LAN addresses
+in logs/docs. Native queue ownership and limits are in
+[Integrations](../Documentation/INTEGRATIONS.md) and
+[playback contracts](../PLAYER_ARCHITECTURE.md).
+
+For new sessions begin at [README](../README.md) and
+[AGENTS](../AGENTS.md), not an old experiment's task instructions.
