@@ -69,6 +69,18 @@ ordinary controller `.finished` auto-advance or album restart. Current/next fall
 holds at most one following item without a scheduled controller; it cannot promise
 full-album independence. Different renderers need separate validation.
 
+The engine's queue authority has three reachable modes:
+
+| Mode | Entry | Current/staged track | `SetNext` authority |
+| --- | --- | --- | --- |
+| Controller queue | Explicit prepare, or adoption without observation and without a renderer playlist | Current; optional staged next | Yes, for a legacy queue only |
+| Renderer playlist | Confirmed DIDL_S handoff, or adoption when media/renderer indicates a playlist | Current; known playlist entries may be empty during adoption | No |
+| Passive | Foreign track detected, stopped session, or failed observed adoption | Current may be retained until replacement | No |
+
+Renderer observation, pending Play verification and whether playing was observed
+are independent of these modes. A new explicit prepare restores controller
+authority; merely observing another session never does.
+
 ## Following another controller
 
 Observation starts for the selected renderer, including an idle selection, and

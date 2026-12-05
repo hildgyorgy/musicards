@@ -34,8 +34,8 @@ eredmények történeti feljegyzések. Más rendererek támogatását külön ke
 ## A rendszer
 
 - Raspberry Pi 5, Umbrel alatt
-- Navidrome: `http://umbrel.local:4533`
-- AVM Audio CS 2.3 streamer: `192.168.0.186`
+- Navidrome: `http://host.example:4533`
+- AVM Audio CS 2.3 streamer: `192.0.2.186`
 - Vezérlőként a Macen futó parancssori Python-próbák szolgáltak
 - A lejátszandó fájlokat a Navidrome szolgálta ki
 - Az AVM közvetlenül a Raspberry Pi-ről töltötte le a hangfájlt; a Mac csak UPnP control point volt
@@ -91,13 +91,13 @@ A próba által talált adatok:
 Renderer: AVM Audio CS 2.3
 AVTransport: version 2
 Control URL:
-http://192.168.0.186:41312/Control/LibRygelRenderer/RygelAVTransport
+http://192.0.2.186:41312/Control/LibRygelRenderer/RygelAVTransport
 ```
 
 Az AVM eszközleírásának akkor működő URL-je:
 
 ```text
-http://192.168.0.186:41312/9e162908-55d4-45b2-93db-7fd295ee46de.xml
+http://192.0.2.186:41312/9e162908-55d4-45b2-93db-7fd295ee46de.xml
 ```
 
 A port és esetleg a leíró URL újraindítás után megváltozhat. A végleges alkalmazásnak SSDP-vel kell felderítenie, és csak gyorsítótárként érdemes megőriznie a korábbi URL-t.

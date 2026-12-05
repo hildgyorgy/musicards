@@ -62,6 +62,43 @@ final class NavidromeRendererStreamURLProvider {
 
 @MainActor
 final class UPnPPlaybackEngine: PlaybackEngine {
+    private struct StreamItem {
+        let item: PlaybackQueueItem
+        let url: URL
+    }
+
+    private struct RendererPlaylist {
+        var entries: [StreamItem]
+        var trackOffset: Int
+    }
+
+    private enum QueueAuthority {
+        case controller
+        case rendererPlaylist(RendererPlaylist)
+        case passive
+
+        var mayFeedNext: Bool {
+            if case .controller = self { return true }
+            return false
+        }
+
+        var isPlaylist: Bool {
+            if case .rendererPlaylist = self { return true }
+            return false
+        }
+    }
+
+    private struct Session {
+        var current: StreamItem?
+        var stagedNext: StreamItem?
+        var authority: QueueAuthority = .controller
+        // These are orthogonal to queue authority: observation can continue
+        // through Pause/Stop, while Play verification and EOS tracking vary.
+        var observesExternalChanges = false
+        var needsPlayVerification = false
+        var hasObservedPlaying = false
+    }
+
     typealias ClientFactory = @Sendable (UPnPServiceDescriptor)
         -> any AVTransportControlling
     typealias VolumeClientFactory = @Sendable (UPnPServiceDescriptor)
@@ -78,23 +115,13 @@ final class UPnPPlaybackEngine: PlaybackEngine {
     private var renderer: UPnPRendererDescriptor?
     private var client: (any AVTransportControlling)?
     private var volumeClient: (any RenderingControlControlling)?
-    private var preparedItem: PlaybackQueueItem?
+    private var session = Session()
     private var pollTask: Task<Void, Never>?
-    private var hasObservedPlaying = false
     private var consecutivePollFailures = 0
     private var volumePollCounter = 0
-    private var currentStreamURL: URL?
-    private var needsPlayVerification = false
-    private var stagedNextItem: PlaybackQueueItem?
-    private var stagedNextStreamURL: URL?
     private var lastPlayingPosition: TimeInterval?
     private var lastPlayingDuration: TimeInterval?
     private var pollGeneration: UInt64 = 0
-    private var observesExternalChanges = false
-    private var feedsRendererQueue = true
-    private var ownsRendererPlaylist = false
-    private var playlistEntries: [(item: PlaybackQueueItem, url: URL)] = []
-    private var playlistTrackOffset = 0
     private var playlistServer: (any RendererPlaylistServing)?
     private let playlistServerFactory: @Sendable () -> any RendererPlaylistServing
 
@@ -126,12 +153,12 @@ final class UPnPPlaybackEngine: PlaybackEngine {
 
     /// Observation never changes transport; keep it alive through Pause/Stop.
     func beginObservingRenderer() {
-        observesExternalChanges = true
+        session.observesExternalChanges = true
         if pollTask == nil { startPolling() }
     }
 
     func endObservingRenderer() {
-        observesExternalChanges = false
+        session.observesExternalChanges = false
         pollGeneration &+= 1
         pollTask?.cancel()
         pollTask = nil
@@ -157,19 +184,16 @@ final class UPnPPlaybackEngine: PlaybackEngine {
         self.renderer = renderer
         client = clientFactory(renderer.avTransport)
         volumeClient = renderer.renderingControl.map(volumeClientFactory)
-        preparedItem = nil
+        session.current = nil
         if consecutivePollFailures >= 3 {
             eventHandler?(.rendererConnectionChanged(isReconnecting: false))
         }
         consecutivePollFailures = 0
-        hasObservedPlaying = false
+        session.hasObservedPlaying = false
         volumePollCounter = 0
-        currentStreamURL = nil
-        needsPlayVerification = false
-        stagedNextItem = nil
-        stagedNextStreamURL = nil
-        ownsRendererPlaylist = false
-        playlistEntries = []
+        session.needsPlayVerification = false
+        session.stagedNext = nil
+        session.authority = .controller
     }
 
     func prepare(_ item: PlaybackQueueItem) async throws {
@@ -187,9 +211,8 @@ final class UPnPPlaybackEngine: PlaybackEngine {
         playlistServer = nil
         _ = await previousServer?.finish()
         try ensureCurrent(generation)
-        ownsRendererPlaylist = false
-        feedsRendererQueue = true
-        playlistEntries = []
+        session.authority = .controller
+        session.stagedNext = nil
         if renderer?.capabilities.supportsDIDLPlaylist == true {
             eventHandler?(.rendererPlaybackNotice(nil))
         }
@@ -197,7 +220,7 @@ final class UPnPPlaybackEngine: PlaybackEngine {
         lastPlayingDuration = nil
         pollTask?.cancel()
         pollTask = nil
-        hasObservedPlaying = false
+        session.hasObservedPlaying = false
         if consecutivePollFailures >= 3 {
             eventHandler?(.rendererConnectionChanged(isReconnecting: false))
         }
@@ -223,18 +246,17 @@ final class UPnPPlaybackEngine: PlaybackEngine {
             }
         }
         try ensureCurrent(generation)
-        if !ownsRendererPlaylist {
+        if !session.authority.isPlaylist {
             let metadata = DIDLPlaylistDocument.trackMetadata(for: item, streamURL: streamURL, asset: asset)
             try await client.setTransportURI(streamURL, metadata: metadata)
             try ensureCurrent(generation)
-            preparedItem = item
-            currentStreamURL = streamURL
+            session.current = StreamItem(item: item, url: streamURL)
             await stageNextItemIfAvailable()
         }
         try ensureCurrent(generation)
         await publishVolumeStateIfAvailable()
         try ensureCurrent(generation)
-        needsPlayVerification = false
+        session.needsPlayVerification = false
         eventHandler?(
             .prepared(
                 duration: item.track.duration,
@@ -244,23 +266,23 @@ final class UPnPPlaybackEngine: PlaybackEngine {
     }
 
     func play() async throws {
-        guard let item = preparedItem, let client else {
+        guard let item = session.current?.item, let client else {
             throw UPnPPlaybackError.rendererUnavailable(
                 renderer?.friendlyName ?? "network renderer"
             )
         }
-        if needsPlayVerification {
+        if session.needsPlayVerification {
             let previousGeneration = pollGeneration
             let position = try await client.positionInfo()
             try ensureCurrent(previousGeneration)
-            if !Self.sameStream(position.trackURI, currentStreamURL) {
+            if !Self.sameStream(position.trackURI, session.current?.url) {
                 // Play acts on the renderer's loaded URI, which another control
                 // point may have replaced since this item was prepared.
                 try await prepare(item)
             }
         }
         let generation = pollGeneration
-        needsPlayVerification = true
+        session.needsPlayVerification = true
         do {
             try await client.play()
         } catch {
@@ -273,11 +295,11 @@ final class UPnPPlaybackEngine: PlaybackEngine {
             guard generation == pollGeneration, !Task.isCancelled else { throw CancellationError() }
             if snapshot?.transport.state != .playing ||
                 snapshot?.transport.status?.uppercased() == "ERROR_OCCURRED" ||
-                !Self.sameStream(snapshot?.position.trackURI, currentStreamURL) {
+                !Self.sameStream(snapshot?.position.trackURI, session.current?.url) {
                 // If even verification timed out, don't claim playback started.
                 // Keep observing so the UI can recover when the renderer answers.
                 if snapshot == nil || (snapshot?.transport.state == .transitioning &&
-                    Self.sameStream(snapshot?.position.trackURI, currentStreamURL)) {
+                    Self.sameStream(snapshot?.position.trackURI, session.current?.url)) {
                     consecutivePollFailures = max(consecutivePollFailures, 3)
                     eventHandler?(.rendererConnectionChanged(isReconnecting: true))
                     startPolling()
@@ -302,7 +324,7 @@ final class UPnPPlaybackEngine: PlaybackEngine {
         } catch {
             eventHandler?(.failed(PlaybackFailure(error)))
         }
-        if observesExternalChanges { startPolling() }
+        if session.observesExternalChanges { startPolling() }
     }
 
     func stop() async {
@@ -311,11 +333,11 @@ final class UPnPPlaybackEngine: PlaybackEngine {
         let stoppedClient = client
         let server = playlistServer
         playlistServer = nil
-        ownsRendererPlaylist = false
-        playlistEntries = []
+        session.authority = .passive
+        session.stagedNext = nil
         pollTask?.cancel()
         pollTask = nil
-        hasObservedPlaying = false
+        session.hasObservedPlaying = false
         if consecutivePollFailures >= 3 {
             eventHandler?(.rendererConnectionChanged(isReconnecting: false))
         }
@@ -324,8 +346,7 @@ final class UPnPPlaybackEngine: PlaybackEngine {
         guard generation == pollGeneration, !Task.isCancelled else { return }
         try? await stoppedClient?.stop()
         guard generation == pollGeneration else { return }
-        feedsRendererQueue = false
-        if observesExternalChanges { startPolling() }
+        if session.observesExternalChanges { startPolling() }
     }
 
     func seek(to position: TimeInterval) async throws {
@@ -371,107 +392,15 @@ final class UPnPPlaybackEngine: PlaybackEngine {
                 Self.logger.notice("Renderer state polling recovered")
                 eventHandler?(.rendererConnectionChanged(isReconnecting: false))
             }
-            let state = snapshot.transport.state
-            if observesExternalChanges,
-               state.isActive,
-               let uri = snapshot.position.trackURI,
-               !Self.sameStream(uri, currentStreamURL),
-               !Self.sameStream(uri, stagedNextStreamURL),
-               playlistEntry(for: snapshot.position) == nil {
-                // Another controller replaced transport. Stop feeding OUR queue
-                // before asking the catalog to identify the new session.
-                feedsRendererQueue = false
-                ownsRendererPlaylist = false
-                playlistEntries = []
-                stagedNextItem = nil
-                stagedNextStreamURL = nil
-                needsPlayVerification = true
-                hasObservedPlaying = false
-                if Self.navidromeSongID(in: uri) != nil {
-                    eventHandler?(.rendererSessionChanged(snapshot))
-                }
+            if detectForeignTakeover(snapshot) {
                 await publishVolumeStateIfAvailable()
                 return
             }
-            if ownsRendererPlaylist {
-                if state.isActive,
-                   let entry = playlistEntry(for: snapshot.position) {
-                    if entry.item.id != preparedItem?.id {
-                        lastPlayingPosition = nil
-                        lastPlayingDuration = nil
-                    }
-                    preparedItem = entry.item
-                    currentStreamURL = snapshot.position.trackURI ?? entry.url
-                    eventHandler?(.rendererTrackChanged(
-                        itemID: entry.item.id, duration: snapshot.position.duration ?? entry.item.track.duration,
-                        audioFormat: entry.item.track.audioFormat,
-                        position: snapshot.position.relativeTime ?? 0, isPlaying: state != .pausedPlayback
-                    ))
-                }
-                if state == .stopped || state == .noMediaPresent {
-                    // Rygel can reset Track/TrackURI to item 1 at playlist EOS.
-                    // Never rewind the UI or let .finished requeue the album.
-                    if hasObservedPlaying {
-                        hasObservedPlaying = false
-                        if snapshot.transport.status?.uppercased() == "ERROR_OCCURRED" {
-                            eventHandler?(.failed(PlaybackFailure(NativePlaybackEngineError("The renderer reported a playback error."))))
-                        } else {
-                            eventHandler?(.rendererPlaylistStopped)
-                        }
-                    }
-                    return
-                }
-            }
-            if !ownsRendererPlaylist, let stagedNextItem,
-               let stagedNextStreamURL,
-               Self.sameStream(snapshot.position.trackURI, stagedNextStreamURL),
-               !Self.sameStream(currentStreamURL, stagedNextStreamURL) {
-                preparedItem = stagedNextItem
-                currentStreamURL = stagedNextStreamURL
-                self.stagedNextItem = nil
-                self.stagedNextStreamURL = nil
-                lastPlayingPosition = nil
-                lastPlayingDuration = nil
-                eventHandler?(
-                    .advancedToNext(
-                        itemID: stagedNextItem.id,
-                        duration: stagedNextItem.track.duration,
-                        audioFormat: stagedNextItem.track.audioFormat,
-                        position: snapshot.position.relativeTime ?? 0
-                    )
-                )
-                await stageNextItemIfAvailable()
-                guard generation == pollGeneration, !Task.isCancelled else { return }
-            }
-            if let reportedURI = snapshot.position.trackURI,
-               !Self.sameStream(reportedURI, currentStreamURL) {
-                needsPlayVerification = true
-                if !observesExternalChanges {
-                    pollTask?.cancel()
-                    pollTask = nil
-                }
-                hasObservedPlaying = false
-                eventHandler?(.paused)
-                return
-            }
-            if wasReconnecting || observesExternalChanges, let preparedItem,
-               Self.sameStream(snapshot.position.trackURI, currentStreamURL),
-               snapshot.transport.status?.uppercased() != "ERROR_OCCURRED" {
-                if state.isActive {
-                    eventHandler?(.rendererPlaybackStateConfirmed(
-                        itemID: preparedItem.id, isPlaying: state != .pausedPlayback
-                    ))
-                }
-            }
-            if state == .playing || state == .transitioning {
-                hasObservedPlaying = true
-                if let position = snapshot.position.relativeTime, position.isFinite {
-                    lastPlayingPosition = position
-                }
-                if let duration = snapshot.position.duration, duration.isFinite, duration > 0 {
-                    lastPlayingDuration = duration
-                }
-            }
+            if updateRendererPlaylist(snapshot) { return }
+            await advanceStagedTrackIfNeeded(snapshot)
+            guard generation == pollGeneration, !Task.isCancelled else { return }
+            if handleUnexpectedTrack(snapshot) { return }
+            confirmObservedPlayback(snapshot, wasReconnecting: wasReconnecting)
             if let position = snapshot.position.relativeTime {
                 eventHandler?(.positionChanged(position))
             }
@@ -481,32 +410,7 @@ final class UPnPPlaybackEngine: PlaybackEngine {
                 await publishVolumeStateIfAvailable()
             }
             guard generation == pollGeneration, !Task.isCancelled else { return }
-            if hasObservedPlaying,
-               state == .stopped || state == .noMediaPresent {
-                if !observesExternalChanges {
-                    pollTask?.cancel()
-                    pollTask = nil
-                }
-                hasObservedPlaying = false
-                if observesExternalChanges && !feedsRendererQueue {
-                    eventHandler?(.rendererPlaylistStopped)
-                    return
-                }
-                let duration = lastPlayingDuration ?? preparedItem?.track.duration
-                let position = max(lastPlayingPosition ?? 0, snapshot.position.relativeTime ?? 0)
-                if snapshot.transport.status?.uppercased() == "ERROR_OCCURRED" {
-                    eventHandler?(.failed(PlaybackFailure(NativePlaybackEngineError(
-                        "The renderer reported a playback error. Check its connection to Navidrome and try again."
-                    ))))
-                } else if let duration, duration.isFinite, duration > 0,
-                          position >= max(0, duration - min(2, duration * 0.02)) {
-                    eventHandler?(.finished)
-                } else {
-                    // An external Stop or mid-track failure must not consume
-                    // the remaining queue. Unknown duration is conservative.
-                    eventHandler?(.paused)
-                }
-            }
+            handleStoppedTrack(snapshot)
         } catch is CancellationError {
             return
         } catch {
@@ -522,6 +426,130 @@ final class UPnPPlaybackEngine: PlaybackEngine {
         }
     }
 
+    private func detectForeignTakeover(_ snapshot: AVTransportSnapshot) -> Bool {
+        guard session.observesExternalChanges,
+              snapshot.transport.state.isActive,
+              let uri = snapshot.position.trackURI,
+              !Self.sameStream(uri, session.current?.url),
+              !Self.sameStream(uri, session.stagedNext?.url),
+              playlistEntry(for: snapshot.position) == nil else { return false }
+        // Revoke our feeder before catalog resolution can suspend.
+        session.authority = .passive
+        session.stagedNext = nil
+        session.needsPlayVerification = true
+        session.hasObservedPlaying = false
+        if Self.navidromeSongID(in: uri) != nil {
+            eventHandler?(.rendererSessionChanged(snapshot))
+        }
+        return true
+    }
+
+    private func updateRendererPlaylist(_ snapshot: AVTransportSnapshot) -> Bool {
+        guard session.authority.isPlaylist else { return false }
+        let state = snapshot.transport.state
+        if state.isActive, let entry = playlistEntry(for: snapshot.position) {
+            if entry.item.id != session.current?.item.id {
+                lastPlayingPosition = nil
+                lastPlayingDuration = nil
+            }
+            session.current = StreamItem(item: entry.item, url: snapshot.position.trackURI ?? entry.url)
+            eventHandler?(.rendererTrackChanged(
+                itemID: entry.item.id, duration: snapshot.position.duration ?? entry.item.track.duration,
+                audioFormat: entry.item.track.audioFormat,
+                position: snapshot.position.relativeTime ?? 0, isPlaying: state != .pausedPlayback
+            ))
+        }
+        guard state == .stopped || state == .noMediaPresent else { return false }
+        // Rygel can reset TrackURI to item 1 at EOS. Never rewind or requeue.
+        if session.hasObservedPlaying {
+            session.hasObservedPlaying = false
+            if snapshot.transport.status?.uppercased() == "ERROR_OCCURRED" {
+                eventHandler?(.failed(PlaybackFailure(NativePlaybackEngineError("The renderer reported a playback error."))))
+            } else {
+                eventHandler?(.rendererPlaylistStopped)
+            }
+        }
+        return true
+    }
+
+    private func advanceStagedTrackIfNeeded(_ snapshot: AVTransportSnapshot) async {
+        guard !session.authority.isPlaylist, let stagedNext = session.stagedNext,
+              Self.sameStream(snapshot.position.trackURI, stagedNext.url),
+              !Self.sameStream(session.current?.url, stagedNext.url) else { return }
+        session.current = stagedNext
+        session.stagedNext = nil
+        lastPlayingPosition = nil
+        lastPlayingDuration = nil
+        eventHandler?(.advancedToNext(
+            itemID: stagedNext.item.id, duration: stagedNext.item.track.duration,
+            audioFormat: stagedNext.item.track.audioFormat,
+            position: snapshot.position.relativeTime ?? 0
+        ))
+        await stageNextItemIfAvailable()
+    }
+
+    private func handleUnexpectedTrack(_ snapshot: AVTransportSnapshot) -> Bool {
+        guard let reportedURI = snapshot.position.trackURI,
+              !Self.sameStream(reportedURI, session.current?.url) else { return false }
+        session.needsPlayVerification = true
+        if !session.observesExternalChanges {
+            pollTask?.cancel()
+            pollTask = nil
+        }
+        session.hasObservedPlaying = false
+        eventHandler?(.paused)
+        return true
+    }
+
+    private func confirmObservedPlayback(_ snapshot: AVTransportSnapshot, wasReconnecting: Bool) {
+        let state = snapshot.transport.state
+        if wasReconnecting || session.observesExternalChanges,
+           let preparedItem = session.current?.item,
+           Self.sameStream(snapshot.position.trackURI, session.current?.url),
+           snapshot.transport.status?.uppercased() != "ERROR_OCCURRED",
+           state.isActive {
+            eventHandler?(.rendererPlaybackStateConfirmed(
+                itemID: preparedItem.id, isPlaying: state != .pausedPlayback
+            ))
+        }
+        if state == .playing || state == .transitioning {
+            session.hasObservedPlaying = true
+            if let position = snapshot.position.relativeTime, position.isFinite {
+                lastPlayingPosition = position
+            }
+            if let duration = snapshot.position.duration, duration.isFinite, duration > 0 {
+                lastPlayingDuration = duration
+            }
+        }
+    }
+
+    private func handleStoppedTrack(_ snapshot: AVTransportSnapshot) {
+        guard session.hasObservedPlaying,
+              snapshot.transport.state == .stopped || snapshot.transport.state == .noMediaPresent else { return }
+        if !session.observesExternalChanges {
+            pollTask?.cancel()
+            pollTask = nil
+        }
+        session.hasObservedPlaying = false
+        if session.observesExternalChanges && !session.authority.mayFeedNext {
+            eventHandler?(.rendererPlaylistStopped)
+            return
+        }
+        let duration = lastPlayingDuration ?? session.current?.item.track.duration
+        let position = max(lastPlayingPosition ?? 0, snapshot.position.relativeTime ?? 0)
+        if snapshot.transport.status?.uppercased() == "ERROR_OCCURRED" {
+            eventHandler?(.failed(PlaybackFailure(NativePlaybackEngineError(
+                "The renderer reported a playback error. Check its connection to Navidrome and try again."
+            ))))
+        } else if let duration, duration.isFinite, duration > 0,
+                  position >= max(0, duration - min(2, duration * 0.02)) {
+            eventHandler?(.finished)
+        } else {
+            // External Stop or mid-track failure must not consume the queue.
+            eventHandler?(.paused)
+        }
+    }
+
     private func publishVolumeStateIfAvailable() async {
         guard let volumeClient else { return }
         if let state = try? await volumeClient.volumeState() {
@@ -530,24 +558,25 @@ final class UPnPPlaybackEngine: PlaybackEngine {
     }
 
     private func stageNextItemIfAvailable() async {
-        guard !ownsRendererPlaylist, feedsRendererQueue else { return }
+        guard session.authority.mayFeedNext else { return }
+        let generation = pollGeneration
         guard renderer?.capabilities.supportsSetNext == true,
               let client else {
-            stagedNextItem = nil
-            stagedNextStreamURL = nil
+            session.stagedNext = nil
             return
         }
         do {
-            guard let item = try await nextItemProvider?() else {
+            let nextItem = try await nextItemProvider?()
+            guard generation == pollGeneration, session.authority.mayFeedNext,
+                  !Task.isCancelled else { return }
+            guard let item = nextItem else {
                 try? await client.setNextTransportURI(nil, metadata: "")
-                stagedNextItem = nil
-                stagedNextStreamURL = nil
+                if generation == pollGeneration { session.stagedNext = nil }
                 return
             }
             guard case .remoteAudio(let asset) = item.source,
                   asset.source == .navidrome else {
-                stagedNextItem = nil
-                stagedNextStreamURL = nil
+                session.stagedNext = nil
                 return
             }
             let streamURL = try streamURLProvider.streamURL(for: asset)
@@ -556,18 +585,21 @@ final class UPnPPlaybackEngine: PlaybackEngine {
                 streamURL: streamURL,
                 asset: asset
             )
+            guard generation == pollGeneration, session.authority.mayFeedNext,
+                  !Task.isCancelled else { return }
             try await client.setNextTransportURI(
                 streamURL,
                 metadata: itemMetadata
             )
-            stagedNextItem = item
-            stagedNextStreamURL = streamURL
+            if generation == pollGeneration, session.authority.mayFeedNext {
+                session.stagedNext = StreamItem(item: item, url: streamURL)
+            }
         } catch {
+            guard generation == pollGeneration, session.authority.mayFeedNext else { return }
             // Do not log the error text: it can contain an authenticated URL.
             let code = (error as NSError).code
             Self.logger.error("Preparing the next renderer track failed code=\(code, privacy: .public)")
-            stagedNextItem = nil
-            stagedNextStreamURL = nil
+            session.stagedNext = nil
         }
     }
 
@@ -606,13 +638,10 @@ final class UPnPPlaybackEngine: PlaybackEngine {
             }
             try await client.setNormalPlayMode()
             try ensureCurrent(generation)
-            playlistEntries = Array(zip(items, urls)).map { (item: $0.0, url: $0.1) }
-            playlistTrackOffset = 0
-            ownsRendererPlaylist = true
-            stagedNextItem = nil
-            stagedNextStreamURL = nil
-            preparedItem = items[0]
-            currentStreamURL = urls[0]
+            let entries = zip(items, urls).map { StreamItem(item: $0.0, url: $0.1) }
+            session.authority = .rendererPlaylist(RendererPlaylist(entries: entries, trackOffset: 0))
+            session.stagedNext = nil
+            session.current = StreamItem(item: items[0], url: urls[0])
             Self.logger.notice("Renderer accepted an autonomous album playlist tracks=\(items.count, privacy: .public)")
         } catch {
             _ = await server.finish()
@@ -621,14 +650,15 @@ final class UPnPPlaybackEngine: PlaybackEngine {
         }
     }
 
-    private func playlistEntry(for position: AVTransportPosition) -> (item: PlaybackQueueItem, url: URL)? {
+    private func playlistEntry(for position: AVTransportPosition) -> StreamItem? {
+        guard case .rendererPlaylist(let playlist) = session.authority else { return nil }
         if let number = position.trackNumber {
-            let index = playlistTrackOffset + number - 1
-            if playlistEntries.indices.contains(index), Self.sameStream(position.trackURI, playlistEntries[index].url) {
-                return playlistEntries[index]
+            let index = playlist.trackOffset + number - 1
+            if playlist.entries.indices.contains(index), Self.sameStream(position.trackURI, playlist.entries[index].url) {
+                return playlist.entries[index]
             }
         }
-        return playlistEntries.first { Self.sameStream(position.trackURI, $0.url) }
+        return playlist.entries.first { Self.sameStream(position.trackURI, $0.url) }
     }
 
     private static func sameStream(_ lhs: URL?, _ rhs: URL?) -> Bool {
@@ -705,24 +735,21 @@ extension UPnPPlaybackEngine: RendererPlaybackSessionControlling {
         let generation = pollGeneration
         var adoptionCompleted = false
         defer {
-            if observesExternalChanges && !adoptionCompleted && generation == pollGeneration {
+            if session.observesExternalChanges && !adoptionCompleted && generation == pollGeneration {
                 // A catalog/asset failure must not permanently detach observation.
-                preparedItem = nil
-                currentStreamURL = nil
-                playlistEntries = []
-                ownsRendererPlaylist = false
-                feedsRendererQueue = false
+                session.current = nil
+                session.stagedNext = nil
+                session.authority = .passive
                 startPolling()
             }
         }
         pollTask?.cancel()
         pollTask = nil
-        preparedItem = item
-        currentStreamURL = snapshot.position.trackURI ?? streamURL
-        needsPlayVerification = true
+        session.current = StreamItem(item: item, url: snapshot.position.trackURI ?? streamURL)
+        session.needsPlayVerification = true
         lastPlayingPosition = snapshot.position.relativeTime
         lastPlayingDuration = snapshot.position.duration
-        hasObservedPlaying = snapshot.transport.state == .playing
+        session.hasObservedPlaying = snapshot.transport.state == .playing
         consecutivePollFailures = 0
         volumePollCounter = 0
         eventHandler?(
@@ -746,17 +773,23 @@ extension UPnPPlaybackEngine: RendererPlaybackSessionControlling {
         // A playlist adopted from another controller owns its own end-of-list.
         // An unknown media response on a playlist-capable renderer must not
         // receive a speculative SetNext that could extend an existing album.
-        feedsRendererQueue = !observesExternalChanges
-        ownsRendererPlaylist = observesExternalChanges || (media?.numberOfTracks ?? 0) > 1 ||
+        let isRendererPlaylist = session.observesExternalChanges || (media?.numberOfTracks ?? 0) > 1 ||
             (media == nil && renderer?.capabilities.supportsDIDLPlaylist == true)
-        playlistEntries = []
-        if ownsRendererPlaylist, let queue = try await releaseQueueProvider?() {
+        if isRendererPlaylist {
+            session.authority = .rendererPlaylist(RendererPlaylist(entries: [], trackOffset: 0))
+        } else {
+            session.authority = .controller
+        }
+        session.stagedNext = nil
+        if isRendererPlaylist, let queue = try await releaseQueueProvider?() {
             try ensureCurrent(generation)
+            var entries: [StreamItem] = []
             for entry in queue.items {
                 guard case .remoteAudio(let asset) = entry.source else { continue }
-                playlistEntries.append((entry, try streamURLProvider.streamURL(for: asset)))
+                entries.append(StreamItem(item: entry, url: try streamURLProvider.streamURL(for: asset)))
             }
-            playlistTrackOffset = max(0, queue.selectedIndex - max(0, (snapshot.position.trackNumber ?? 1) - 1))
+            let offset = max(0, queue.selectedIndex - max(0, (snapshot.position.trackNumber ?? 1) - 1))
+            session.authority = .rendererPlaylist(RendererPlaylist(entries: entries, trackOffset: offset))
         }
         try ensureCurrent(generation)
         await stageNextItemIfAvailable()

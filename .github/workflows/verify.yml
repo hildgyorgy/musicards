@@ -1,0 +1,31 @@
+name: Verify
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Confirm Xcode toolchain
+        run: |
+          xcodebuild -version
+          test "$(xcodebuild -version | head -n 1)" = 'Xcode 27.2'
+
+      - name: Cache Swift package downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Developer/Xcode/DerivedData/**/SourcePackages
+          key: swiftpm-xcode-27.2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('MusiCards.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+
+      - name: Run repository verification
+        run: ./Tools/verify.sh
