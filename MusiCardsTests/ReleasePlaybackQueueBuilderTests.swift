@@ -5,6 +5,90 @@ import XCTest
 
 final class ReleasePlaybackQueueBuilderTests: XCTestCase {
     @MainActor
+    func testCarPlayAlbumWaitingForMetadataCannotStartAfterReconnect() async throws {
+        let fixture = try makeCarPlayFixture()
+        let session = fixture.model.beginCarPlaySession()
+        let load = Task { await fixture.model.playCarPlayRelease(fixture.releaseID, in: session) }
+        await fixture.waitForMetadataRequest()
+
+        fixture.model.endCarPlaySession(session)
+        _ = fixture.model.beginCarPlaySession()
+        fixture.finishMetadataRequest()
+
+        let played = await load.value
+        XCTAssertFalse(played)
+        XCTAssertNil(fixture.model.playbackController.currentItem)
+        XCTAssertEqual(fixture.model.playbackController.status, .idle)
+        XCTAssertEqual(fixture.engine.playCount, 0)
+    }
+
+    @MainActor
+    func testCarPlayAlbumSurvivesRendererSelectionWhileWaitingForMetadata() async throws {
+        let fixture = try makeCarPlayFixture()
+        let session = fixture.model.beginCarPlaySession()
+        let load = Task { await fixture.model.playCarPlayRelease(fixture.releaseID, in: session) }
+        await fixture.waitForMetadataRequest()
+
+        let renderer = try UPnPDeviceDescriptionParser.parse(Data("""
+        <root><device><deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType>
+        <friendlyName>Test Renderer</friendlyName><UDN>uuid:carplay-test</UDN>
+        <serviceList><service><serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType>
+        <controlURL>/control</controlURL></service></serviceList></device></root>
+        """.utf8), descriptionURL: URL(string: "http://192.168.1.50/device.xml")!)
+        fixture.model.rendererBrowser.selectImmediately(renderer)
+        fixture.finishMetadataRequest()
+
+        let played = await load.value
+        XCTAssertTrue(played)
+        XCTAssertEqual(fixture.engine.playCount, 1)
+        XCTAssertEqual(fixture.model.playbackController.currentItem?.track.releaseID, fixture.releaseID)
+        XCTAssertNil(fixture.model.playbackController.externalOutputDisplayName)
+        XCTAssertTrue(fixture.model.rendererBrowser.isSelected(renderer))
+    }
+
+    @MainActor
+    private func makeCarPlayFixture() throws -> CarPlayFixture {
+        let releaseID = "08e344af-03b3-4f3e-8068-91d2e0eb982b"
+        let release = try makeRelease(id: releaseID)
+        let provider = QueueLibraryProvider()
+        let reference = PlaybackAssetReference(source: .local, providerItemID: "file-1", displayName: "LOCAL")
+        provider.playableTracks["release-track-1"] = LibraryPlayableTrack(
+            id: "file-1", releaseTrackID: "release-track-1", recordingID: "recording-1",
+            releaseID: releaseID, fallbackArtist: "Artist", duration: 180,
+            audioFormat: nil, assetReference: reference
+        )
+        provider.resolvedSources[reference] = .localFile(URL(fileURLWithPath: "/tmp/carplay-test.flac"))
+        let started = AsyncStream<Void>.makeStream()
+        let resume = AsyncStream<Void>.makeStream()
+        let engine = CarPlayTestEngine()
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "CarPlayTests.\(UUID())"))
+        let model = MusiCardsAppModel(
+            playbackEngine: engine,
+            libraryManager: LibraryManager(provider: provider),
+            rendererBrowser: UPnPRendererBrowser(userDefaults: defaults),
+            releaseDetailLoader: { _ in
+                started.continuation.finish()
+                for await _ in resume.stream {}
+                return release
+            }
+        )
+        return CarPlayFixture(
+            releaseID: releaseID, model: model, engine: engine,
+            waitForMetadataRequest: { for await _ in started.stream {} },
+            finishMetadataRequest: { resume.continuation.finish() }
+        )
+    }
+
+    @MainActor
+    private struct CarPlayFixture {
+        let releaseID: String
+        let model: MusiCardsAppModel
+        let engine: CarPlayTestEngine
+        let waitForMetadataRequest: () async -> Void
+        let finishMetadataRequest: () -> Void
+    }
+
+    @MainActor
     func testBuildPreservesLocalQueueMetadataAndUsesOpaqueAssets() async throws {
         let release = try makeRelease()
         let provider = QueueLibraryProvider()
@@ -192,13 +276,13 @@ final class ReleasePlaybackQueueBuilderTests: XCTestCase {
     }
 
     @MainActor
-    private func makeRelease() throws -> MBRelease {
+    private func makeRelease(id: String = "release-1") throws -> MBRelease {
         try JSONDecoder().decode(
             MBRelease.self,
             from: Data(
                 """
                 {
-                  "id": "release-1",
+                  "id": "\(id)",
                   "title": "Release Title",
                   "artist-credit": [{"name": "Release Artist"}],
                   "media": [{
@@ -287,7 +371,9 @@ private final class QueueLibraryProvider: LibraryProvider {
         []
     }
     func prepareTrackAvailability(forRelease releaseID: String) async {}
-    func containsRelease(_ releaseID: String) -> Bool { false }
+    func containsRelease(_ releaseID: String) -> Bool {
+        playableTracks.values.contains { $0.releaseID == releaseID }
+    }
     func containsArtist(named artistName: String) -> Bool { false }
     func containsReleaseGroup(title: String, artistName: String) -> Bool { false }
 
@@ -312,4 +398,17 @@ private final class QueueLibraryProvider: LibraryProvider {
         }
         return source
     }
+}
+
+@MainActor
+private final class CarPlayTestEngine: PlaybackEngine {
+    var eventHandler: ((PlaybackEngineEvent) -> Void)?
+    let canSeek = false
+    private(set) var playCount = 0
+
+    func prepare(_ item: PlaybackQueueItem) async throws {}
+    func play() async throws { playCount += 1 }
+    func pause() async {}
+    func seek(to position: TimeInterval) async throws {}
+    func stop() async {}
 }

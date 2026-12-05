@@ -17,8 +17,8 @@ statements rather than appending another contradictory checkpoint.
 - Repository memory is now organized: README/AGENTS entry, this current snapshot,
   focused topic docs and marked history. Local links/configuration are checked;
   see [the migration record](History/2026-12-05-documentation.md) for the audit.
-- The CarPlay feature is in `002a576`. The iOS entitlement declaration changed;
-  signing profiles, dependencies, versions and release uploads were not changed.
+- The iOS CarPlay entitlement was declared in `002a576`. Signing profiles,
+  dependencies, versions and release uploads remain as before.
 
 ## Working capabilities
 
@@ -41,11 +41,13 @@ statements rather than appending another contradictory checkpoint.
   catalog, with cover/title/artist pages and the system Now Playing template.
   Album selection uses exact release MBIDs and the existing queue builder;
   browsing selection is independent. CarPlay switches to system audio and stops
-  an active UPnP session before playback. Apple entitlement/profile approval,
-  signed device installation and real car testing remain outstanding. Fresh
-  `./Tools/verify.sh` passed (main macOS tests, unsigned iOS build, 69 Sync
-  macOS tests); the built iOS plist contains the CarPlay scene registration.
-  A subsequent signed Xcode build failed with “Entitlement
+  an active UPnP session before playback. Pending album starts are scoped to
+  the CarPlay connection and cancelled on disconnect. Phone OUTPUT changes
+  during the connection save the preference without interrupting system audio.
+  The macOS regressions cover a late metadata response after reconnect and a
+  renderer selection while metadata is loading. `./Tools/verify.sh` passed
+  (MusiCards macOS tests, unsigned iOS build, 69 Sync macOS tests).
+  A signed Xcode build failed with “Entitlement
   com.apple.developer.carplay-audio not found and could not be included in
   profile.” The key is valid; the Apple Developer team/profile does not yet
   authorize it. CarPlay Audio approval is pending. No signed
@@ -116,8 +118,9 @@ statements rather than appending another contradictory checkpoint.
 3. Build and install on an iPhone connected by USB. In Xcode 27.2 Device Hub,
    open Device → CarPlay Simulator. Check active local/Navidrome album list,
    artwork, paging, album playback/Now Playing, system/car audio routing,
-   phone browse independence, reconnect and source switching. Then test in a
-   real CarPlay system; unsigned checks do not cover these behaviors.
+   phone browse independence, disconnect during album startup, phone OUTPUT
+   changes during startup and playback, reconnect and source switching. Then
+   test in a real CarPlay system; unsigned checks do not cover these behaviors.
 4. Run `./Tools/verify.sh` after any fixes and update this snapshot with actual
    signed-device evidence. Check SOURCE profiles separately if preparing release.
 
