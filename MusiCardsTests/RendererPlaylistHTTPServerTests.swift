@@ -1,8 +1,16 @@
 import Foundation
+import Network
 import XCTest
 @testable import MusiCards
 
 final class RendererPlaylistHTTPServerTests: XCTestCase {
+    func testRendererAddressComparisonUsesIPv4Bytes() {
+        let address = IPv4Address("192.0.2.10")!
+        XCTAssertTrue(RendererPlaylistHTTPServer.matchesRenderer(address, rendererIP: "192.0.2.10"))
+        XCTAssertFalse(RendererPlaylistHTTPServer.matchesRenderer(address, rendererIP: "192.0.2.11"))
+        XCTAssertFalse(RendererPlaylistHTTPServer.matchesRenderer(address, rendererIP: "invalid"))
+    }
+
     func testExactDIDLHeadersAndCompleteGETThenListenerCloses() async throws {
         let server = RendererPlaylistHTTPServer()
         let payload = Data("<?xml version=\"1.0\" encoding=\"UTF-8\"?><DIDL-Lite/>".utf8)

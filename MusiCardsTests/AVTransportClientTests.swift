@@ -4,6 +4,13 @@ import XCTest
 @testable import MusiCards
 
 final class AVTransportClientTests: XCTestCase {
+    func testTransportStateParsingPreservesUnknownAndAcceptsLowercase() {
+        XCTAssertEqual(UPnPTransportState("playing"), .playing)
+        XCTAssertEqual(UPnPTransportState("paused_playback"), .pausedPlayback)
+        XCTAssertEqual(UPnPTransportState("NO_MEDIA_PRESENT"), .noMediaPresent)
+        XCTAssertEqual(UPnPTransportState("VENDOR_STATE"), .unknown("VENDOR_STATE"))
+    }
+
     func testSOAPTransportDoesNotFollowHTTPRedirects() async throws {
         let listener = try NWListener(using: .tcp, on: .any)
         let ready = expectation(description: "loopback redirect server ready")
@@ -42,7 +49,7 @@ final class AVTransportClientTests: XCTestCase {
 
         let snapshot = try await client.snapshot()
 
-        XCTAssertEqual(snapshot.transport.state, "PLAYING")
+        XCTAssertEqual(snapshot.transport.state, .playing)
         XCTAssertEqual(snapshot.transport.status, "OK")
         XCTAssertEqual(snapshot.position.trackNumber, 2)
         XCTAssertEqual(snapshot.position.duration, 247)

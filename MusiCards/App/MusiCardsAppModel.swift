@@ -359,9 +359,7 @@ final class MusiCardsAppModel: ObservableObject {
         guard playbackController.canAdoptRendererPlayback else { return }
         do {
             guard let snapshot = try await playbackController.rendererSnapshot(),
-                  ["PLAYING", "PAUSED_PLAYBACK", "TRANSITIONING"].contains(
-                    snapshot.transport.state.uppercased()
-                  ),
+                  snapshot.transport.state.isActive,
                   UPnPPlaybackEngine.navidromeSongID(
                     in: snapshot.position.trackURI
                   ) != nil else { return }

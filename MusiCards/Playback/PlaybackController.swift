@@ -466,7 +466,7 @@ final class PlaybackController: ObservableObject {
     /// before adopting; explicit Play/source/output changes always win the race.
     func followRendererPlaybackIfAvailable(_ snapshot: AVTransportSnapshot) {
         guard status != .loading,
-              ["PLAYING", "TRANSITIONING", "PAUSED_PLAYBACK"].contains(snapshot.transport.state.uppercased()),
+              snapshot.transport.state.isActive,
               let resolve = rendererQueueResolver,
               let songID = UPnPPlaybackEngine.navidromeSongID(in: snapshot.position.trackURI),
               pendingRendererSongID != songID,
@@ -491,7 +491,7 @@ final class PlaybackController: ObservableObject {
                       latest.position.trackURI?.host == snapshot.position.trackURI?.host,
                       latest.position.trackURI?.port == snapshot.position.trackURI?.port,
                       UPnPPlaybackEngine.navidromeSongID(in: latest.position.trackURI) == songID,
-                      ["PLAYING", "TRANSITIONING", "PAUSED_PLAYBACK"].contains(latest.transport.state.uppercased()),
+                      latest.transport.state.isActive,
                       generation == self.playbackGeneration, !Task.isCancelled else { return }
                 // Adoption advances the generation, which cancels pending lookups.
                 self.rendererFollowTask = nil

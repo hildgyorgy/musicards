@@ -24,8 +24,35 @@ nonisolated final class URLSessionUPnPHTTPTransport:
     }
 }
 
+nonisolated enum UPnPTransportState: Equatable, Sendable {
+    case playing
+    case pausedPlayback
+    case stopped
+    case transitioning
+    case noMediaPresent
+    case unknown(String)
+
+    init(_ rawValue: String) {
+        switch rawValue.uppercased() {
+        case "PLAYING": self = .playing
+        case "PAUSED_PLAYBACK": self = .pausedPlayback
+        case "STOPPED": self = .stopped
+        case "TRANSITIONING": self = .transitioning
+        case "NO_MEDIA_PRESENT": self = .noMediaPresent
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    var isActive: Bool {
+        switch self {
+        case .playing, .pausedPlayback, .transitioning: true
+        default: false
+        }
+    }
+}
+
 nonisolated struct AVTransportStatus: Equatable, Sendable {
-    let state: String
+    let state: UPnPTransportState
     let status: String?
     let speed: String?
 }
@@ -117,7 +144,7 @@ nonisolated struct AVTransportClient: Sendable {
             throw AVTransportClientError.invalidResponse
         }
         return AVTransportStatus(
-            state: state,
+            state: UPnPTransportState(state),
             status: values["CurrentTransportStatus"]?.nilIfEmpty,
             speed: values["CurrentSpeed"]?.nilIfEmpty
         )

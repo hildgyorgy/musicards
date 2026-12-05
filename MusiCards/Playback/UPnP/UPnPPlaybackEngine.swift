@@ -271,12 +271,12 @@ final class UPnPPlaybackEngine: PlaybackEngine {
             guard !(error is CancellationError), !Task.isCancelled else { throw error }
             let snapshot = try? await client.snapshot()
             guard generation == pollGeneration, !Task.isCancelled else { throw CancellationError() }
-            if snapshot?.transport.state.uppercased() != "PLAYING" ||
+            if snapshot?.transport.state != .playing ||
                 snapshot?.transport.status?.uppercased() == "ERROR_OCCURRED" ||
                 !Self.sameStream(snapshot?.position.trackURI, currentStreamURL) {
                 // If even verification timed out, don't claim playback started.
                 // Keep observing so the UI can recover when the renderer answers.
-                if snapshot == nil || (snapshot?.transport.state.uppercased() == "TRANSITIONING" &&
+                if snapshot == nil || (snapshot?.transport.state == .transitioning &&
                     Self.sameStream(snapshot?.position.trackURI, currentStreamURL)) {
                     consecutivePollFailures = max(consecutivePollFailures, 3)
                     eventHandler?(.rendererConnectionChanged(isReconnecting: true))
@@ -371,9 +371,9 @@ final class UPnPPlaybackEngine: PlaybackEngine {
                 Self.logger.notice("Renderer state polling recovered")
                 eventHandler?(.rendererConnectionChanged(isReconnecting: false))
             }
-            let state = snapshot.transport.state.uppercased()
+            let state = snapshot.transport.state
             if observesExternalChanges,
-               ["PLAYING", "TRANSITIONING", "PAUSED_PLAYBACK"].contains(state),
+               state.isActive,
                let uri = snapshot.position.trackURI,
                !Self.sameStream(uri, currentStreamURL),
                !Self.sameStream(uri, stagedNextStreamURL),
@@ -394,7 +394,7 @@ final class UPnPPlaybackEngine: PlaybackEngine {
                 return
             }
             if ownsRendererPlaylist {
-                if ["PLAYING", "TRANSITIONING", "PAUSED_PLAYBACK"].contains(state),
+                if state.isActive,
                    let entry = playlistEntry(for: snapshot.position) {
                     if entry.item.id != preparedItem?.id {
                         lastPlayingPosition = nil
@@ -405,10 +405,10 @@ final class UPnPPlaybackEngine: PlaybackEngine {
                     eventHandler?(.rendererTrackChanged(
                         itemID: entry.item.id, duration: snapshot.position.duration ?? entry.item.track.duration,
                         audioFormat: entry.item.track.audioFormat,
-                        position: snapshot.position.relativeTime ?? 0, isPlaying: state != "PAUSED_PLAYBACK"
+                        position: snapshot.position.relativeTime ?? 0, isPlaying: state != .pausedPlayback
                     ))
                 }
-                if state == "STOPPED" || state == "NO_MEDIA_PRESENT" {
+                if state == .stopped || state == .noMediaPresent {
                     // Rygel can reset Track/TrackURI to item 1 at playlist EOS.
                     // Never rewind the UI or let .finished requeue the album.
                     if hasObservedPlaying {
@@ -457,13 +457,13 @@ final class UPnPPlaybackEngine: PlaybackEngine {
             if wasReconnecting || observesExternalChanges, let preparedItem,
                Self.sameStream(snapshot.position.trackURI, currentStreamURL),
                snapshot.transport.status?.uppercased() != "ERROR_OCCURRED" {
-                if state == "PLAYING" || state == "TRANSITIONING" || state == "PAUSED_PLAYBACK" {
+                if state.isActive {
                     eventHandler?(.rendererPlaybackStateConfirmed(
-                        itemID: preparedItem.id, isPlaying: state != "PAUSED_PLAYBACK"
+                        itemID: preparedItem.id, isPlaying: state != .pausedPlayback
                     ))
                 }
             }
-            if state == "PLAYING" || state == "TRANSITIONING" {
+            if state == .playing || state == .transitioning {
                 hasObservedPlaying = true
                 if let position = snapshot.position.relativeTime, position.isFinite {
                     lastPlayingPosition = position
@@ -482,7 +482,7 @@ final class UPnPPlaybackEngine: PlaybackEngine {
             }
             guard generation == pollGeneration, !Task.isCancelled else { return }
             if hasObservedPlaying,
-               state == "STOPPED" || state == "NO_MEDIA_PRESENT" {
+               state == .stopped || state == .noMediaPresent {
                 if !observesExternalChanges {
                     pollTask?.cancel()
                     pollTask = nil
@@ -722,7 +722,7 @@ extension UPnPPlaybackEngine: RendererPlaybackSessionControlling {
         needsPlayVerification = true
         lastPlayingPosition = snapshot.position.relativeTime
         lastPlayingDuration = snapshot.position.duration
-        hasObservedPlaying = snapshot.transport.state.uppercased() == "PLAYING"
+        hasObservedPlaying = snapshot.transport.state == .playing
         consecutivePollFailures = 0
         volumePollCounter = 0
         eventHandler?(
@@ -732,10 +732,10 @@ extension UPnPPlaybackEngine: RendererPlaybackSessionControlling {
             )
         )
         eventHandler?(.positionChanged(snapshot.position.relativeTime ?? 0))
-        switch snapshot.transport.state.uppercased() {
-        case "PLAYING", "TRANSITIONING":
+        switch snapshot.transport.state {
+        case .playing, .transitioning:
             eventHandler?(.started)
-        case "PAUSED_PLAYBACK":
+        case .pausedPlayback:
             eventHandler?(.paused)
         default:
             break
