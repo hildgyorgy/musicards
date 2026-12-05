@@ -87,7 +87,16 @@ final class UPnPRendererBrowser: ObservableObject {
         commitSelection(nil)
     }
 
-    private func commitSelection(_ renderer: UPnPRendererDescriptor?) {
+    /// CarPlay stops the previous route before choosing system audio, so the
+    /// ordinary selection callback must not race a new album request.
+    func selectSystemAudioAfterStoppingPlayback() {
+        commitSelection(nil, notifySelection: false)
+    }
+
+    private func commitSelection(
+        _ renderer: UPnPRendererDescriptor?,
+        notifySelection: Bool = true
+    ) {
         let didChangeSelection = selectedRendererID != renderer?.id
         let didRefreshRenderer = selectedRenderer != renderer
         selectedRendererID = renderer?.id
@@ -106,7 +115,7 @@ final class UPnPRendererBrowser: ObservableObject {
             userDefaults.removeObject(forKey: selectedRendererNameKey)
         }
 
-        if didChangeSelection {
+        if didChangeSelection && notifySelection {
             selectionCommitHandler?()
         } else if didRefreshRenderer {
             selectedRendererResolvedHandler?()

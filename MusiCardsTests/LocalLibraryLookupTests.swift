@@ -229,6 +229,10 @@ final class LocalLibraryLookupTests: XCTestCase {
             ).map(\.releaseID),
             [nevermindID]
         )
+        XCTAssertEqual(
+            Set(lookup.searchCatalog(query: .all).map(\.releaseID)),
+            Set([nevermindID, "live-release", "other-release"])
+        )
     }
 
     private func file(

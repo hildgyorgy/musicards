@@ -79,6 +79,7 @@ nonisolated struct LibraryCatalogRelease: Equatable, Sendable {
 /// User-entered comma syntax is parsed once by SearchViewModel; providers do
 /// not infer search behavior from punctuation.
 nonisolated enum LibraryCatalogQuery: Equatable, Sendable {
+    case all
     case artists(matching: String)
     case releases(artist: String?, text: String?)
     case releaseID(String)
@@ -94,6 +95,10 @@ nonisolated enum LibraryCatalogSearch {
         limit: Int = 50
     ) -> [LibraryCatalogRelease] {
         guard limit > 0 else { return [] }
+
+        if query == .all {
+            return Array(releases.prefix(limit))
+        }
 
         return releases.enumerated().compactMap { index, release in
             score(release, query: query).map {
@@ -131,6 +136,8 @@ nonisolated enum LibraryCatalogSearch {
         let titleQuery: String
 
         switch query {
+        case .all:
+            return 10
         case .releaseID(let releaseID):
             let normalizedReleaseID = release.releaseID
                 .trimmingCharacters(in: .whitespacesAndNewlines)
