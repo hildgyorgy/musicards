@@ -43,6 +43,9 @@ Read these owners before introducing duplicate sizes/colors or one-off replaceme
 
 ## Platforms and interaction
 
+- CarPlay uses Apple's audio list and Now Playing templates. The list leads with
+  playable releases from the active SOURCE, showing cover, title and artist,
+  with short Previous/More paging. Keep browsing and setup on the phone.
 - iOS uses directly selectable/draggable stacked cards; macOS keeps its accordion,
   native traffic lights and optional Liquid glass setting. The Mac help appearance
   switch sits at the trailing edge. SOURCE/OUTPUT/help remain native sheets.

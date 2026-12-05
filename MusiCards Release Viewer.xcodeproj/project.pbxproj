@@ -27,6 +27,7 @@
 		F53022712F8691230002C907 /* DiscographyGrouping.swift in Sources */ = {isa = PBXBuildFile; fileRef = F53022702F8691210002C907 /* DiscographyGrouping.swift */; };
 		F53A320B2F840607005A436B /* CardsApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F53A32042F840607005A436B /* CardsApp.swift */; };
 		F53A320C2F840607005A436B /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F53A32052F840607005A436B /* ContentView.swift */; };
+		F6C500013130000000000001 /* MusiCardsCarPlaySceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6C500023130000000000002 /* MusiCardsCarPlaySceneDelegate.swift */; };
 		F53A32122F840607005A436B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F53A32032F840607005A436B /* Assets.xcassets */; };
 		F545EE662FCE36AF006A3A3A /* ShazamRecognitionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F545EE642FCE36AD006A3A3A /* ShazamRecognitionService.swift */; };
 		F54FE62F2F9C08ED00646913 /* AboutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F54FE62E2F9C08EC00646913 /* AboutView.swift */; };
@@ -93,6 +94,7 @@
 		F53A32032F840607005A436B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		F53A32042F840607005A436B /* CardsApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardsApp.swift; sourceTree = "<group>"; };
 		F53A32052F840607005A436B /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		F6C500023130000000000002 /* MusiCardsCarPlaySceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusiCardsCarPlaySceneDelegate.swift; sourceTree = "<group>"; };
 		F545EE642FCE36AD006A3A3A /* ShazamRecognitionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShazamRecognitionService.swift; sourceTree = "<group>"; };
 		F54FE62E2F9C08EC00646913 /* AboutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutView.swift; sourceTree = "<group>"; };
 		F54FE6322F9C104D00646913 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
@@ -245,6 +247,7 @@
 				F5F556592FC303E200CFE831 /* MusiCardID.swift */,
 				F53A32042F840607005A436B /* CardsApp.swift */,
 				F53A32052F840607005A436B /* ContentView.swift */,
+				F6C500023130000000000002 /* MusiCardsCarPlaySceneDelegate.swift */,
 				F59B714E2F8540150086AB37 /* MusiCardsAppModel.swift */,
 			);
 			path = App;
@@ -469,6 +472,7 @@
 				F5F5565A2FC303E300CFE831 /* MusiCardID.swift in Sources */,
 				F5D185AC2F93F71B00CDDB1C /* ErrorStateView.swift in Sources */,
 				F53A320C2F840607005A436B /* ContentView.swift in Sources */,
+				F6C500013130000000000001 /* MusiCardsCarPlaySceneDelegate.swift in Sources */,
 				F51B14C93034752D00697B18 /* LibrarySource.swift in Sources */,
 				F59B714F2F8540170086AB37 /* MusiCardsAppModel.swift in Sources */,
 				F6A10002312C000000000002 /* RecentContentCache.swift in Sources */,
@@ -709,7 +713,7 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "MusiCards uses your local network to find and control audio players you choose.";
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = NO;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
@@ -766,7 +770,7 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "MusiCards uses your local network to find and control audio players you choose.";
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = NO;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";

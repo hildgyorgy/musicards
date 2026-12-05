@@ -7,15 +7,21 @@
 
 import SwiftUI
 
+@MainActor
+enum SharedMusiCardsModel {
+    static let instance = MusiCardsAppModel()
+}
+
 @main
 struct CardsApp: App {
+    @StateObject private var appModel = SharedMusiCardsModel.instance
     #if os(iOS)
     @UIApplicationDelegateAdaptor(DeviceOrientationDelegate.self) private var orientationDelegate
     #endif
     var body: some Scene {
         #if os(macOS)
         WindowGroup {
-            ContentView()
+            ContentView(appModel: appModel)
                 .frame(
                     width: MacWindowMetrics.contentSize.width,
                     height: MacWindowMetrics.contentSize.height
@@ -31,7 +37,7 @@ struct CardsApp: App {
         .windowResizability(.contentSize)
         #else
             WindowGroup {
-                ContentView()
+                ContentView(appModel: appModel)
             }
         #endif
     }

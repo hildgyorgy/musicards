@@ -6,9 +6,9 @@ statements rather than appending another contradictory checkpoint.
 
 ## Checkout and release identity
 
-- Current HEAD is `8978f30` (`claude critics`) on `main`; it includes the UPnP
-  transport-state and playlist-listener fixes. The session-state refactor below
-  is uncommitted. Inspect remote state before assuming it exists elsewhere.
+- Current HEAD at this check is `32598c8` (`CI, license`) on `main`.
+  CarPlay work in this snapshot is uncommitted. Inspect remote state before
+  assuming it exists elsewhere.
 - Project settings: **MusiCards 2.5 / build 14**; **Sync 1.0 / build 2**.
   Do not reset these from older screenshots or archive notes.
 - Both apps are established working products. Earlier main-app submissions and
@@ -17,8 +17,9 @@ statements rather than appending another contradictory checkpoint.
 - Repository memory is now organized: README/AGENTS entry, this current snapshot,
   focused topic docs and marked history. Local links/configuration are checked;
   see [the migration record](History/2026-12-05-documentation.md) for the audit.
-- The working tree contained a handoff update before the session-state work.
-  No signing, dependencies, version or release uploads were changed.
+- The working tree contains the CarPlay feature and documentation changes.
+  The iOS entitlement declaration changed; signing profiles, dependencies,
+  versions and release uploads were not changed.
 
 ## Working capabilities
 
@@ -37,6 +38,14 @@ statements rather than appending another contradictory checkpoint.
 
 ## Most recent application work and evidence
 
+- CarPlay audio scene added for the active local/Navidrome playable release
+  catalog, with cover/title/artist pages and the system Now Playing template.
+  Album selection uses exact release MBIDs and the existing queue builder;
+  browsing selection is independent. CarPlay switches to system audio and stops
+  an active UPnP session before playback. Apple entitlement/profile approval,
+  signed device installation and real car testing remain outstanding. Fresh
+  `./Tools/verify.sh` passed (main macOS tests, unsigned iOS build, 69 Sync
+  macOS tests); the built iOS plist contains the CarPlay scene registration.
 - The owner chose MIT for the original app/Sync source code; the root `LICENSE`
   and README now record it. Third-party components keep their own terms.
   CI workflow prepared locally for pull requests and manual runs using the

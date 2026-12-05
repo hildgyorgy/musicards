@@ -83,7 +83,7 @@ struct ContentView: View {
         return result
     }
 
-    @StateObject private var appModel = MusiCardsAppModel()
+    @ObservedObject var appModel: MusiCardsAppModel
     @State private var isShowingAbout = false
     @State private var isShowingLibraryConnection = false
     @State private var isFolderImporterPresented = false

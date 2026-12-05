@@ -6,8 +6,9 @@ Verified against source: 2026-12-05. Current release state belongs in
 
 ## Composition and state
 
-`MusiCards/App/CardsApp.swift` is the SwiftUI entry point. `ContentView.swift`
-creates the app model and supplies content/header builders to the platform deck.
+`MusiCards/App/CardsApp.swift` is the SwiftUI entry point and owns the shared app
+model. `ContentView.swift` supplies content/header builders to the platform deck;
+the iOS CarPlay scene delegate uses the same model for playback.
 `MusiCardsAppModel` composes services, library providers, playback and discovery;
 it coordinates selections, background loads, recents and optional recognition.
 This is the actual architecture, not a claim that the app is split into packages.
@@ -71,6 +72,9 @@ changes. Do not introduce a second cache/provider to bypass these boundaries.
 - `IOSSystemPlaybackEngine` owns AVAudioSession policy; `MacSystemPlaybackEngine`
   owns Core Audio device policy. System output follows the OS-selected route.
 - Platform Now Playing integration is in `PlatformNowPlayingCoordinator`.
+  The CarPlay audio scene presents the active library's exact release catalog in
+  paged list templates and opens the system Now Playing template. Its selection
+  does not alter the browsed release; CarPlay playback uses system output.
   Optional camera/Shazam/Apple Music recognition follows platform availability.
 - Main-app folder access is sandbox/bookmark based. Sync is intentionally a
   separate, non-sandboxed macOS utility; do not copy its permissions to MusiCards.
