@@ -1,5 +1,10 @@
 # MusiCards – Navidrome → AVM fejlesztési átadás
 
+> Történeti kísérleti feljegyzés. A natív DIDL_S-átadás és élő követés azóta
+> elkészült és felhasználói teszten működött. Az alábbi régi korlátok és
+> „még nincs beépítve” állítások nem aktuálisak. Lásd az
+> [aktuális handoffot](../codex_handoff.md) és [integrációkat](../INTEGRATIONS.md).
+
 Dátum: 2026-08-10
 
 Ez a dokumentum a MusiCards tervezése közben elvégzett helyi hálózati kísérleteket és az ezekből levont következtetéseket foglalja össze. Elsődleges célja, hogy egy másik Codex-beszélgetésben vagy fejlesztői környezetben innen lehessen folytatni a munkát.
@@ -22,9 +27,9 @@ ugyanígy. Az XML deklarációja továbbra is UTF-8.
 - `Tools/UPnP/didl_playlist_probe.py` – megvalósítás, külön telepítendő függőség nélkül;
 - `Tools/UPnP/test_didl_playlist_probe.py` – helyi regressziós tesztek.
 
-Az appba még nincs beépítve. Az alábbi korábbi eredmények történeti feljegyzések;
-az AVM egyetlen következő számmal kapcsolatos korlátját a teljes lista átadása
-kerülheti meg. Más rendererek támogatását külön kell ellenőrizni.
+A próba első leírásakor még nem volt az appba építve. Azóta a natív DIDL_S-átadás
+és élő követés elkészült és felhasználói teszten működött. Az alábbi korábbi
+eredmények történeti feljegyzések. Más rendererek támogatását külön kell ellenőrizni.
 
 ## A rendszer
 
