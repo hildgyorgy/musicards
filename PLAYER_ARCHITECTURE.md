@@ -77,6 +77,9 @@ filters old events. The existing loop uses capped timeout backoff; failure to
 contact a controller endpoint is not proof the renderer stopped playing.
 
 An unknown active Navidrome song immediately revokes the old feeder's authority.
+AVTransport state is parsed once at the client boundary into `UPnPTransportState`;
+unrecognized renderer values remain distinct from Stop. The short-lived playlist
+listener compares the renderer's parsed IPv4 address by bytes.
 Catalog resolution is deduplicated and checked against a fresh snapshot; queue,
 output or newer command generations cancel stale work. Adoption is read-only:
 no SetURI, SetNext, Play or Stop, even for an adopted single-track session. Failed

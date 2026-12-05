@@ -761,7 +761,7 @@ final class UPnPPlaybackEngineTests: XCTestCase {
     ) -> AVTransportSnapshot {
         AVTransportSnapshot(
             transport: AVTransportStatus(
-                state: state, status: nil, speed: nil
+                state: UPnPTransportState(state), status: nil, speed: nil
             ),
             position: AVTransportPosition(
                 trackNumber: 1,

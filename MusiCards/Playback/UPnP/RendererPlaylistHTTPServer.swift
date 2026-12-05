@@ -86,7 +86,8 @@ actor RendererPlaylistHTTPServer: RendererPlaylistServing {
         guard !stopped, connections.count < 4, requestCount < 16,
               case let .hostPort(host, _) = connection.endpoint,
               case .ipv4(let address) = host,
-              address.debugDescription == route?.rendererIP else {
+              let rendererIP = route?.rendererIP,
+              Self.matchesRenderer(address, rendererIP: rendererIP) else {
             connection.cancel()
             return
         }
@@ -99,6 +100,11 @@ actor RendererPlaylistHTTPServer: RendererPlaylistServing {
         }
         connection.start(queue: queue)
         receive(id, prefix: Data())
+    }
+
+    nonisolated static func matchesRenderer(_ address: IPv4Address, rendererIP: String) -> Bool {
+        guard let rendererAddress = IPv4Address(rendererIP) else { return false }
+        return address.rawValue == rendererAddress.rawValue
     }
 
     private func receive(_ id: UUID, prefix: Data) {
