@@ -6,9 +6,9 @@ statements rather than appending another contradictory checkpoint.
 
 ## Checkout and release identity
 
-- Current HEAD at this check is `32598c8` (`CI, license`) on `main`.
-  CarPlay work in this snapshot is uncommitted. Inspect remote state before
-  assuming it exists elsewhere.
+- The CarPlay implementation is commit `002a576` (`carplay`) on `main`; its
+  presence on GitHub was checked directly on 2026-12-05. Confirm the latest
+  handoff commit is on GitHub before switching Macs.
 - Project settings: **MusiCards 2.5 / build 14**; **Sync 1.0 / build 2**.
   Do not reset these from older screenshots or archive notes.
 - Both apps are established working products. Earlier main-app submissions and
@@ -17,9 +17,8 @@ statements rather than appending another contradictory checkpoint.
 - Repository memory is now organized: README/AGENTS entry, this current snapshot,
   focused topic docs and marked history. Local links/configuration are checked;
   see [the migration record](History/2026-12-05-documentation.md) for the audit.
-- The working tree contains the CarPlay feature and documentation changes.
-  The iOS entitlement declaration changed; signing profiles, dependencies,
-  versions and release uploads were not changed.
+- The CarPlay feature is in `002a576`. The iOS entitlement declaration changed;
+  signing profiles, dependencies, versions and release uploads were not changed.
 
 ## Working capabilities
 
@@ -46,6 +45,11 @@ statements rather than appending another contradictory checkpoint.
   signed device installation and real car testing remain outstanding. Fresh
   `./Tools/verify.sh` passed (main macOS tests, unsigned iOS build, 69 Sync
   macOS tests); the built iOS plist contains the CarPlay scene registration.
+  A subsequent signed Xcode build failed with “Entitlement
+  com.apple.developer.carplay-audio not found and could not be included in
+  profile.” The key is valid; the Apple Developer team/profile does not yet
+  authorize it. CarPlay Audio approval is pending. No signed
+  installation or CarPlay Simulator run has succeeded yet.
 - The owner chose MIT for the original app/Sync source code; the root `LICENSE`
   and README now record it. Third-party components keep their own terms.
   CI workflow prepared locally for pull requests and manual runs using the
@@ -100,14 +104,22 @@ statements rather than appending another contradictory checkpoint.
 
 ## Next session / switching Macs
 
-1. Inspect Git, project settings and this snapshot; do not assume this checkout's
-   path, Xcode Archives or DerivedData products exist on the other Mac.
-2. Read the relevant topic document and affected source/tests. For release work,
-   run current verification and the applicable physical smoke checks.
-3. Confirm SOURCE profile UI/activation on both platforms if preparing this build
-   for release. Keep saved editor profiles distinct from active connection state.
-4. Update this snapshot and relevant topic docs after material work. Commit/push
-   only when authorized; a clean local tree alone does not establish a fresh push.
+1. Fetch/pull `main` on the other Mac and verify it contains `002a576` and this
+   handoff update. This checkout's Archives and DerivedData products do not
+   travel with Git.
+2. After Apple approves CarPlay Audio, enable that capability on App ID
+   `hu.hildgyorgy.musicards` in Certificates, Identifiers & Profiles. Generate
+   new development and distribution profiles containing it. In Xcode choose
+   manual signing and the matching profile for the iOS app; keep the multicast
+   entitlement authorized too. Do not remove the valid CarPlay key to silence
+   the current signing error.
+3. Build and install on an iPhone connected by USB. In Xcode 27.2 Device Hub,
+   open Device → CarPlay Simulator. Check active local/Navidrome album list,
+   artwork, paging, album playback/Now Playing, system/car audio routing,
+   phone browse independence, reconnect and source switching. Then test in a
+   real CarPlay system; unsigned checks do not cover these behaviors.
+4. Run `./Tools/verify.sh` after any fixes and update this snapshot with actual
+   signed-device evidence. Check SOURCE profiles separately if preparing release.
 
 Older notes and superseded claims are indexed in
 [the migration record](History/2026-12-05-documentation.md).
