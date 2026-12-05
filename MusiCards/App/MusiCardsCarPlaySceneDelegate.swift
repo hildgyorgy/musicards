@@ -15,6 +15,8 @@ final class MusiCardsCarPlaySceneDelegate: UIResponder, CPTemplateApplicationSce
     private var generation: UInt64 = 0
     private var refreshTask: Task<Void, Never>?
     private var connectionTask: Task<Void, Never>?
+    private var playbackTask: Task<Void, Never>?
+    private var session: UUID?
     private var coverTasks: [Task<Void, Never>] = []
     private var catalogObservation: AnyCancellable?
     private var sourceObservation: AnyCancellable?
@@ -24,13 +26,25 @@ final class MusiCardsCarPlaySceneDelegate: UIResponder, CPTemplateApplicationSce
         didConnect interfaceController: CPInterfaceController
     ) {
         self.interfaceController = interfaceController
-        appModel.setCarPlayConnected(true)
+        playbackTask?.cancel()
+        let session = appModel.beginCarPlaySession()
+        self.session = session
         let template = CPListTemplate(title: "Albums", sections: [
             CPListSection(items: [CPListItem(text: "Loading library…", detailText: nil)])
         ])
         albumTemplate = template
         interfaceController.setRootTemplate(template, animated: false, completion: nil)
 
+        connectionTask?.cancel()
+        connectionTask = Task { [weak self, appModel] in
+            await appModel.prepareCarPlaySystemAudio(for: session)
+            guard !Task.isCancelled, let self, self.session == session else { return }
+            self.observeCatalog()
+            self.scheduleRefresh()
+        }
+    }
+
+    private func observeCatalog() {
         catalogObservation = appModel.libraryManager.objectWillChange.sink { [weak self] in
             Task { @MainActor [weak self] in
                 await Task.yield()
@@ -40,21 +54,18 @@ final class MusiCardsCarPlaySceneDelegate: UIResponder, CPTemplateApplicationSce
         sourceObservation = appModel.$activeLibrarySource.dropFirst().sink { [weak self] _ in
             Task { @MainActor [weak self] in self?.scheduleRefresh() }
         }
-        connectionTask?.cancel()
-        connectionTask = Task { [weak self] in
-            guard let self else { return }
-            await self.appModel.prepareCarPlaySystemAudio()
-            guard !Task.isCancelled, self.interfaceController === interfaceController else { return }
-            self.scheduleRefresh()
-        }
     }
 
     func templateApplicationScene(
         _ templateApplicationScene: CPTemplateApplicationScene,
         didDisconnectInterfaceController interfaceController: CPInterfaceController
     ) {
+        guard self.interfaceController === interfaceController, let session else { return }
         generation &+= 1
-        appModel.setCarPlayConnected(false)
+        playbackTask?.cancel()
+        playbackTask = nil
+        appModel.endCarPlaySession(session)
+        self.session = nil
         connectionTask?.cancel()
         refreshTask?.cancel()
         coverTasks.forEach { $0.cancel() }
@@ -66,6 +77,7 @@ final class MusiCardsCarPlaySceneDelegate: UIResponder, CPTemplateApplicationSce
     }
 
     private func scheduleRefresh() {
+        guard session != nil else { return }
         generation &+= 1
         let request = generation
         refreshTask?.cancel()
@@ -108,19 +120,10 @@ final class MusiCardsCarPlaySceneDelegate: UIResponder, CPTemplateApplicationSce
         if start < end {
             for album in albums[start..<end] {
                 let row = CPListItem(text: album.title, detailText: album.artistName)
-                row.handler = { [weak self] _, completion in
-                    guard let self else { completion(); return }
+                row.handler = { [weak self, session] _, completion in
                     completion()
-                    Task {
-                        let played = await self.appModel.playCarPlayRelease(album.releaseID)
-                        guard played else {
-                            self.showPlaybackFailure()
-                            return
-                        }
-                        self.interfaceController?.pushTemplate(
-                            CPNowPlayingTemplate.shared, animated: true, completion: nil
-                        )
-                    }
+                    guard let session, self?.session == session else { return }
+                    self?.playAlbum(album.releaseID, in: session)
                 }
                 rows.append(row)
                 let request = generation
@@ -144,6 +147,21 @@ final class MusiCardsCarPlaySceneDelegate: UIResponder, CPTemplateApplicationSce
             rows.append(next)
         }
         albumTemplate.updateSections([CPListSection(items: rows)])
+    }
+
+    private func playAlbum(_ releaseID: String, in session: UUID) {
+        playbackTask?.cancel()
+        playbackTask = Task { [weak self, appModel] in
+            let played = await appModel.playCarPlayRelease(releaseID, in: session)
+            guard !Task.isCancelled, let self, self.session == session else { return }
+            guard played else {
+                self.showPlaybackFailure()
+                return
+            }
+            self.interfaceController?.pushTemplate(
+                CPNowPlayingTemplate.shared, animated: true, completion: nil
+            )
+        }
     }
 
     private func showPlaybackFailure() {

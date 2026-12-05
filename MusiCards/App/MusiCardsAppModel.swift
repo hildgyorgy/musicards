@@ -18,12 +18,13 @@ import AppKit
 #endif
 #if os(iOS)
 import MediaPlayer
+#endif
 
 @MainActor
 private final class CarPlayRouteState {
-    var isActive = false
+    var session: UUID?
+    var isActive: Bool { session != nil }
 }
-#endif
 
 @MainActor
 final class MusiCardsAppModel: ObservableObject {
@@ -90,9 +91,7 @@ final class MusiCardsAppModel: ObservableObject {
     let navidromeConnection: NavidromeConnectionStore
     let rendererBrowser: UPnPRendererBrowser
     private let releasePlaybackQueueBuilder: ReleasePlaybackQueueBuilder
-    #if os(iOS)
     private let carPlayRoute: CarPlayRouteState
-    #endif
 
     private var localPlaybackNowPlayingCoordinator:
         PlatformNowPlayingCoordinator?
@@ -140,6 +139,8 @@ final class MusiCardsAppModel: ObservableObject {
 
     init(
         playbackEngine: PlaybackEngine? = nil,
+        libraryManager: LibraryManager? = nil,
+        rendererBrowser: UPnPRendererBrowser = UPnPRendererBrowser(),
         releaseDetailLoader: (@Sendable (String) async throws -> MBRelease)? = nil,
         releaseCoverLoader: (@Sendable (String) async -> PlatformImage?)? = nil,
         artistDetailLoader:
@@ -155,15 +156,12 @@ final class MusiCardsAppModel: ObservableObject {
         let service = musicBrainzService
         let localLibrary = LocalLibraryStore()
         let navidromeConnection = NavidromeConnectionStore()
-        let rendererBrowser = UPnPRendererBrowser()
-        #if os(iOS)
         let carPlayRoute = CarPlayRouteState()
         self.carPlayRoute = carPlayRoute
-        #endif
         let navidromeLibraryProvider = NavidromeLibraryProvider(
             connectionStore: navidromeConnection
         )
-        let libraryManager = LibraryManager(
+        let libraryManager = libraryManager ?? LibraryManager(
             localProvider: LocalLibraryProvider(store: localLibrary),
             navidromeProvider: navidromeLibraryProvider
         )
@@ -183,9 +181,7 @@ final class MusiCardsAppModel: ObservableObject {
                 systemEngine: PlaybackEngineFactory.makeDefault(),
                 rendererEngine: upnpRendererEngine,
                 selection: {
-                    #if os(iOS)
                     if carPlayRoute.isActive { return .system }
-                    #endif
                     guard libraryManager.source == .navidrome else {
                         return .system
                     }
@@ -206,9 +202,7 @@ final class MusiCardsAppModel: ObservableObject {
                 validatePlayback: {
                     guard libraryManager.source == .navidrome else { return }
                     try await navidromeConnection.requirePlaybackConnection()
-                    #if os(iOS)
                     if carPlayRoute.isActive { return }
-                    #endif
                     if rendererBrowser.hasSelectedRendererPreference,
                        !navidromeConnection.canUseRenderer {
                         throw NavidromeConnectionStoreError.localConnectionRequired
@@ -268,6 +262,7 @@ final class MusiCardsAppModel: ObservableObject {
             .$selectedRendererDisplayName
             .removeDuplicates()
             .sink { [weak playbackController] name in
+                guard !carPlayRoute.isActive else { return }
                 playbackController?.setExternalOutputDisplayName(name)
             }
         self.searchModeObservation = self.searchViewModel.objectWillChange
@@ -321,15 +316,17 @@ final class MusiCardsAppModel: ObservableObject {
         }
 
         rendererBrowser.selectionCommitHandler = { [weak self] in
+            guard let self, !self.carPlayRoute.isActive else { return }
             Task { @MainActor [weak self] in
-                guard let self else { return }
+                guard let self, !self.carPlayRoute.isActive else { return }
                 await self.playbackController.outputSelectionDidChange()
                 await self.adoptRendererPlaybackIfAvailable()
             }
         }
         rendererBrowser.selectedRendererResolvedHandler = { [weak self] in
+            guard let self, !self.carPlayRoute.isActive else { return }
             Task { @MainActor [weak self] in
-                guard let self else { return }
+                guard let self, !self.carPlayRoute.isActive else { return }
                 await self.playbackController.refreshOutputVolume()
                 await self.adoptRendererPlaybackIfAvailable()
             }
@@ -567,69 +564,73 @@ final class MusiCardsAppModel: ObservableObject {
         }
     }
 
-    #if os(iOS)
-    func setCarPlayConnected(_ connected: Bool) {
-        carPlayRoute.isActive = connected
+    func beginCarPlaySession() -> UUID {
+        let session = UUID()
+        carPlayRoute.session = session
+        playbackController.setExternalOutputDisplayName(nil)
+        return session
     }
 
-    /// CarPlay is an explicit system-output context. A selected network
-    /// renderer must never receive commands from its album browser.
-    func prepareCarPlaySystemAudio() async {
-        guard rendererBrowser.hasSelectedRendererPreference else { return }
+    func endCarPlaySession(_ session: UUID) {
+        guard carPlayRoute.session == session else { return }
+        carPlayRoute.session = nil
+        playbackController.setExternalOutputDisplayName(rendererBrowser.selectedRendererDisplayName)
+    }
+
+    /// The routing engine stops the active route even after the selection is cleared.
+    func prepareCarPlaySystemAudio(for session: UUID) async {
+        guard isCurrentCarPlaySession(session),
+              rendererBrowser.hasSelectedRendererPreference else { return }
+        rendererBrowser.selectSystemAudioForCarPlay()
         await playbackController.stop()
-        rendererBrowser.selectSystemAudioAfterStoppingPlayback()
     }
 
+    #if os(iOS)
     func carPlayAlbums() async -> [LibraryCatalogRelease] {
         await libraryManager.refreshActiveCatalogIfNeeded()
         guard !Task.isCancelled else { return [] }
         return libraryManager.searchCatalog(query: .all, limit: Int.max)
     }
+    #endif
 
-    func playCarPlayRelease(_ releaseID: String) async -> Bool {
-        guard MBIdentifiers.isMBID(releaseID),
+    private func isCurrentCarPlaySession(_ session: UUID) -> Bool {
+        !Task.isCancelled && carPlayRoute.session == session
+    }
+
+    func playCarPlayRelease(_ releaseID: String, in session: UUID) async -> Bool {
+        guard isCurrentCarPlaySession(session), MBIdentifiers.isMBID(releaseID),
               libraryManager.containsRelease(releaseID) else { return false }
-        await prepareCarPlaySystemAudio()
-        guard !Task.isCancelled else { return false }
         let source = libraryManager.source
         let request = playbackController.beginQueueRequest()
-        guard await playbackController.prepareForQueueReplacement(request) else { return false }
+        var shouldAbandon = true
+        defer {
+            if shouldAbandon { playbackController.abandonQueueRequest(request) }
+        }
+        guard await playbackController.prepareForQueueReplacement(request),
+              isCurrentCarPlaySession(session) else { return false }
         do {
             let release = try await releaseDetailLoader(releaseID)
-            guard !Task.isCancelled, release.id.caseInsensitiveCompare(releaseID) == .orderedSame,
-                  libraryManager.source == source,
-                  !rendererBrowser.hasSelectedRendererPreference else {
-                playbackController.abandonQueueRequest(request)
-                return false
-            }
+            guard isCurrentCarPlaySession(session),
+                  release.id.caseInsensitiveCompare(releaseID) == .orderedSame,
+                  libraryManager.source == source else { return false }
             await libraryManager.prepareTrackAvailability(forRelease: releaseID, from: source)
-            guard !Task.isCancelled,
+            guard isCurrentCarPlaySession(session), libraryManager.source == source,
                   let selection = releasePlaybackQueueBuilder.firstPlayableSelection(in: release, source: source),
                   let queue = await releasePlaybackQueueBuilder.buildQueue(
                     for: release, selection: selection, source: source
                   ),
-                  libraryManager.source == source,
-                  !rendererBrowser.hasSelectedRendererPreference else {
-                playbackController.abandonQueueRequest(request)
-                return false
-            }
+                  isCurrentCarPlaySession(session),
+                  libraryManager.source == source else { return false }
             guard await playbackController.replaceQueue(
                 with: queue.items, startingAt: queue.selectedIndex, request: request
-            ) else { return false }
-            // Replacement suspends while stopping the old engine. A route change
-            // during that stop must not turn a CarPlay tap into renderer playback.
-            guard !rendererBrowser.hasSelectedRendererPreference else {
-                await playbackController.stop()
-                return false
-            }
+            ), isCurrentCarPlaySession(session) else { return false }
             await playbackController.play()
-            return playbackController.status.isPlaying
+            shouldAbandon = !isCurrentCarPlaySession(session)
+            return !shouldAbandon && playbackController.status.isPlaying
         } catch {
-            playbackController.abandonQueueRequest(request)
             return false
         }
     }
-    #endif
 
     var isBlockingNavigationLoad: Bool {
         (isLoadingRelease && !isBackgroundReleaseLoad)

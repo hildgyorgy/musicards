@@ -170,6 +170,7 @@ final class PlaybackController: ObservableObject {
 
     func abandonQueueRequest(_ request: PlaybackQueueRequest) {
         guard isCurrent(request) else { return }
+        preparedItemID = nil
         status = queue.isEmpty ? .idle : .stopped
     }
 
@@ -188,7 +189,7 @@ final class PlaybackController: ObservableObject {
         }
 
         await engine.stop()
-        guard generation == playbackGeneration else { return false }
+        guard generation == playbackGeneration, !Task.isCancelled else { return false }
 
         queue = items
         preparedItemID = nil

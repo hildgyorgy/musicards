@@ -63,6 +63,7 @@ final class OutputRoutingPlaybackEngine: PlaybackEngine {
 
     func prepare(_ item: PlaybackQueueItem) async throws {
         try await validatePlayback()
+        try Task.checkCancellation()
         preparedItem = item
         switch selection() {
         case .system:
@@ -94,6 +95,7 @@ final class OutputRoutingPlaybackEngine: PlaybackEngine {
 
     func play() async throws {
         try await validatePlayback()
+        try Task.checkCancellation()
         let desiredRoute = try desiredRoute()
         if activeRoute != desiredRoute {
             guard let preparedItem else {

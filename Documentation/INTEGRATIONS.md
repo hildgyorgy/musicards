@@ -84,11 +84,13 @@ or loopback and should not be confused with a hardware experiment.
 CarPlay audio uses Apple's list and Now Playing templates. The list reads the
 active local or Navidrome catalog and selects releases by exact MBID; track
 availability and the queue remain with the existing library and playback
-services. Connecting CarPlay selects system audio, stopping any active UPnP
-renderer session before changing output. Album taps do not change browsing
-selection. While the CarPlay scene is connected, routing stays on system audio
-even if OUTPUT changes on the phone. A signed CarPlay build needs Apple's audio-app entitlement and a
-matching provisioning profile; an unsigned build does not verify this.
+services. Connecting CarPlay selects system audio and stops any active UPnP
+renderer session before offering albums. Album taps do not change browsing
+selection. A pending album start belongs to its CarPlay connection and is
+cancelled on disconnect. While connected, phone OUTPUT changes save the user's
+selection for later without restarting playback or interrupting an album start.
+A signed CarPlay build needs Apple's audio-app entitlement and a matching
+provisioning profile; an unsigned build does not verify this.
 
 iOS exposes optional barcode scanning, Shazam recognition and Apple Music Now
 Playing lookup, subject to permissions/availability. Native system playback uses
