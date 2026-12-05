@@ -27,6 +27,9 @@ Test uses Debug. Sync Run uses Debug. Both Archive actions use Release.
 
 ## Dependencies and signing boundaries
 
+- The original app and Sync source code uses the root [MIT license](../LICENSE).
+  This does not change third-party component terms or prove that a packaged
+  binary contains every required notice; inspect the actual distribution.
 - Workspace Package.resolved pins sbooth `flac-binary-xcframework` 0.2.0 and
   `ogg-binary-xcframework` 0.1.3. These package versions are not upstream codec
   release numbers. An update requires explicit compatibility review/testing.
@@ -58,6 +61,15 @@ From the Git root:
 It checks the diff, runs main macOS tests, builds a generic iOS device app and runs
 Sync macOS tests with signing disabled. It stops on failure. It does not run iOS
 unit tests, physical playback, archives or Store validation.
+
+The [GitHub Actions verification workflow](../.github/workflows/verify.yml) runs
+the same script for pull requests and manual dispatch. It uses GitHub's arm64
+`xcode-27` runner and selects Xcode 27.2 explicitly; the runner image currently
+lists that toolchain, but a successful hosted run has not yet been observed.
+It caches Xcode's Swift package downloads keyed by the committed workspace
+`Package.resolved`. No signing or distribution credentials are used. Private-repo
+macOS runner usage can consume paid GitHub Actions capacity; check the account's
+plan and usage before enabling frequent runs.
 
 For explicit Release products:
 

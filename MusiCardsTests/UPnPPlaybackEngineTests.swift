@@ -4,6 +4,50 @@ import XCTest
 
 final class UPnPPlaybackEngineTests: XCTestCase {
     @MainActor
+    func testForeignTakeoverRevokesQueueFeedingUntilExplicitPrepare() async throws {
+        let client = TransportSpy()
+        let engine = makeEngine(client: client, pollInterval: .seconds(60))
+        engine.configure(renderer: makeRenderer(supportsSetNext: true))
+        engine.nextItemProvider = { self.makeItem("next") }
+        try await engine.prepare(makeItem("first"))
+        let beforeTakeover = await client.commands
+        XCTAssertEqual(beforeTakeover.filter { $0.kind == "setNext" }.count, 1)
+
+        engine.beginObservingRenderer()
+        await client.setSnapshots([Self.snapshot(state: "PLAYING", songID: "foreign", position: 5)])
+        await engine.pollRenderer()
+        let afterTakeover = await client.commands
+        XCTAssertEqual(afterTakeover, beforeTakeover, "Observation must not feed the old queue")
+
+        try await engine.prepare(makeItem("chosen"))
+        let afterPrepare = await client.commands
+        XCTAssertEqual(afterPrepare.filter { $0.kind == "setNext" }.count, 2,
+                       "Only an explicit prepare may regain queue authority")
+        engine.endObservingRenderer()
+    }
+
+    @MainActor
+    func testLateNextItemLookupCannotFeedAfterForeignTakeover() async throws {
+        let client = TransportSpy()
+        let engine = makeEngine(client: client, pollInterval: .seconds(60))
+        engine.configure(renderer: makeRenderer(supportsSetNext: true))
+        let gate = RendererNextItemGate()
+        engine.nextItemProvider = { await gate.resolve() }
+        let preparation = Task { try await engine.prepare(makeItem("first")) }
+        await eventually { gate.isWaiting }
+
+        engine.beginObservingRenderer()
+        await client.setSnapshots([Self.snapshot(state: "PLAYING", songID: "foreign", position: 5)])
+        await engine.pollRenderer()
+        gate.resume(makeItem("next"))
+        try await preparation.value
+
+        let commands = await client.commands
+        XCTAssertEqual(commands.filter { $0.kind == "setNext" }.count, 0)
+        engine.endObservingRenderer()
+    }
+
+    @MainActor
     func testLiveFollowerAdoptsAnotherAlbumAndKeepsFollowingPauseResumeAndStop() async throws {
         let client = TransportSpy()
         let engine = makeEngine(client: client, pollInterval: .seconds(60))
@@ -952,6 +996,19 @@ private final class RendererQueueGate {
     }
     func resume(_ queue: ReleasePlaybackQueue) {
         continuation?.resume(returning: queue)
+        continuation = nil
+    }
+}
+
+@MainActor
+private final class RendererNextItemGate {
+    private var continuation: CheckedContinuation<PlaybackQueueItem?, Never>?
+    var isWaiting: Bool { continuation != nil }
+    func resolve() async -> PlaybackQueueItem? {
+        await withCheckedContinuation { continuation = $0 }
+    }
+    func resume(_ item: PlaybackQueueItem?) {
+        continuation?.resume(returning: item)
         continuation = nil
     }
 }

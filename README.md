@@ -50,11 +50,37 @@ The main app's Run action intentionally uses Release without LLDB for listening.
 Use the Debug test action for automated checks. See the release guide for explicit
 platform builds and launching the resulting app outside Xcode.
 
+## Music sources and output
+
+For a local library, tag releases with MusicBrainz identifiers (Picard is the
+supported tagging workflow). Create `library.json` with the Mac app's generator,
+MusiCards Sync, or [`Tools/generate_library.py`](Tools/generate_library.py), then
+select that folder in SOURCE. iOS imports an existing index; it does not scan a
+folder to generate one. Navidrome requires no `library.json`: add its address
+and account in SOURCE, then use Connect to verify the active connection. Choose
+system audio or a discovered compatible UPnP renderer in OUTPUT. UPnP playback
+requires a verified local Navidrome endpoint reachable by the renderer.
+
 Implementation: Swift 6, SwiftUI, SwiftData, Apple audio/media frameworks, a C PCM
 renderer and FLAC bridge, Accelerate and Network. Swift packages provide libFLAC
 and libogg binaries. Sync uses a separately bundled rsync executable and OpenSSH.
 Dependency pins, licensing and signing boundaries are documented in the release
 and Sync guides; no package update is implied by opening the workspace.
+
+## Licensing and status
+
+The original MusiCards and MusiCards Sync source code is licensed under the
+[MIT License](LICENSE), copyright © 2026 György Hild. No registration is needed.
+This license does not replace third-party licenses or grant rights to third-party
+artwork and music.
+The bundled components retain their own licenses: [libFLAC](MusiCards/Resources/ThirdPartyLicenses/libFLAC-LICENSE.txt),
+[libogg](MusiCards/Resources/ThirdPartyLicenses/libogg-LICENSE.txt), and the
+separate rsync executable ([GPLv3 and source provenance](ThirdParty/rsync/README.md),
+[notices](ThirdParty/rsync/NOTICE.md)).
+
+Both apps are working products. The current development versions, verification
+results and limits are recorded in [the handoff](Documentation/codex_handoff.md);
+a local version number does not establish Store availability.
 
 ## Scope and history
 

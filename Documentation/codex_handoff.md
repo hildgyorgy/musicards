@@ -6,9 +6,9 @@ statements rather than appending another contradictory checkpoint.
 
 ## Checkout and release identity
 
-- Current base is `8ad8b10` (`projekt stuktúra frissítés`) on `main`.
-  The UPnP transport-state and playlist-listener fixes described below are
-  uncommitted; inspect Git before assuming they exist on another machine.
+- Current HEAD is `8978f30` (`claude critics`) on `main`; it includes the UPnP
+  transport-state and playlist-listener fixes. The session-state refactor below
+  is uncommitted. Inspect remote state before assuming it exists elsewhere.
 - Project settings: **MusiCards 2.5 / build 14**; **Sync 1.0 / build 2**.
   Do not reset these from older screenshots or archive notes.
 - Both apps are established working products. Earlier main-app submissions and
@@ -17,8 +17,8 @@ statements rather than appending another contradictory checkpoint.
 - Repository memory is now organized: README/AGENTS entry, this current snapshot,
   focused topic docs and marked history. Local links/configuration are checked;
   see [the migration record](History/2026-12-05-documentation.md) for the audit.
-- The working tree was clean before the current UPnP fixes. No signing,
-  dependencies, version or release uploads were changed.
+- The working tree contained a handoff update before the session-state work.
+  No signing, dependencies, version or release uploads were changed.
 
 ## Working capabilities
 
@@ -37,13 +37,28 @@ statements rather than appending another contradictory checkpoint.
 
 ## Most recent application work and evidence
 
+- The owner chose MIT for the original app/Sync source code; the root `LICENSE`
+  and README now record it. Third-party components keep their own terms.
+  CI workflow prepared locally for pull requests and manual runs using the
+  `xcode-27` arm64 runner with Xcode 27.2 and `./Tools/verify.sh`. No GitHub-hosted
+  run has been observed. The README records setup and third-party notices.
+  Historical docs use example LAN hosts/addresses instead of personal ones;
+  Git history was not rewritten.
+- 2026-12-05: UPnP engine queue authority is now explicit: controller-managed,
+  renderer playlist, or passive. Current/staged tracks are paired with stream
+  URLs; observation, Play verification and observed playback stay orthogonal.
+  Polling decisions were split by takeover, playlist progression, staged-next,
+  unexpected track and stop handling. Late next-item lookups cannot feed a queue
+  after authority is revoked. This is review item 1c. Fresh `./Tools/verify.sh`
+  passed: 298 MusiCards macOS tests, generic iOS build, and 69 Sync macOS tests.
+  Physical renderer checks after this refactor have not yet been reported.
 - 2026-12-05: AVTransport states now parse once into a typed value, preserving
   unknown states; the temporary playlist listener compares parsed IPv4 bytes
-  rather than address debug text. Only review items 1a and 1b were implemented;
-  the broader engine session-state refactor (1c) has not begun.
-- Fresh `./Tools/verify.sh` passed: 296 MusiCards macOS tests, generic iOS build,
-  and 69 Sync macOS tests. The two new UPnP regressions passed. Physical AVM,
-  Macast, iPhone and DAC behavior was not retested.
+  rather than address debug text.
+- The earlier 1a/1b verification and two UPnP regressions passed. The user later
+  reported that their manual check found no errors and everything worked; the
+  specific devices and steps were not recorded, so this is not universal renderer
+  or iPhone/DAC coverage.
 - Saved Navidrome profiles: selecting, editing, saving, deleting and New profile
   are offline editor actions. Only Connect verifies/activates a server. Failed
   verification preserves the active connection; legacy single connections migrate.

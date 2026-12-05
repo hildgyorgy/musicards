@@ -1,19 +1,19 @@
 # Historical NFC/NFD repair examples
 
-These are preserved reference scripts containing original personal destinations,
+These are preserved reference scripts containing sanitized example destinations,
 not current configuration or commands to execute automatically. Consult the
 [current Sync guide](MusiCards-Sync_base_info.md) and current source/tests before
 using any normalization repair; audit collisions and use a disposable fixture.
 
 1. script: NFD -> NFC normalizálás
 
-ssh umbrel@umbrel.local 'python3 -' <<'PY'
+ssh user@host.example 'python3 -' <<'PY'
 import os
 import unicodedata
 from collections import defaultdict
 
-MUSIC = "/home/umbrel/umbrel/home/Music"
-WANTED = "Nyeső Mária"
+MUSIC = "/srv/music"
+WANTED = "Árvíztűrő Tükörfúrógép"
 
 # A mappát Unicode-logikával keressük meg, nem byte-pontos névvel.
 matches = [
@@ -22,7 +22,7 @@ matches = [
 ]
 
 if len(matches) != 1:
-    raise SystemExit(f"STOP: {len(matches)} megfelelő Nyeső Mária mappát találtam.")
+    raise SystemExit(f"STOP: {len(matches)} megfelelő Árvíztűrő Tükörfúrógép mappát találtam.")
 
 root = os.path.join(MUSIC, matches[0])
 
@@ -91,16 +91,16 @@ if root_name != nfc_root_name:
     os.rename(current_root, new_root)
 
 print()
-print("✓ Nyeső Mária migráció kész.")
+print("✓ Árvíztűrő Tükörfúrógép migráció kész.")
 PY
 
 
 2. script: NFD maradvány ellenőrzés
 
-ssh umbrel@umbrel.local 'python3 - <<'"'"'PY'"'"'
+ssh user@host.example 'python3 - <<'"'"'PY'"'"'
 import os, unicodedata
 
-root="/home/umbrel/umbrel/home/Music/Nyeső Mária"
+root="/srv/music/Árvíztűrő Tükörfúrógép"
 bad=[]
 
 for dirpath, dirnames, filenames in os.walk(root):
