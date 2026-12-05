@@ -41,8 +41,9 @@ Test uses Debug. Sync Run uses Debug. Both Archive actions use Release.
   serves SSDP responses and the short-lived playlist handoff, not a general server.
 - iOS declares multicast and CarPlay audio entitlements; the distribution
   profile must authorize both. CarPlay audio requires Apple's entitlement
-  approval and a regenerated matching provisioning profile before signed device
-  testing or distribution. Verify the scene manifest and entitlement in the
+  approval and regenerated matching development/distribution profiles before
+  signed device testing or distribution. Apple requires manual profile selection
+  for CarPlay in Xcode. Verify the scene manifest and entitlement in the
   built product; an unsigned build only checks compilation.
   Info/config declares local networking, camera/microphone/Apple Music usage and
   background audio. Inspect the built app's merged plist/profile for a release.
