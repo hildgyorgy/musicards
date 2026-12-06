@@ -81,14 +81,21 @@ or loopback and should not be confused with a hardware experiment.
 
 ## Apple services and external projects
 
-CarPlay audio uses Apple's list and Now Playing templates. The list reads the
-active local or Navidrome catalog and selects releases by exact MBID; track
+CarPlay audio uses Apple's tab bar, list and Now Playing templates. Browsing and
+the iOS 27 native search use only the active local or Navidrome catalog. Artist
+results represent album credits, and playback selects releases by exact MBID. Track
 availability and the queue remain with the existing library and playback
 services. Connecting CarPlay selects system audio and stops any active UPnP
 renderer session before offering albums. Album taps do not change browsing
-selection. A pending album start belongs to its CarPlay connection and is
-cancelled on disconnect. While connected, phone OUTPUT changes save the user's
-selection for later without restarting playback or interrupting an album start.
+selection. Now Playing artwork loads independently of transport and uses the
+exact playing release ID. A pending album start belongs to its CarPlay
+connection and active SOURCE. Disconnect, a SOURCE change or explicit Navidrome
+activation cancels it. Switching between LOCAL and REMOTE for the same verified
+connection does not cancel it. A failed catalog load offers Retry, and provider
+notifications redraw the current snapshot without initiating more requests.
+While connected, phone OUTPUT changes save the user's selection for later.
+Starting an album requires internet access to MusicBrainz even for indexed
+local audio. Navidrome playback also requires access to the configured server.
 A signed CarPlay build needs Apple's audio-app entitlement and a matching
 provisioning profile; an unsigned build does not verify this.
 

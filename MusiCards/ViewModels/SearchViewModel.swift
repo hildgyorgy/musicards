@@ -994,28 +994,7 @@ final class SearchViewModel: ObservableObject {
     nonisolated static func libraryCatalogQuery(
         from rawQuery: String
     ) -> LibraryCatalogQuery {
-        let query = normalizeSearchQuery(rawQuery)
-        if MBIdentifiers.isMBID(query) {
-            return .releaseID(query)
-        }
-        if MBIdentifiers.isBareBarcode(query) {
-            return .releases(artist: nil, text: query)
-        }
-        guard let commaIndex = query.firstIndex(of: ",") else {
-            return .artists(matching: query)
-        }
-        let releaseStart = query.index(after: commaIndex)
-        return .releases(
-            artist: nonemptySearchPart(String(query[..<commaIndex])),
-            text: nonemptySearchPart(String(query[releaseStart...]))
-        )
-    }
-
-    nonisolated private static func nonemptySearchPart(
-        _ value: String
-    ) -> String? {
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
+        .fromUserInput(rawQuery)
     }
 
     private func publishMergedArtistResults() {

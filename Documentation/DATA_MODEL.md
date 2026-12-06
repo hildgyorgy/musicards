@@ -81,5 +81,7 @@ Late cover data updates matching queue items, preserving IDs and transport state
 Saved SOURCE profiles migrate an older single verified connection once. Malformed
 saved-profile data is retained rather than silently overwritten. Save/select/delete
 are editor actions; Connect verifies/activates. Disconnect preserves saved profiles.
+CarPlay tracks explicit connection activation independently of catalog endpoint
+revisions so a pending album request cannot cross verified Navidrome profiles.
 Before changing persistence, inspect current keys/Codable models and upgrade tests.
 Do not treat cache deletion as a migration strategy for user configuration.

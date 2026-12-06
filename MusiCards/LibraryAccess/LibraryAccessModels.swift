@@ -76,13 +76,28 @@ nonisolated struct LibraryCatalogRelease: Equatable, Sendable {
 }
 
 /// Explicit search intent passed through the library provider boundary.
-/// User-entered comma syntax is parsed once by SearchViewModel; providers do
-/// not infer search behavior from punctuation.
+/// Providers receive explicit intent rather than interpreting punctuation.
 nonisolated enum LibraryCatalogQuery: Equatable, Sendable {
     case all
     case artists(matching: String)
     case releases(artist: String?, text: String?)
     case releaseID(String)
+
+    static func fromUserInput(_ rawValue: String) -> Self {
+        let query = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        if MBIdentifiers.isMBID(query) { return .releaseID(query) }
+        if MBIdentifiers.isBareBarcode(query) { return .releases(artist: nil, text: query) }
+        guard let comma = query.firstIndex(of: ",") else { return .artists(matching: query) }
+
+        func searchPart(_ part: Substring) -> String? {
+            let trimmed = part.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
+        return .releases(
+            artist: searchPart(query[..<comma]),
+            text: searchPart(query[query.index(after: comma)...])
+        )
+    }
 }
 
 /// Shared, deterministic catalog matching used by Local and Navidrome.

@@ -43,9 +43,12 @@ Read these owners before introducing duplicate sizes/colors or one-off replaceme
 
 ## Platforms and interaction
 
-- CarPlay uses Apple's audio list and Now Playing templates. The list leads with
-  playable releases from the active SOURCE, showing cover, title and artist,
-  with short Previous/More paging. Keep browsing and setup on the phone.
+- CarPlay offers Albums and Artists tabs on iOS 26 and later. Albums show cover,
+  title, credit and available edition details. Artists are grouped by catalog
+  credit, and tapping a name opens its playable releases. On iOS 27 and later,
+  a Search row with a magnifying glass opens the same native search from the
+  top of either tab. It matches artist names and release titles, including
+  `artist, album` queries. Keep SOURCE setup on the phone.
 - iOS uses directly selectable/draggable stacked cards; macOS keeps its accordion,
   native traffic lights and optional Liquid glass setting. The Mac help appearance
   switch sits at the trailing edge. SOURCE/OUTPUT/help remain native sheets.

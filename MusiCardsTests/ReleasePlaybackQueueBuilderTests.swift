@@ -1,9 +1,50 @@
 import Combine
 import Foundation
+import MediaPlayer
 import XCTest
 @testable import MusiCards
 
 final class ReleasePlaybackQueueBuilderTests: XCTestCase {
+    @MainActor
+    func testCarPlayAlbumWaitingForMetadataCannotCrossNavidromeProfiles() async throws {
+        let suite = "CarPlayProfileSwitchTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let identity = NavidromeServerIdentity(serverVersion: "0.58.0", protocolVersion: "1.16.1")
+        let identifier = NavidromeIdentifierStub(resultsByHost: [
+            "one.example.com": .success(identity), "two.example.com": .success(identity)
+        ])
+        let store = NavidromeConnectionStore(
+            defaults: defaults, credentialStore: NavidromeCredentialStoreStub(),
+            client: identifier, reachabilityClient: identifier
+        )
+        store.remoteServerURL = "https://one.example.com"
+        store.username = "listener"
+        store.password = "password-one"
+        await store.verifyAndSave()
+        let activation = store.connectionActivationRevision
+
+        let fixture = try makeCarPlayFixture(navidromeConnection: store)
+        let session = fixture.model.beginCarPlaySession()
+        let load = Task { await fixture.model.playCarPlayRelease(fixture.releaseID, in: session) }
+        await fixture.waitForMetadataRequest()
+
+        store.newConnectionProfile()
+        store.remoteServerURL = "https://two.example.com"
+        store.username = "listener"
+        store.password = "password-two"
+        await store.verifyAndSave()
+        XCTAssertEqual(store.savedProfile?.baseURL.host, "two.example.com")
+        XCTAssertNotEqual(store.connectionActivationRevision, activation)
+        XCTAssertTrue(fixture.model.libraryManager.containsRelease(fixture.releaseID))
+        fixture.finishMetadataRequest()
+
+        let played = await load.value
+        XCTAssertFalse(played)
+        XCTAssertNil(fixture.model.playbackController.currentItem)
+        XCTAssertEqual(fixture.engine.playCount, 0)
+    }
+
     @MainActor
     func testCarPlayAlbumWaitingForMetadataCannotStartAfterReconnect() async throws {
         let fixture = try makeCarPlayFixture()
@@ -47,11 +88,50 @@ final class ReleasePlaybackQueueBuilderTests: XCTestCase {
     }
 
     @MainActor
-    private func makeCarPlayFixture() throws -> CarPlayFixture {
+    func testCarPlayPublishesLateArtworkWithoutRestartingPlayback() async throws {
+        let png = try XCTUnwrap(Data(base64Encoded:
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        ))
+        let image = try XCTUnwrap(PlatformImage(data: png))
+        let cover = AsyncStream<Void>.makeStream()
+        defer { cover.continuation.finish() }
+        let fixture = try makeCarPlayFixture { _ in
+            for await _ in cover.stream {}
+            return image
+        }
+        let session = fixture.model.beginCarPlaySession()
+        fixture.model.selectedReleaseID = "other-release"
+        fixture.finishMetadataRequest()
+
+        let played = await fixture.model.playCarPlayRelease(fixture.releaseID, in: session)
+        XCTAssertTrue(played)
+        XCTAssertNil(fixture.model.playbackController.currentItem?.track.artworkData)
+        let infoCenter = MPNowPlayingInfoCenter.default()
+        XCTAssertNil(infoCenter.nowPlayingInfo?[MPMediaItemPropertyArtwork])
+
+        let published = expectation(description: "Late cover reaches the playback queue")
+        let observation = fixture.model.playbackController.$queue
+            .first { $0.first?.track.artworkData != nil }
+            .sink { _ in published.fulfill() }
+        defer { observation.cancel() }
+        cover.continuation.finish()
+        await fulfillment(of: [published], timeout: 2)
+
+        XCTAssertTrue(infoCenter.nowPlayingInfo?[MPMediaItemPropertyArtwork] is MPMediaItemArtwork)
+        XCTAssertEqual(fixture.engine.playCount, 1)
+        XCTAssertEqual(fixture.model.selectedReleaseID, "other-release")
+    }
+
+    @MainActor
+    private func makeCarPlayFixture(
+        navidromeConnection: NavidromeConnectionStore? = nil,
+        coverLoader: @escaping @Sendable (String) async -> PlatformImage? = { _ in nil }
+    ) throws -> CarPlayFixture {
         let releaseID = "08e344af-03b3-4f3e-8068-91d2e0eb982b"
         let release = try makeRelease(id: releaseID)
-        let provider = QueueLibraryProvider()
-        let reference = PlaybackAssetReference(source: .local, providerItemID: "file-1", displayName: "LOCAL")
+        let source: LibrarySource = navidromeConnection == nil ? .local : .navidrome
+        let provider = QueueLibraryProvider(source: source)
+        let reference = PlaybackAssetReference(source: source, providerItemID: "file-1", displayName: "TEST")
         provider.playableTracks["release-track-1"] = LibraryPlayableTrack(
             id: "file-1", releaseTrackID: "release-track-1", recordingID: "recording-1",
             releaseID: releaseID, fallbackArtist: "Artist", duration: 180,
@@ -62,16 +142,22 @@ final class ReleasePlaybackQueueBuilderTests: XCTestCase {
         let resume = AsyncStream<Void>.makeStream()
         let engine = CarPlayTestEngine()
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "CarPlayTests.\(UUID())"))
+        let manager = source == .navidrome
+            ? LibraryManager(localProvider: QueueLibraryProvider(), navidromeProvider: provider)
+            : LibraryManager(provider: provider)
         let model = MusiCardsAppModel(
             playbackEngine: engine,
-            libraryManager: LibraryManager(provider: provider),
+            libraryManager: manager,
             rendererBrowser: UPnPRendererBrowser(userDefaults: defaults),
+            navidromeConnection: navidromeConnection ?? NavidromeConnectionStore(defaults: defaults),
             releaseDetailLoader: { _ in
                 started.continuation.finish()
                 for await _ in resume.stream {}
                 return release
-            }
+            },
+            releaseCoverLoader: coverLoader
         )
+        manager.setActiveSource(source)
         return CarPlayFixture(
             releaseID: releaseID, model: model, engine: engine,
             waitForMetadataRequest: { for await _ in started.stream {} },

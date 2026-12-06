@@ -34,6 +34,8 @@ final class NavidromeConnectionStore: ObservableObject {
     /// Changes only after the profile, credentials and endpoint form a complete
     /// snapshot (or have all been removed), never during partial @Published updates.
     @Published private(set) var catalogConnectionRevision = 0
+    /// Explicit activation or removal, independent of HOME/REMOTE failover.
+    @Published private(set) var connectionActivationRevision = 0
 
     var canUseRenderer: Bool { endpointState == .local && homeBaseURL != nil }
 
@@ -446,6 +448,7 @@ final class NavidromeConnectionStore: ObservableObject {
             statusMessage = verifiedEndpoints.count == configuredAddresses.count
                 ? "Navidrome connection verified and saved."
                 : "Navidrome connection saved. The other address could not be verified from this network."
+            connectionActivationRevision &+= 1
             catalogConnectionRevision += 1
             if let previousProfileID, previousProfileID != profile.id {
                 try? credentialStore.deletePassword(for: previousProfileID)
@@ -758,6 +761,7 @@ final class NavidromeConnectionStore: ObservableObject {
         hasStoredPassword = false
         endpointState = .notConfigured
         errorMessage = nil
+        connectionActivationRevision &+= 1
         catalogConnectionRevision += 1
     }
 }

@@ -27,7 +27,6 @@
 		F53022712F8691230002C907 /* DiscographyGrouping.swift in Sources */ = {isa = PBXBuildFile; fileRef = F53022702F8691210002C907 /* DiscographyGrouping.swift */; };
 		F53A320B2F840607005A436B /* CardsApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F53A32042F840607005A436B /* CardsApp.swift */; };
 		F53A320C2F840607005A436B /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F53A32052F840607005A436B /* ContentView.swift */; };
-		F6C500013130000000000001 /* MusiCardsCarPlaySceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6C500023130000000000002 /* MusiCardsCarPlaySceneDelegate.swift */; };
 		F53A32122F840607005A436B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F53A32032F840607005A436B /* Assets.xcassets */; };
 		F545EE662FCE36AF006A3A3A /* ShazamRecognitionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F545EE642FCE36AD006A3A3A /* ShazamRecognitionService.swift */; };
 		F54FE62F2F9C08ED00646913 /* AboutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F54FE62E2F9C08EC00646913 /* AboutView.swift */; };
@@ -60,6 +59,7 @@
 		F60000000000000000000014 /* libFLAC-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = F60000000000000000000012 /* libFLAC-LICENSE.txt */; };
 		F60000000000000000000015 /* libogg-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = F60000000000000000000013 /* libogg-LICENSE.txt */; };
 		F6A10002312C000000000002 /* RecentContentCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6A10001312C000000000001 /* RecentContentCache.swift */; };
+		F6C500013130000000000001 /* MusiCardsCarPlaySceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6C500023130000000000002 /* MusiCardsCarPlaySceneDelegate.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -94,7 +94,6 @@
 		F53A32032F840607005A436B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		F53A32042F840607005A436B /* CardsApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardsApp.swift; sourceTree = "<group>"; };
 		F53A32052F840607005A436B /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
-		F6C500023130000000000002 /* MusiCardsCarPlaySceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusiCardsCarPlaySceneDelegate.swift; sourceTree = "<group>"; };
 		F545EE642FCE36AD006A3A3A /* ShazamRecognitionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShazamRecognitionService.swift; sourceTree = "<group>"; };
 		F54FE62E2F9C08EC00646913 /* AboutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutView.swift; sourceTree = "<group>"; };
 		F54FE6322F9C104D00646913 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
@@ -128,6 +127,7 @@
 		F60000000000000000000012 /* libFLAC-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; name = "libFLAC-LICENSE.txt"; path = "ThirdPartyLicenses/libFLAC-LICENSE.txt"; sourceTree = "<group>"; };
 		F60000000000000000000013 /* libogg-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; name = "libogg-LICENSE.txt"; path = "ThirdPartyLicenses/libogg-LICENSE.txt"; sourceTree = "<group>"; };
 		F6A10001312C000000000001 /* RecentContentCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecentContentCache.swift; sourceTree = "<group>"; };
+		F6C500023130000000000002 /* MusiCardsCarPlaySceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusiCardsCarPlaySceneDelegate.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -697,7 +697,9 @@
 				"CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = MusiCards/MusiCardsiOS.entitlements;
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = MusiCards/MusiCardsMac/MusiCardsMac.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
+				"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
+				"CODE_SIGN_STYLE[sdk=iphoneos*]" = Manual;
 				CURRENT_PROJECT_VERSION = 14;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = 963B9MS98N;
@@ -726,6 +728,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = hu.hildgyorgy.musicards;
 				PRODUCT_NAME = MusiCards;
 				PROVISIONING_PROFILE_SPECIFIER = "";
+				"PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]" = "MusiCards dev";
 				REGISTER_APP_GROUPS = YES;
 				SDKROOT = auto;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -754,7 +757,9 @@
 				"CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = MusiCards/MusiCardsiOS.entitlements;
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = MusiCards/MusiCardsMac/MusiCardsMac.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
+				"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "Apple Distribution";
 				CODE_SIGN_STYLE = Automatic;
+				"CODE_SIGN_STYLE[sdk=iphoneos*]" = Manual;
 				CURRENT_PROJECT_VERSION = 14;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = 963B9MS98N;
@@ -783,6 +788,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = hu.hildgyorgy.musicards;
 				PRODUCT_NAME = MusiCards;
 				PROVISIONING_PROFILE_SPECIFIER = "";
+				"PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]" = "MusiCards App Store";
 				REGISTER_APP_GROUPS = YES;
 				SDKROOT = auto;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
