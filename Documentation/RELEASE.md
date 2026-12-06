@@ -22,8 +22,9 @@ uses availability-gated iOS 27.1 fold APIs; an older SDK is not guaranteed to
 compile it merely because runtime deployment is 26.0. Use the known toolchain
 or validate another explicitly. Do not raise deployment targets speculatively.
 
-The main Run scheme uses Release with no LLDB intentionally for audio listening;
-Test uses Debug. Sync Run uses Debug. Both Archive actions use Release.
+The main Run scheme uses Debug without LLDB for iPhone development signing.
+Test and Sync Run use Debug. Both Archive actions use Release. Use an explicit
+Release build outside LLDB for audio listening checks.
 
 ## Dependencies and signing boundaries
 
@@ -42,9 +43,11 @@ Test uses Debug. Sync Run uses Debug. Both Archive actions use Release.
 - iOS declares multicast and CarPlay audio entitlements; the distribution
   profile must authorize both. CarPlay audio requires Apple's entitlement
   approval and regenerated matching development/distribution profiles before
-  signed device testing or distribution. Apple requires manual profile selection
-  for CarPlay in Xcode. Verify the scene manifest and entitlement in the
-  built product; an unsigned build only checks compilation.
+  signed device testing or distribution. This project uses manual signing for
+  the iPhone SDK. Debug uses `MusiCards dev` with Apple Development and a
+  registered iPhone. Release uses `MusiCards App Store` with Apple Distribution
+  for archiving. macOS uses automatic signing. Verify the scene manifest and
+  entitlements in the built product; an unsigned build only checks compilation.
   Info/config declares local networking, camera/microphone/Apple Music usage and
   background audio. Inspect the built app's merged plist/profile for a release.
 - Sync has hardened runtime and App Sandbox disabled in its project settings;

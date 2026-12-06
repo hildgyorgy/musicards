@@ -20,6 +20,7 @@ final class PlatformNowPlayingCoordinator {
         let title: String
         let artist: String
         let albumTitle: String
+        let artworkData: Data?
         let duration: TimeInterval?
         let elapsedSecond: Int
         let status: PlaybackStatus
@@ -92,6 +93,7 @@ final class PlatformNowPlayingCoordinator {
             title: item.track.title,
             artist: item.track.artist,
             albumTitle: item.track.albumTitle,
+            artworkData: item.track.artworkData,
             duration: duration,
             elapsedSecond: max(Int(position.rounded(.down)), 0),
             status: status

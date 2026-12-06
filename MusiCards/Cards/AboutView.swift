@@ -78,6 +78,8 @@ struct AboutView: View {
                     Link("MusicBrainz Picard", destination: AboutLinks.picard)
 
                     helpText("For **Navidrome**, no `library.json` is needed: Navidrome provides the catalog and MusicBrainz IDs from your tagged files. Let it scan your music, then enter your server addresses and account details in **SOURCE**. MusiCards prefers the **local address** when reachable and otherwise uses the **remote address**. SOURCE shows the active connection.")
+
+                    helpText("To keep several Navidrome setups, open **Connection profile**, choose **New profile**, enter a name, addresses and account details, then tap **Save**. Choose a saved profile to fill the form. **Connect** verifies it and makes it active. Saving, editing or choosing a profile leaves the active connection as it was. If Connect fails, the previous connection stays active. Passwords are stored in Apple Keychain.")
                 }
 
                 helpSection("Choose audio output") {
@@ -86,6 +88,12 @@ struct AboutView: View {
                     helpText("You can also search for and select a **UPnP renderer** on your network. UPnP playback requires an active **local Navidrome connection**, and the renderer must be able to reach that server. With a remote connection, choose **System audio**.")
 
                     helpText("A **blue play symbol** marks a release or track available from the active music source.")
+                }
+
+                helpSection("CarPlay") {
+                    helpText("On a CarPlay-connected iPhone, open **MusiCards** to browse the active library under **Albums** or **Artists**. Choose an album to play its available tracks through the car’s audio. **Now Playing** shows the cover and playback controls. On **iOS 27 or later**, the **Search** row finds artists and album titles, including `artist, album`. Browsing is available on **iOS 26 or later**.")
+
+                    helpText("Set up **SOURCE** before driving. CarPlay uses **System audio**. Starting an album requires **internet access to MusicBrainz**, even when the audio files are on your iPhone. For **Navidrome**, the iPhone also needs to reach your server. To listen away from home, configure a reachable **remote address** if needed.")
                 }
 
                 helpSection("If playback is unavailable") {

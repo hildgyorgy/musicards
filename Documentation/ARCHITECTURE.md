@@ -72,9 +72,10 @@ changes. Do not introduce a second cache/provider to bypass these boundaries.
 - `IOSSystemPlaybackEngine` owns AVAudioSession policy; `MacSystemPlaybackEngine`
   owns Core Audio device policy. System output follows the OS-selected route.
 - Platform Now Playing integration is in `PlatformNowPlayingCoordinator`.
-  The CarPlay audio scene presents the active library's exact release catalog in
-  paged list templates and opens the system Now Playing template. Its selection
-  does not alter the browsed release; CarPlay playback uses system output.
+  The CarPlay audio scene uses `CarPlayLibraryCatalog` for Albums and Artists
+  browsing and iOS 27 native search. It opens the system Now Playing template
+  through the shared playback controller. Album selection leaves phone browsing
+  independent, and CarPlay playback uses system output.
   Optional camera/Shazam/Apple Music recognition follows platform availability.
 - Main-app folder access is sandbox/bookmark based. Sync is intentionally a
   separate, non-sandboxed macOS utility; do not copy its permissions to MusiCards.

@@ -139,8 +139,9 @@ final class MusiCardsAppModel: ObservableObject {
 
     init(
         playbackEngine: PlaybackEngine? = nil,
-        libraryManager: LibraryManager? = nil,
+        libraryManager injectedLibraryManager: LibraryManager? = nil,
         rendererBrowser: UPnPRendererBrowser = UPnPRendererBrowser(),
+        navidromeConnection: NavidromeConnectionStore = NavidromeConnectionStore(),
         releaseDetailLoader: (@Sendable (String) async throws -> MBRelease)? = nil,
         releaseCoverLoader: (@Sendable (String) async -> PlatformImage?)? = nil,
         artistDetailLoader:
@@ -155,16 +156,21 @@ final class MusiCardsAppModel: ObservableObject {
     ) {
         let service = musicBrainzService
         let localLibrary = LocalLibraryStore()
-        let navidromeConnection = NavidromeConnectionStore()
         let carPlayRoute = CarPlayRouteState()
         self.carPlayRoute = carPlayRoute
-        let navidromeLibraryProvider = NavidromeLibraryProvider(
-            connectionStore: navidromeConnection
-        )
-        let libraryManager = libraryManager ?? LibraryManager(
-            localProvider: LocalLibraryProvider(store: localLibrary),
-            navidromeProvider: navidromeLibraryProvider
-        )
+        let navidromeLibraryProvider: NavidromeLibraryProvider?
+        let libraryManager: LibraryManager
+        if let injectedLibraryManager {
+            libraryManager = injectedLibraryManager
+            navidromeLibraryProvider = nil
+        } else {
+            let provider = NavidromeLibraryProvider(connectionStore: navidromeConnection)
+            navidromeLibraryProvider = provider
+            libraryManager = LibraryManager(
+                localProvider: LocalLibraryProvider(store: localLibrary),
+                navidromeProvider: provider
+            )
+        }
         let effectivePlaybackEngine: PlaybackEngine
         let rendererEngine: UPnPPlaybackEngine?
         if let playbackEngine {
@@ -303,8 +309,10 @@ final class MusiCardsAppModel: ObservableObject {
                 self?.hasCurrentPlaybackItem = hasCurrentItem
             }
 
-        playbackController.rendererQueueResolver = { songID in
-            try await navidromeLibraryProvider.playbackQueue(containingNavidromeSongID: songID)
+        if let navidromeLibraryProvider {
+            playbackController.rendererQueueResolver = { songID in
+                try await navidromeLibraryProvider.playbackQueue(containingNavidromeSongID: songID)
+            }
         }
         playbackController.rendererPlaybackAdopted = { [weak self] queue in
             Task { @MainActor [weak self] in
@@ -390,8 +398,8 @@ final class MusiCardsAppModel: ObservableObject {
         }
     }
 
-    /// Fetch the adopted album's cover independently of the browsing selection.
-    /// Playback is already adopted; artwork must not delay or restart transport.
+    /// Fetch the playing album's cover independently of the browsing selection
+    /// so artwork never delays or restarts transport.
     func preloadPlaybackArtwork(from queue: ReleasePlaybackQueue) async {
         guard queue.items.indices.contains(queue.selectedIndex) else { return }
         let track = queue.items[queue.selectedIndex].track
@@ -585,14 +593,6 @@ final class MusiCardsAppModel: ObservableObject {
         await playbackController.stop()
     }
 
-    #if os(iOS)
-    func carPlayAlbums() async -> [LibraryCatalogRelease] {
-        await libraryManager.refreshActiveCatalogIfNeeded()
-        guard !Task.isCancelled else { return [] }
-        return libraryManager.searchCatalog(query: .all, limit: Int.max)
-    }
-    #endif
-
     private func isCurrentCarPlaySession(_ session: UUID) -> Bool {
         !Task.isCancelled && carPlayRoute.session == session
     }
@@ -601,32 +601,39 @@ final class MusiCardsAppModel: ObservableObject {
         guard isCurrentCarPlaySession(session), MBIdentifiers.isMBID(releaseID),
               libraryManager.containsRelease(releaseID) else { return false }
         let source = libraryManager.source
+        let activation = navidromeConnection.connectionActivationRevision
+        func isCurrentAlbumRequest() -> Bool {
+            isCurrentCarPlaySession(session) && libraryManager.source == source
+                && (source != .navidrome || navidromeConnection.connectionActivationRevision == activation)
+        }
         let request = playbackController.beginQueueRequest()
         var shouldAbandon = true
         defer {
             if shouldAbandon { playbackController.abandonQueueRequest(request) }
         }
         guard await playbackController.prepareForQueueReplacement(request),
-              isCurrentCarPlaySession(session) else { return false }
+              isCurrentAlbumRequest() else { return false }
         do {
             let release = try await releaseDetailLoader(releaseID)
-            guard isCurrentCarPlaySession(session),
-                  release.id.caseInsensitiveCompare(releaseID) == .orderedSame,
-                  libraryManager.source == source else { return false }
+            guard isCurrentAlbumRequest(),
+                  release.id.caseInsensitiveCompare(releaseID) == .orderedSame else { return false }
             await libraryManager.prepareTrackAvailability(forRelease: releaseID, from: source)
-            guard isCurrentCarPlaySession(session), libraryManager.source == source,
+            guard isCurrentAlbumRequest(),
                   let selection = releasePlaybackQueueBuilder.firstPlayableSelection(in: release, source: source),
                   let queue = await releasePlaybackQueueBuilder.buildQueue(
                     for: release, selection: selection, source: source
                   ),
-                  isCurrentCarPlaySession(session),
-                  libraryManager.source == source else { return false }
+                  isCurrentAlbumRequest() else { return false }
             guard await playbackController.replaceQueue(
                 with: queue.items, startingAt: queue.selectedIndex, request: request
-            ), isCurrentCarPlaySession(session) else { return false }
+            ), isCurrentAlbumRequest() else { return false }
             await playbackController.play()
-            shouldAbandon = !isCurrentCarPlaySession(session)
-            return !shouldAbandon && playbackController.status.isPlaying
+            shouldAbandon = !isCurrentAlbumRequest()
+            guard !shouldAbandon, playbackController.status.isPlaying else { return false }
+            Task(priority: .utility) { [weak self] in
+                await self?.preloadPlaybackArtwork(from: queue)
+            }
+            return true
         } catch {
             return false
         }

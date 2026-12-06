@@ -400,16 +400,19 @@ final class NavidromeConnectionTests: XCTestCase {
         let store = try await savedStore(
             home: "http://server.local:4533", remote: "https://music.example.com", identifier: identifier
         )
+        let activation = store.connectionActivationRevision
         XCTAssertEqual(store.endpointState, .local)
         await identifier.setResult(.failure(NavidromeConnectionError.invalidResponse), for: "server.local")
         await store.networkDidChange()
         XCTAssertEqual(store.endpointState, .remote)
+        XCTAssertEqual(store.connectionActivationRevision, activation)
         XCTAssertEqual(try store.catalogCredentials().profile.baseURL.host, "music.example.com")
         XCTAssertThrowsError(try store.rendererCredentials())
 
         await identifier.setResult(.success(endpointIdentity), for: "server.local")
         await store.networkDidChange()
         XCTAssertEqual(store.endpointState, .local)
+        XCTAssertEqual(store.connectionActivationRevision, activation)
         XCTAssertEqual(try store.rendererCredentials().profile.baseURL.host, "server.local")
     }
 
@@ -1070,7 +1073,7 @@ private actor PausedNavidromeIdentifier: NavidromeIdentifying {
     }
 }
 
-private actor NavidromeIdentifierStub: NavidromeIdentifying {
+actor NavidromeIdentifierStub: NavidromeIdentifying {
     var resultsByHost: [String: Result<NavidromeServerIdentity, Error>]
     private(set) var requestedHosts: [String] = []
 
@@ -1095,7 +1098,7 @@ private actor NavidromeIdentifierStub: NavidromeIdentifying {
     }
 }
 
-private final class NavidromeCredentialStoreStub:
+final class NavidromeCredentialStoreStub:
     NavidromeCredentialStoring, @unchecked Sendable {
     private let lock = NSLock()
     private var passwords: [UUID: String] = [:]

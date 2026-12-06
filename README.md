@@ -46,9 +46,8 @@ open MusiCards.xcworkspace
 ./Tools/verify.sh
 ```
 
-The main app's Run action intentionally uses Release without LLDB for listening.
-Use the Debug test action for automated checks. See the release guide for explicit
-platform builds and launching the resulting app outside Xcode.
+The main app's Run action uses Debug without LLDB for iPhone development signing.
+See the release guide for explicit Release builds and listening outside Xcode.
 
 ## Music sources and output
 

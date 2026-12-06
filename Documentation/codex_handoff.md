@@ -1,6 +1,6 @@
 # MusiCards — current handoff
 
-Updated: **2026-12-05**. Read [AGENTS.md](../AGENTS.md) and [README.md](../README.md)
+Updated: **2026-12-06**. Read [AGENTS.md](../AGENTS.md) and [README.md](../README.md)
 first. This file is the current snapshot, not a development diary. Replace stale
 statements rather than appending another contradictory checkpoint.
 
@@ -17,8 +17,10 @@ statements rather than appending another contradictory checkpoint.
 - Repository memory is now organized: README/AGENTS entry, this current snapshot,
   focused topic docs and marked history. Local links/configuration are checked;
   see [the migration record](History/2026-12-05-documentation.md) for the audit.
-- The iOS CarPlay entitlement was declared in `002a576`. Signing profiles,
-  dependencies, versions and release uploads remain as before.
+- Apple approved CarPlay Audio and the owner enabled it on the iOS App ID.
+  Both local iOS profiles authorize CarPlay Audio and multicast. The development
+  profile includes the test iPhone. The two profiles and certificates are
+  machine-local signing inputs.
 
 ## Working capabilities
 
@@ -37,8 +39,11 @@ statements rather than appending another contradictory checkpoint.
 
 ## Most recent application work and evidence
 
-- CarPlay audio scene added for the active local/Navidrome playable release
-  catalog, with cover/title/artist pages and the system Now Playing template.
+- CarPlay presents the active local/Navidrome playable release catalog in Albums
+  and Artists tabs, which the user confirmed in CarPlay Simulator. A Search row
+  at the top of either tab opens the native iOS 27 search for artist credits and
+  release titles, including `artist, album`. The row avoids the navigation bar
+  space taken by the MiniPlayer. iOS/macOS deployment remains 26.
   Album selection uses exact release MBIDs and the existing queue builder;
   browsing selection is independent. CarPlay switches to system audio and stops
   an active UPnP session before playback. Pending album starts are scoped to
@@ -47,11 +52,24 @@ statements rather than appending another contradictory checkpoint.
   The macOS regressions cover a late metadata response after reconnect and a
   renderer selection while metadata is loading. `./Tools/verify.sh` passed
   (MusiCards macOS tests, unsigned iOS build, 69 Sync macOS tests).
-  A signed Xcode build failed with “Entitlement
-  com.apple.developer.carplay-audio not found and could not be included in
-  profile.” The key is valid; the Apple Developer team/profile does not yet
-  authorize it. CarPlay Audio approval is pending. No signed
-  installation or CarPlay Simulator run has succeeded yet.
+  The iOS project now pairs Debug with the development profile and Release with
+  App Store distribution signing. Run selects Debug and Archive selects Release.
+  macOS signing is automatic. On 2026-12-06, the signed Debug build contained the
+  CarPlay scene and both entitlements, and installed successfully on the test
+  iPhone. The user confirmed the original album list, album playback and the
+  Now Playing cover in CarPlay Simulator. The regression verifies that late
+  artwork reaches Now Playing without restarting playback. The tabs and search
+  passed `./Tools/verify.sh`, including artist grouping, exact-edition and query
+  regressions. The user confirmed the Search row and native search in CarPlay
+  Simulator. Before release, catalog updates were separated from network refresh
+  with an explicit Retry, pending album starts were tied to SOURCE and verified
+  Navidrome activation, and the manifest was set to allow both scenes. Help and
+  the separate App Support page document saved profiles and that starting a
+  CarPlay album needs MusicBrainz access, even for local files. The full verify
+  script passed, including profile-switch versus endpoint-failover regressions.
+  A signed iOS Release build (2.5/14) verified both entitlements and the updated
+  scene manifest. Recheck cold launch from CarPlay with a locked iPhone, the
+  iPad scene behavior and actual in-car playback on the updated build.
 - The owner chose MIT for the original app/Sync source code; the root `LICENSE`
   and README now record it. Third-party components keep their own terms.
   CI workflow prepared locally for pull requests and manual runs using the
@@ -109,15 +127,13 @@ statements rather than appending another contradictory checkpoint.
 1. Fetch/pull `main` on the other Mac and verify it contains `002a576` and this
    handoff update. This checkout's Archives and DerivedData products do not
    travel with Git.
-2. After Apple approves CarPlay Audio, enable that capability on App ID
-   `hu.hildgyorgy.musicards` in Certificates, Identifiers & Profiles. Generate
-   new development and distribution profiles containing it. In Xcode choose
-   manual signing and the matching profile for the iOS app; keep the multicast
-   entitlement authorized too. Do not remove the valid CarPlay key to silence
-   the current signing error.
-3. Build and install on an iPhone connected by USB. In Xcode 27.2 Device Hub,
-   open Device → CarPlay Simulator. Check active local/Navidrome album list,
-   artwork, paging, album playback/Now Playing, system/car audio routing,
+2. On another Mac, download the iOS profiles and ensure the corresponding
+   signing identities are available. See [Release](RELEASE.md) for the Debug and
+   Release signing configuration.
+3. Install the latest build on the test iPhone and reopen CarPlay Simulator.
+   Check tab navigation, artist → release, native search on iOS 27, edition
+   selection and Now Playing. Check both local and Navidrome browsing, paging,
+   system/car audio routing,
    phone browse independence, disconnect during album startup, phone OUTPUT
    changes during startup and playback, reconnect and source switching. Then
    test in a real CarPlay system; unsigned checks do not cover these behaviors.
