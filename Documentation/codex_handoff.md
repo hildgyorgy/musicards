@@ -1,14 +1,16 @@
 # MusiCards — current handoff
 
-Updated: **2026-12-06**. Read [AGENTS.md](../AGENTS.md) and [README.md](../README.md)
+Updated: **2026-12-07**. Read [AGENTS.md](../AGENTS.md) and [README.md](../README.md)
 first. This file is the current snapshot, not a development diary. Replace stale
 statements rather than appending another contradictory checkpoint.
 
 ## Checkout and release identity
 
-- The CarPlay implementation is commit `002a576` (`carplay`) on `main`; its
-  presence on GitHub was checked directly on 2026-12-05. Confirm the latest
-  handoff commit is on GitHub before switching Macs.
+- Current HEAD is `ff7abbe` (`carplay`) on `main`, also at the recorded
+  `origin/main` ref. Inspect remote state before assuming a fresh fetch/push.
+  The local handoff update is uncommitted. The transient iOS Release signing
+  override was removed; the project again selects Apple Distribution and
+  `MusiCards App Store` for iOS Release.
 - Project settings: **MusiCards 2.5 / build 14**; **Sync 1.0 / build 2**.
   Do not reset these from older screenshots or archive notes.
 - Both apps are established working products. Earlier main-app submissions and
@@ -18,9 +20,12 @@ statements rather than appending another contradictory checkpoint.
   focused topic docs and marked history. Local links/configuration are checked;
   see [the migration record](History/2026-12-05-documentation.md) for the audit.
 - Apple approved CarPlay Audio and the owner enabled it on the iOS App ID.
-  Both local iOS profiles authorize CarPlay Audio and multicast. The development
-  profile includes the test iPhone. The two profiles and certificates are
-  machine-local signing inputs.
+  The local `MusiCards dev` profile authorizes CarPlay Audio and multicast and
+  includes the test iPhone. On this Mac, the installed `MusiCards App Store`
+  profile is stale: it contains neither entitlement. A valid Apple Distribution
+  signing identity exists locally and matches that profile's certificate. A new
+  distribution profile with both entitlements is required for the next archive.
+  Profiles and certificates are machine-local signing inputs.
 
 ## Working capabilities
 
@@ -68,8 +73,10 @@ statements rather than appending another contradictory checkpoint.
   CarPlay album needs MusicBrainz access, even for local files. The full verify
   script passed, including profile-switch versus endpoint-failover regressions.
   A signed iOS Release build (2.5/14) verified both entitlements and the updated
-  scene manifest. Recheck cold launch from CarPlay with a locked iPhone, the
-  iPad scene behavior and actual in-car playback on the updated build.
+  scene manifest. On 2026-12-07 the owner reported that CarPlay works with a
+  physical iPhone and car. Specific scenarios and build identity for that drive
+  were not recorded; cold launch with a locked iPhone and iPad scene behavior
+  remain unverified here.
 - The owner chose MIT for the original app/Sync source code; the root `LICENSE`
   and README now record it. Third-party components keep their own terms.
   CI workflow prepared locally for pull requests and manual runs using the
@@ -124,21 +131,23 @@ statements rather than appending another contradictory checkpoint.
 
 ## Next session / switching Macs
 
-1. Fetch/pull `main` on the other Mac and verify it contains `002a576` and this
-   handoff update. This checkout's Archives and DerivedData products do not
-   travel with Git.
-2. On another Mac, download the iOS profiles and ensure the corresponding
-   signing identities are available. See [Release](RELEASE.md) for the Debug and
-   Release signing configuration.
-3. Install the latest build on the test iPhone and reopen CarPlay Simulator.
-   Check tab navigation, artist → release, native search on iOS 27, edition
-   selection and Now Playing. Check both local and Navidrome browsing, paging,
-   system/car audio routing,
-   phone browse independence, disconnect during album startup, phone OUTPUT
-   changes during startup and playback, reconnect and source switching. Then
-   test in a real CarPlay system; unsigned checks do not cover these behaviors.
-4. Run `./Tools/verify.sh` after any fixes and update this snapshot with actual
-   signed-device evidence. Check SOURCE profiles separately if preparing release.
+1. In Apple Developer Certificates, Identifiers & Profiles, regenerate or
+   replace the iOS App Store Connect distribution profile for
+   `hu.hildgyorgy.musicards` after confirming CarPlay Audio and multicast are
+   enabled on that App ID. Select the existing valid Apple Distribution
+   certificate, then download/install the new profile on the archive Mac.
+   Confirm its entitlements before archiving. Do not remove the entitlement
+   keys from the app to silence Xcode's stale-profile warning.
+2. Verify App Store Connect's latest accepted build number and choose a new
+   version/build for the next submission; do not assume 2.5/14 is reusable.
+   The signed archive, upload, submission and Store availability are separate.
+3. If preparing a release, verify the exact build on a physical iPhone/car and
+   record which scenarios passed. In particular, check cold CarPlay launch with
+   a locked phone, local and Navidrome SOURCE, system/car audio routing, and
+   disconnect/reconnect. Check iPad scene behavior separately.
+4. On another Mac, obtain the matching profiles and signing identities; archives
+   and DerivedData do not travel with Git. Run `./Tools/verify.sh` after code or
+   signing-project changes and update this snapshot with actual evidence.
 
 Older notes and superseded claims are indexed in
 [the migration record](History/2026-12-05-documentation.md).
