@@ -6,11 +6,10 @@ statements rather than appending another contradictory checkpoint.
 
 ## Checkout and release identity
 
-- Current HEAD is `ff7abbe` (`carplay`) on `main`, also at the recorded
-  `origin/main` ref. Inspect remote state before assuming a fresh fetch/push.
-  The local handoff update is uncommitted. The transient iOS Release signing
-  override was removed; the project again selects Apple Distribution and
-  `MusiCards App Store` for iOS Release.
+- Checked at `623f988` (`kiadás`) on `main`, also at the recorded
+  `origin/main` ref. An existing uncommitted Xcode project edit selects manual
+  signing for both iOS and macOS Release. The iOS archive passed with that edit.
+  macOS Release signing was inspected but a macOS archive was not tested.
 - Project settings: **MusiCards 2.5 / build 14**; **Sync 1.0 / build 2**.
   Do not reset these from older screenshots or archive notes.
 - Both apps are established working products. Earlier main-app submissions and
@@ -21,11 +20,11 @@ statements rather than appending another contradictory checkpoint.
   see [the migration record](History/2026-12-05-documentation.md) for the audit.
 - Apple approved CarPlay Audio and the owner enabled it on the iOS App ID.
   The local `MusiCards dev` profile authorizes CarPlay Audio and multicast and
-  includes the test iPhone. On this Mac, the installed `MusiCards App Store`
-  profile is stale: it contains neither entitlement. A valid Apple Distribution
-  signing identity exists locally and matches that profile's certificate. A new
-  distribution profile with both entitlements is required for the next archive.
-  Profiles and certificates are machine-local signing inputs.
+  includes the test iPhone. On 2026-12-07 a local iOS Release archive (2.5/14)
+  succeeded with the regenerated `MusiCards App Store` profile and Apple
+  Distribution. The app signature passed strict verification and both CarPlay
+  Audio and multicast were verified in the app signature and embedded profile.
+  App Store Connect validation and upload were not run.
 
 ## Working capabilities
 
@@ -131,13 +130,9 @@ statements rather than appending another contradictory checkpoint.
 
 ## Next session / switching Macs
 
-1. In Apple Developer Certificates, Identifiers & Profiles, regenerate or
-   replace the iOS App Store Connect distribution profile for
-   `hu.hildgyorgy.musicards` after confirming CarPlay Audio and multicast are
-   enabled on that App ID. Select the existing valid Apple Distribution
-   certificate, then download/install the new profile on the archive Mac.
-   Confirm its entitlements before archiving. Do not remove the entitlement
-   keys from the app to silence Xcode's stale-profile warning.
+1. Use the regenerated iOS App Store Connect profile for
+   `hu.hildgyorgy.musicards` and the matching Apple Distribution identity.
+   Verify both entitlements in the actual archive before distribution.
 2. Verify App Store Connect's latest accepted build number and choose a new
    version/build for the next submission; do not assume 2.5/14 is reusable.
    The signed archive, upload, submission and Store availability are separate.
