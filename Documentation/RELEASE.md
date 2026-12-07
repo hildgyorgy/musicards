@@ -48,10 +48,9 @@ Release build outside LLDB for audio listening checks.
   registered iPhone. Release uses `MusiCards App Store` with Apple Distribution
   for archiving. macOS uses automatic signing. Verify the scene manifest and
   entitlements in the built product; an unsigned build only checks compilation.
-  On 2026-12-07, this Mac's installed `MusiCards App Store` profile lacked both
-  CarPlay Audio and multicast, while its certificate matched a valid local
-  Apple Distribution identity. Regenerate the distribution profile with both
-  App ID capabilities and install it before the next signed iOS archive.
+  If Xcode reports missing CarPlay Audio or multicast, inspect the installed
+  distribution profile. Regenerate it with both App ID capabilities and verify
+  that the archived app embeds the updated profile.
   Info/config declares local networking, camera/microphone/Apple Music usage and
   background audio. Inspect the built app's merged plist/profile for a release.
 - Sync has hardened runtime and App Sandbox disabled in its project settings;
