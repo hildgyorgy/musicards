@@ -42,6 +42,9 @@ statements rather than appending another contradictory checkpoint.
 
 ## Most recent application work and evidence
 
+- Home uses proportional section labels and a shared monospaced style for the
+  source, output and album-count readouts. Unsigned macOS and generic iOS builds
+  passed. Visual confirmation is pending.
 - Classical Tracks now aligns standalone work titles with work headers and
   indents movements one step farther. The numbering remains a single column
   with a 12 pt leading inset on iOS and macOS to clear the rounded selection
