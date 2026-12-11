@@ -13,6 +13,10 @@ availability, not a recommendation or guessed edition match.
 ## Hierarchy and typography
 
 Release artwork/title/artist lead, followed by readable medium/track/work detail.
+In classical track lists, track numbers sit 12 pt inside the leading edge. Composer names,
+work headings and standalone track titles share the next alignment. Movement
+titles sit one step farther in, so a standalone work represented by one track
+needs only one row for its number, title and duration.
 Creator, performer and technical credits are structured views of actual relations.
 Metadata labels are quieter than titles; a long technical string should not win
 visual hierarchy. System fonts, restrained tracking and secondary colors support
