@@ -23,6 +23,10 @@ visual hierarchy. System fonts, restrained tracking and secondary colors support
 this. Help uses semibold inline control/option names and code styling for filenames.
 Links/actions remain recognizable; do not color ordinary prose like a control.
 
+Home uses proportional system type for the Playback Setup and To Explore section
+labels. The source, output and album-count readouts share regular monospaced type
+with the same size and tracking.
+
 Expanded Player source/output information is one explicit two-line footnote block
 with a shared minimum scale factor: the longer line determines both lines' size.
 Player artwork can arrive after adoption without rebuilding the transport queue.

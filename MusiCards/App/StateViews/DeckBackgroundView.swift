@@ -115,7 +115,7 @@ struct DeckBackgroundView: View {
                     )
 
                 VStack(spacing: 12) {
-                    homePrompt("PLAYBACK SETUP")
+                    homeSectionLabel("PLAYBACK SETUP")
                     connectionButton
                     activeLibraryPrompt
                     outputStatus
@@ -144,7 +144,7 @@ struct DeckBackgroundView: View {
                     }
 
                     if let report = compatibilityReport {
-                        homePrompt(report)
+                        Text(report).homeStatusStyle()
                             .multilineTextAlignment(.center)
                             .padding(.top, 22)
                     }
@@ -176,16 +176,10 @@ struct DeckBackgroundView: View {
     @ViewBuilder
     private var activeLibraryPrompt: some View {
         if isLibraryConnected {
-            HStack(spacing: 4) {
-                Text(libraryManager.source == .navidrome ? "NAVIDROME" : "LOCAL")
-                    .bold()
-
-                Text("MUSIC LIBRARY")
-            }
-            .font(.caption)
-            .tracking(1.5)
+            Text(libraryManager.source == .navidrome ? "NAVIDROME MUSIC LIBRARY" : "LOCAL MUSIC LIBRARY")
+                .homeStatusStyle()
         } else {
-            homePrompt("YOUR MUSIC LIBRARY")
+            Text("YOUR MUSIC LIBRARY").homeStatusStyle()
         }
     }
 
@@ -222,7 +216,7 @@ struct DeckBackgroundView: View {
                     }
 
                 VStack(spacing: usesSpaciousHomeLayout ? 16 : (compactDeckLayout ? 8 : 14)) {
-                    homePrompt("PLAYBACK SETUP")
+                    homeSectionLabel("PLAYBACK SETUP")
 
                     Button {
                         isLibraryActionsPresented = true
@@ -252,7 +246,7 @@ struct DeckBackgroundView: View {
                     outputStatus
 
                     if let report = compatibilityReport {
-                        homePrompt(report)
+                        Text(report).homeStatusStyle()
                             .multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: usesDuoHomeLayout)
                             .layoutPriority(usesDuoHomeLayout ? 1 : 0)
@@ -274,7 +268,7 @@ struct DeckBackgroundView: View {
             Spacer(minLength: 24)
 
             if showsExplorePrompt && !usesDuoHomeLayout {
-                homePrompt("TO EXPLORE:")
+                homeSectionLabel("TO EXPLORE:")
                     .padding(
                         .bottom,
                         explorePromptBottomInset + verticalDeckInset
@@ -297,9 +291,9 @@ struct DeckBackgroundView: View {
 
     #endif
 
-    private func homePrompt(_ title: String) -> some View {
+    private func homeSectionLabel(_ title: String) -> some View {
         Text(title)
-            .font(.system(.footnote, design: .monospaced))
+            .font(.caption.weight(.medium))
             .tracking(2)
             .foregroundStyle(.primary)
     }
@@ -514,9 +508,7 @@ private struct PlaybackOutputStatusView: View {
                 }
 
             Text(outputDisplayName)
-                .font(.system(.footnote, design: .monospaced))
-                .tracking(2)
-                .foregroundStyle(.primary)
+                .homeStatusStyle()
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
         }
@@ -538,6 +530,14 @@ private struct PlaybackOutputStatusView: View {
         #else
         28
         #endif
+    }
+}
+
+private extension Text {
+    func homeStatusStyle() -> some View {
+        font(.system(.footnote, design: .monospaced))
+            .tracking(2)
+            .foregroundStyle(.primary)
     }
 }
 
