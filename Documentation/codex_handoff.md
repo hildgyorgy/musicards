@@ -1,15 +1,14 @@
 # MusiCards — current handoff
 
-Updated: **2026-12-07**. Read [AGENTS.md](../AGENTS.md) and [README.md](../README.md)
+Updated: **2026-12-11**. Read [AGENTS.md](../AGENTS.md) and [README.md](../README.md)
 first. This file is the current snapshot, not a development diary. Replace stale
 statements rather than appending another contradictory checkpoint.
 
 ## Checkout and release identity
 
-- Checked at `623f988` (`kiadás`) on `main`, also at the recorded
-  `origin/main` ref. An existing uncommitted Xcode project edit selects manual
-  signing for both iOS and macOS Release. The iOS archive passed with that edit.
-  macOS Release signing was inspected but a macOS archive was not tested.
+- The Tracks layout change is based on `ed14717` (`profiles`) on `main`, also
+  at the recorded `origin/main` ref. That commit includes manual Release signing
+  for iOS and macOS. A macOS archive has not been tested.
 - Project settings: **MusiCards 2.5 / build 14**; **Sync 1.0 / build 2**.
   Do not reset these from older screenshots or archive notes.
 - Both apps are established working products. Earlier main-app submissions and
@@ -43,6 +42,11 @@ statements rather than appending another contradictory checkpoint.
 
 ## Most recent application work and evidence
 
+- Classical Tracks now aligns standalone work titles with work headers and
+  indents movements one step farther. The numbering remains a single column
+  with a 12 pt leading inset on iOS and macOS to clear the rounded selection
+  highlight. The owner approved the 12 pt inset. Unsigned macOS and generic
+  iOS builds passed.
 - CarPlay presents the active local/Navidrome playable release catalog in Albums
   and Artists tabs, which the user confirmed in CarPlay Simulator. A Search row
   at the top of either tab opens the native iOS 27 search for artist credits and

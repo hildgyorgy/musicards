@@ -152,7 +152,7 @@ struct TracksCardContentView: View {
                                 subtitle: length ?? "",
                                 mediumIndex: index,
                                 mediumPosition: medium.position ?? index + 1,
-                                isMovement: isMovement
+                                layout: isMovement ? .movement : .standalone
                             )
                             expandableTrackRow(trackRow)
                         }
@@ -173,7 +173,7 @@ struct TracksCardContentView: View {
             .tracking(1.0)
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.leading, classicalHeaderLeadingInset)
+            .padding(.leading, TrackRowLayout.classicalWorkTitleInset)
             .padding(.trailing, 12)
             .padding(.top, 12)
             .padding(.bottom, 2)
@@ -183,15 +183,11 @@ struct TracksCardContentView: View {
         Text(title)
             .font(.footnote)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.leading, classicalHeaderLeadingInset)
+            .padding(.leading, TrackRowLayout.classicalWorkTitleInset)
             .padding(.trailing, 12)
             .padding(.vertical, 6)
             .foregroundStyle(.primary)
     }
-
-    /// Leading inset that aligns classical headers with the track title text.
-    /// Matches: trackNumber width (20) + spacing (10) + leading padding (12).
-    private var classicalHeaderLeadingInset: CGFloat { 0 }
 
     // MARK: - Shared expandable track row
 
@@ -573,6 +569,20 @@ struct CardSectionHeaderView: View {
 
 // MARK: - Private models
 
+private enum TrackRowLayout {
+    case flat
+    case standalone
+    case movement
+
+    static let numberWidth: CGFloat = 20
+    static let columnSpacing: CGFloat = 10
+    static let classicalWorkTitleInset = numberWidth + columnSpacing
+
+    var numberLeadingInset: CGFloat { self == .flat ? 12 : 0 }
+    var numberInsetWithinColumn: CGFloat { self == .flat ? 0 : 12 }
+    var additionalTitleInset: CGFloat { self == .movement ? 10 : 0 }
+}
+
 private struct TrackRow: Identifiable {
     let releaseTrackID: String?
     let recordingID: String?
@@ -581,7 +591,7 @@ private struct TrackRow: Identifiable {
     let subtitle: String
     let mediumIndex: Int
     let mediumPosition: Int
-    var isMovement: Bool = false
+    var layout: TrackRowLayout = .flat
 
     var id: String {
         if let releaseTrackID {
@@ -624,17 +634,21 @@ private struct TrackRowVisualView: View {
                     .fill(Color.gray.opacity(0.15))
             }
 
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: TrackRowLayout.columnSpacing) {
                 Text(row.number.map(String.init) ?? "")
                     .font(.callout)
                     .foregroundStyle(.secondary)
-                    .frame(width: 20, alignment: .leading)
+                    .frame(width: TrackRowLayout.numberWidth, alignment: .leading)
                     .monospacedDigit()
+                    // Shift the number inside its column without moving the title.
+                    .padding(.leading, row.layout.numberInsetWithinColumn)
+                    .padding(.trailing, -row.layout.numberInsetWithinColumn)
 
                 Text(row.title)
                     .font(.callout.weight(isExpanded ? .semibold : .regular))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
+                    .padding(.leading, row.layout.additionalTitleInset)
 
                 Spacer(minLength: 10)
 
@@ -643,7 +657,7 @@ private struct TrackRowVisualView: View {
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
             }
-            .padding(.leading, 12)
+            .padding(.leading, row.layout.numberLeadingInset)
             .padding(.trailing, 12)
             .padding(.vertical, 7)
         }
