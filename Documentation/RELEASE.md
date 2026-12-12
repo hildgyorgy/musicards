@@ -1,6 +1,6 @@
 # Build, verification and release
 
-Configuration checked: 2026-12-05. Current development versions and latest results
+Configuration checked: 2026-12-12. Current development versions and latest results
 are owned by [the handoff](codex_handoff.md); Store availability is separate.
 
 ## Workspace and targets
@@ -46,9 +46,10 @@ Release build outside LLDB for audio listening checks.
   testing or distribution. iOS Debug uses automatic signing with Apple
   Development: Xcode registers a connected test device and maintains its
   development profile. Keep the approved CarPlay Audio and multicast capabilities
-  enabled on the App ID. iOS Release uses `MusiCards App Store` with Apple Distribution
-  for archiving. macOS uses automatic signing. Verify the scene manifest and
-  entitlements in the built product; an unsigned build only checks compilation.
+  enabled on the App ID. iOS Release uses `MusiCards App Store` and the
+  `iPhone Distribution` signing identity setting for archiving. macOS uses
+  automatic signing in Debug and Release. Verify the scene manifest and
+  entitlements in the signed product.
   If Xcode reports missing CarPlay Audio or multicast, inspect the installed
   distribution profile. Regenerate it with both App ID capabilities and verify
   that the archived app embeds the updated profile.

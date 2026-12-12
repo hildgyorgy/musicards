@@ -6,11 +6,13 @@ statements rather than appending another contradictory checkpoint.
 
 ## Checkout and release identity
 
-- The checkout was clean at `b347ef9` (`fonts`) on `main` before the current
-  signing edit. Tracks hierarchy landed in `48bdf47`. The current edit changes
-  iOS Debug to automatic development signing so Xcode can register new test
-  devices; iOS Release still uses the manual App Store profile. The owner
-  confirmed an iPad Run worked. A macOS archive has not been tested.
+- The checkout is based on `0079240` on `main`. Debug signing is automatic, and
+  the owner confirmed an iPad Run. macOS Release is automatic again. iOS Release
+  uses manual signing with the `MusiCards App Store` profile and
+  `iPhone Distribution` identity setting.
+- On 2026-12-12, a local macOS Release archive (2.5/14) succeeded with automatic
+  development signing. The archived app is arm64 and passed strict signature
+  verification. Distribution validation and upload were not run.
 - Project settings: **MusiCards 2.5 / build 14**; **Sync 1.0 / build 2**.
   Do not reset these from older screenshots or archive notes.
 - Both apps are established working products. Earlier main-app submissions and
@@ -44,15 +46,23 @@ statements rather than appending another contradictory checkpoint.
 
 ## Most recent application work and evidence
 
+- macOS SOURCE and OUTPUT now share a compact glass selector with a softly blue
+  sliding capsule. The Navidrome Connect and Disconnect actions use native glass
+  buttons. The unavailable UPnP option stays disabled.
+  macOS Help & Support starts with the Liquid glass switch on the left and its
+  label on the right. The unsigned macOS build passed after this layout change.
+- On 2026-12-12, `./Tools/verify.sh` passed after the macOS glass update with
+  Xcode 27.2. MusiCards passed 307 macOS tests, the unsigned generic iOS build
+  succeeded, and Sync passed 69 macOS tests.
 - The iOS OUTPUT sheet now matches SOURCE's sliding glass source picker for
-  System audio and UPnP renderer. The existing renderer availability guard is
-  preserved. Device visual confirmation is pending.
+  System audio and UPnP renderer. With System audio selected, dragging toward
+  an unavailable renderer leaves the pill in place. Device visual confirmation
+  is pending.
 - The iOS SOURCE sheet's source picker now has a lightly blue glass pill
   that moves between choices by tap or drag; the
   selected label turns blue. The Connect and Disconnect actions now use native
   glass buttons with their existing tints.
-  Visual confirmation on iPhone/iPad is pending; a local unsigned build attempt
-  could not resolve Swift package dependencies because GitHub was unreachable.
+  Visual confirmation on iPhone/iPad is pending.
 - Help & support now documents `artist,` as a search for that artist's releases,
   alongside the existing artist and release query examples. The search parser
   already supported this syntax.
@@ -75,11 +85,10 @@ statements rather than appending another contradictory checkpoint.
   the CarPlay connection and cancelled on disconnect. Phone OUTPUT changes
   during the connection save the preference without interrupting system audio.
   The macOS regressions cover a late metadata response after reconnect and a
-  renderer selection while metadata is loading. `./Tools/verify.sh` passed
-  (MusiCards macOS tests, unsigned iOS build, 69 Sync macOS tests).
-  The iOS project now uses automatic development signing for Debug and manual
-  App Store distribution signing for Release. Run selects Debug and Archive selects Release.
-  macOS signing is automatic. On 2026-12-06, the signed Debug build contained the
+  renderer selection while metadata is loading. When a newer request owns
+  playback, late engine completions from a previous request skip Stop cleanup.
+  Two regressions exercise late completion of preparation and start.
+  On 2026-12-06, the signed Debug build contained the
   CarPlay scene and both entitlements, and installed successfully on the test
   iPhone. The user confirmed the original album list, album playback and the
   Now Playing cover in CarPlay Simulator. The regression verifies that late

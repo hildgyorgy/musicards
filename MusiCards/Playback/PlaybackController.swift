@@ -236,8 +236,8 @@ final class PlaybackController: ObservableObject {
                     return
                 }
                 try await engine.prepare(resolvedItem)
-                guard isCurrent(generation: generation, itemID: itemID),
-                      !Task.isCancelled else {
+                guard isCurrent(generation: generation, itemID: itemID) else { return }
+                guard !Task.isCancelled else {
                     await engine.stop()
                     return
                 }
@@ -246,8 +246,8 @@ final class PlaybackController: ObservableObject {
             }
 
             try await engine.play()
-            guard isCurrent(generation: generation, itemID: itemID),
-                  !Task.isCancelled else {
+            guard isCurrent(generation: generation, itemID: itemID) else { return }
+            guard !Task.isCancelled else {
                 await engine.stop()
                 return
             }
@@ -257,11 +257,12 @@ final class PlaybackController: ObservableObject {
                     do {
                         try await engine.seek(to: resumePosition)
                     } catch {
+                        guard isCurrent(generation: generation, itemID: itemID) else { return }
                         await engine.stop()
                         throw error
                     }
-                    guard isCurrent(generation: generation, itemID: itemID),
-                          !Task.isCancelled else {
+                    guard isCurrent(generation: generation, itemID: itemID) else { return }
+                    guard !Task.isCancelled else {
                         await engine.stop()
                         return
                     }
