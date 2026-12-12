@@ -13,6 +13,13 @@ struct RendererDiscoveryView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var rendererAddress = ""
     @State private var selectedOutputKind: OutputKind = .systemAudio
+    #if os(iOS)
+    @State private var outputPickerDrag: CGFloat = 0
+    #endif
+
+    private var canChooseRenderer: Bool {
+        activeLibrarySource == .navidrome && navidromeConnection.canUseRenderer
+    }
 
     var body: some View {
         Group {
@@ -77,13 +84,60 @@ struct RendererDiscoveryView: View {
     }
 
     private var outputPicker: some View {
+        #if os(iOS)
+        GeometryReader { geometry in
+            let itemWidth = geometry.size.width / 2
+            ZStack(alignment: .leading) {
+                Color.clear
+                    .frame(width: itemWidth, height: 42)
+                    .glassEffect(.regular.tint(.blue.opacity(0.18)), in: Capsule())
+                    .offset(x: min(max((selectedOutputKind == .systemAudio ? 0 : itemWidth) + outputPickerDrag, 0), itemWidth))
+
+                HStack(spacing: 0) {
+                    outputChoice(.systemAudio, title: "System audio")
+                    outputChoice(.upnpRenderer, title: "UPnP renderer")
+                        .disabled(!canChooseRenderer)
+                }
+            }
+            .animation(.snappy, value: selectedOutputKind)
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 4)
+                    .onChanged { outputPickerDrag = $0.translation.width }
+                    .onEnded { value in
+                        let destination = (selectedOutputKind == .systemAudio ? 0 : itemWidth)
+                            + value.predictedEndTranslation.width
+                        withAnimation(.snappy) {
+                            outputPickerDrag = 0
+                            selectOutputKind(destination < itemWidth / 2 ? .systemAudio : .upnpRenderer)
+                        }
+                    }
+            )
+        }
+        .frame(height: 42)
+        #else
         HStack(spacing: 12) {
             outputButton(.systemAudio, title: "System audio")
             outputButton(.upnpRenderer, title: "UPnP renderer")
                 .disabled(activeLibrarySource != .navidrome || !navidromeConnection.canUseRenderer)
         }
+        #endif
     }
 
+    #if os(iOS)
+    private func outputChoice(_ kind: OutputKind, title: String) -> some View {
+        Button {
+            withAnimation(.snappy) { selectOutputKind(kind) }
+        } label: {
+            Text(title)
+                .foregroundStyle(selectedOutputKind == kind ? Color.blue : Color.secondary)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, minHeight: 42)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(selectedOutputKind == kind ? "Selected" : "Not selected")
+    }
+    #else
     @ViewBuilder
     private func outputButton(
         _ kind: OutputKind,
@@ -111,6 +165,7 @@ struct RendererDiscoveryView: View {
             .controlSize(.regular)
         }
     }
+    #endif
 
     private func selectOutputKind(_ kind: OutputKind) {
         guard kind != .upnpRenderer || (activeLibrarySource == .navidrome && navidromeConnection.canUseRenderer) else {

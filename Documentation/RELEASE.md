@@ -42,15 +42,21 @@ Release build outside LLDB for audio listening checks.
   serves SSDP responses and the short-lived playlist handoff, not a general server.
 - iOS declares multicast and CarPlay audio entitlements; the distribution
   profile must authorize both. CarPlay audio requires Apple's entitlement
-  approval and regenerated matching development/distribution profiles before
-  signed device testing or distribution. This project uses manual signing for
-  the iPhone SDK. Debug uses `MusiCards dev` with Apple Development and a
-  registered iPhone. Release uses `MusiCards App Store` with Apple Distribution
+  approval and matching development/distribution profiles before signed device
+  testing or distribution. iOS Debug uses automatic signing with Apple
+  Development: Xcode registers a connected test device and maintains its
+  development profile. Keep the approved CarPlay Audio and multicast capabilities
+  enabled on the App ID. iOS Release uses `MusiCards App Store` with Apple Distribution
   for archiving. macOS uses automatic signing. Verify the scene manifest and
   entitlements in the built product; an unsigned build only checks compilation.
   If Xcode reports missing CarPlay Audio or multicast, inspect the installed
   distribution profile. Regenerate it with both App ID capabilities and verify
   that the archived app embeds the updated profile.
+  For a new iPhone or iPad, select the device in Xcode and Run the Debug scheme;
+  sign in to the correct team and accept device registration if prompted. Do not
+  add test devices to the App Store profile. If automatic signing fails, inspect
+  whether the App ID's approved capabilities are enabled for development and
+  whether the account can register devices before creating profiles manually.
   Info/config declares local networking, camera/microphone/Apple Music usage and
   background audio. Inspect the built app's merged plist/profile for a release.
 - Sync has hardened runtime and App Sandbox disabled in its project settings;
