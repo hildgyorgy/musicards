@@ -563,6 +563,52 @@ final class PlaybackControllerTests: XCTestCase {
     }
 
     @MainActor
+    func testStaleEnginePreparationDoesNotStopNewerPlayback() async {
+        await assertStaleEngineOperationDoesNotStopNewerPlayback { engine, suspend in
+            engine.beforePrepareReturns = suspend
+        }
+    }
+
+    @MainActor
+    func testStaleEnginePlayDoesNotStopNewerPlayback() async {
+        await assertStaleEngineOperationDoesNotStopNewerPlayback { engine, suspend in
+            engine.beforePlayReturns = suspend
+        }
+    }
+
+    @MainActor
+    private func assertStaleEngineOperationDoesNotStopNewerPlayback(
+        suspendOperation: (PlaybackEngineSpy, @escaping @MainActor () async -> Void) -> Void
+    ) async {
+        let engine = PlaybackEngineSpy()
+        let controller = PlaybackController(engine: engine)
+        var oldOperation: CheckedContinuation<Void, Never>?
+        suspendOperation(engine) {
+            await withCheckedContinuation { oldOperation = $0 }
+        }
+        await controller.replaceQueue(with: [item(1)])
+        let oldPlay = Task { await controller.play() }
+        await waitUntil { oldOperation != nil }
+        guard let oldOperation else {
+            oldPlay.cancel()
+            return
+        }
+
+        oldPlay.cancel()
+        engine.beforePrepareReturns = nil
+        engine.beforePlayReturns = nil
+        await controller.replaceQueue(with: [item(2)])
+        await controller.play()
+        let stopCount = engine.stopCount
+        oldOperation.resume()
+        await oldPlay.value
+
+        XCTAssertEqual(engine.stopCount, stopCount)
+        XCTAssertEqual(controller.currentItem?.id, "item-2")
+        XCTAssertEqual(controller.status, .playing)
+    }
+
+    @MainActor
     private func item(
         _ number: Int,
         duration: TimeInterval = 180,
@@ -638,6 +684,8 @@ private final class PlaybackEngineSpy: PlaybackEngine, PlaybackVolumeControlling
     var canSeek = false
     var preparedIDs: [String] = []
     var preparedSources: [PlaybackSource] = []
+    var beforePrepareReturns: (@MainActor () async -> Void)?
+    var beforePlayReturns: (@MainActor () async -> Void)?
     var playCount = 0
     var pauseCount = 0
     var stopCount = 0
@@ -662,11 +710,13 @@ private final class PlaybackEngineSpy: PlaybackEngine, PlaybackVolumeControlling
             duration: item.track.duration,
             audioFormat: item.track.audioFormat
         ))
+        await beforePrepareReturns?()
     }
 
     func play() async throws {
         playCount += 1
         eventHandler?(.started)
+        await beforePlayReturns?()
     }
 
     func pause() async {

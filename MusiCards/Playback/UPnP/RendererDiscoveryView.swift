@@ -87,11 +87,13 @@ struct RendererDiscoveryView: View {
         #if os(iOS)
         GeometryReader { geometry in
             let itemWidth = geometry.size.width / 2
+            let selectedOffset = selectedOutputKind == .systemAudio ? 0 : itemWidth
+            let maximumOffset = canChooseRenderer ? itemWidth : selectedOffset
             ZStack(alignment: .leading) {
                 Color.clear
                     .frame(width: itemWidth, height: 42)
                     .glassEffect(.regular.tint(.blue.opacity(0.18)), in: Capsule())
-                    .offset(x: min(max((selectedOutputKind == .systemAudio ? 0 : itemWidth) + outputPickerDrag, 0), itemWidth))
+                    .offset(x: min(max(selectedOffset + outputPickerDrag, 0), maximumOffset))
 
                 HStack(spacing: 0) {
                     outputChoice(.systemAudio, title: "System audio")
@@ -104,8 +106,7 @@ struct RendererDiscoveryView: View {
                 DragGesture(minimumDistance: 4)
                     .onChanged { outputPickerDrag = $0.translation.width }
                     .onEnded { value in
-                        let destination = (selectedOutputKind == .systemAudio ? 0 : itemWidth)
-                            + value.predictedEndTranslation.width
+                        let destination = selectedOffset + value.predictedEndTranslation.width
                         withAnimation(.snappy) {
                             outputPickerDrag = 0
                             selectOutputKind(destination < itemWidth / 2 ? .systemAudio : .upnpRenderer)
@@ -115,11 +116,13 @@ struct RendererDiscoveryView: View {
         }
         .frame(height: 42)
         #else
-        HStack(spacing: 12) {
-            outputButton(.systemAudio, title: "System audio")
-            outputButton(.upnpRenderer, title: "UPnP renderer")
-                .disabled(activeLibrarySource != .navidrome || !navidromeConnection.canUseRenderer)
-        }
+        MacGlassPicker(
+            title: "Audio output",
+            first: ("System audio", .systemAudio),
+            second: ("UPnP renderer", .upnpRenderer),
+            selection: Binding(get: { selectedOutputKind }, set: selectOutputKind),
+            isSecondEnabled: canChooseRenderer
+        )
         #endif
     }
 
@@ -137,38 +140,10 @@ struct RendererDiscoveryView: View {
         .buttonStyle(.plain)
         .accessibilityValue(selectedOutputKind == kind ? "Selected" : "Not selected")
     }
-    #else
-    @ViewBuilder
-    private func outputButton(
-        _ kind: OutputKind,
-        title: String
-    ) -> some View {
-        if selectedOutputKind == kind {
-            Button {
-                selectOutputKind(kind)
-            } label: {
-                Text(title)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.regular)
-        } else {
-            Button {
-                selectOutputKind(kind)
-            } label: {
-                Text(title)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.regular)
-        }
-    }
     #endif
 
     private func selectOutputKind(_ kind: OutputKind) {
-        guard kind != .upnpRenderer || (activeLibrarySource == .navidrome && navidromeConnection.canUseRenderer) else {
+        guard kind != .upnpRenderer || canChooseRenderer else {
             return
         }
         guard selectedOutputKind != kind else { return }

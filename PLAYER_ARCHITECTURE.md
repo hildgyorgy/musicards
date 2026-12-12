@@ -18,6 +18,8 @@ transport; opening a release, loading artwork or observing a remote session cann
 Stop/replacement invalidate late operations. Pause changes intent immediately;
 a seek must not auto-resume after a newer Pause. A replay's implicit rewind must
 yield to a newer explicit seek. Only the latest valid operation may start output.
+After preparation, start or a resume seek, only the request that still owns
+the current item may stop the engine for cleanup.
 
 ## Native decoder/render lifecycle
 

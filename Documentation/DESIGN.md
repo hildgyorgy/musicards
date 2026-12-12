@@ -58,15 +58,21 @@ Read these owners before introducing duplicate sizes/colors or one-off replaceme
   top of either tab. It matches artist names and release titles, including
   `artist, album` queries. Keep SOURCE setup on the phone.
 - iOS uses directly selectable/draggable stacked cards; macOS keeps its accordion,
-  native traffic lights and optional Liquid glass setting. The Mac help appearance
-  switch sits at the trailing edge. SOURCE/OUTPUT/help remain native sheets.
+  native traffic lights and optional Liquid glass setting. The Mac Help & Support
+  sheet starts with the switch on the left and its label on the right.
+  SOURCE/OUTPUT/help remain native sheets.
 - In the iOS SOURCE sheet, a lightly blue-tinted glass pill moves between
   the two source labels by tap or drag; the
   selected label turns blue. The connection actions use native glass buttons,
   retaining blue and destructive red tints.
 - The iOS OUTPUT sheet uses the same sliding glass pill for System audio and
   UPnP renderer. The renderer choice stays unavailable without a usable local
-  Navidrome connection.
+  Navidrome connection. When System audio is selected, the pill stays in place
+  during a drag toward an unavailable renderer choice.
+- The macOS SOURCE and OUTPUT sheets share a compact Liquid Glass selector. A
+  click moves the lightly blue-tinted capsule to the selected option. Reduce
+  Motion suppresses the slide, and an unavailable renderer option is disabled.
+  The Navidrome Connect and Disconnect actions use native glass buttons.
 - The side layout is shared by sufficiently large iPad windows and supported
   fold/rail phones. Ordinary phones and smaller tablet windows keep their fallback.
   Do not force every iPad window into the side layout or identify hardware by name.

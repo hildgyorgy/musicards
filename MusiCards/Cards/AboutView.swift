@@ -21,14 +21,12 @@ struct AboutView: View {
             VStack(alignment: .leading, spacing: 28) {
                 #if os(macOS)
                 if #available(macOS 26.0, *) {
-                    helpSection("Window appearance") {
-                        HStack {
-                            Text("Liquid glass")
-                            Spacer()
-                            Toggle("Liquid glass", isOn: $glassTransparent)
-                                .labelsHidden()
-                                .toggleStyle(.switch)
-                        }
+                    HStack {
+                        Toggle("Liquid glass", isOn: $glassTransparent)
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                        Spacer()
+                        Text("Liquid glass")
                     }
                 }
                 #endif

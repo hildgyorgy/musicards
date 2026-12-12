@@ -158,10 +158,12 @@ struct LibraryConnectionView: View {
         }
         .frame(height: 42)
         #else
-        HStack(spacing: 12) {
-            sourceButton(.local, title: "This device")
-            sourceButton(.navidrome, title: "Navidrome")
-        }
+        MacGlassPicker(
+            title: "Music source",
+            first: ("This device", .local),
+            second: ("Navidrome", .navidrome),
+            selection: Binding(get: { selectedSource }, set: selectSource)
+        )
         #endif
     }
 
@@ -178,31 +180,6 @@ struct LibraryConnectionView: View {
         }
         .buttonStyle(.plain)
         .accessibilityValue(selectedSource == source ? "Selected" : "Not selected")
-    }
-    #else
-    @ViewBuilder
-    private func sourceButton(_ source: LibrarySource, title: String) -> some View {
-        if selectedSource == source {
-            Button {
-                selectSource(source)
-            } label: {
-                Text(title)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.regular)
-        } else {
-            Button {
-                selectSource(source)
-            } label: {
-                Text(title)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.regular)
-        }
     }
     #endif
 
@@ -398,11 +375,7 @@ struct LibraryConnectionView: View {
                     Text(connectButtonTitle)
                         .frame(maxWidth: .infinity)
                 }
-                #if os(iOS)
                 .buttonStyle(.glass)
-                #else
-                .buttonStyle(.bordered)
-                #endif
                 .buttonBorderShape(.capsule)
                 .tint(.blue)
                 .disabled(navidromeConnection.isConnecting
@@ -416,11 +389,7 @@ struct LibraryConnectionView: View {
                     Text("Disconnect")
                         .frame(maxWidth: .infinity)
                 }
-                #if os(iOS)
                 .buttonStyle(.glass)
-                #else
-                .buttonStyle(.bordered)
-                #endif
                 .buttonBorderShape(.capsule)
                 .tint(.red)
                 .disabled(!navidromeIsConnected && !navidromeConnection.isConnecting)
