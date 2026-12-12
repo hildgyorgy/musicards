@@ -25,6 +25,9 @@ struct LibraryConnectionView: View {
     @State private var selectedSource: LibrarySource = .local
     @State private var isEditingSavedPassword = false
     @State private var showsConnectionProfiles = false
+    #if os(iOS)
+    @State private var sourcePickerDrag: CGFloat = 0
+    #endif
 
     private var localIsConnected: Bool {
         localLibrary.summary.folderCount > 0
@@ -125,12 +128,58 @@ struct LibraryConnectionView: View {
     }
 
     private var sourcePicker: some View {
+        #if os(iOS)
+        GeometryReader { geometry in
+            let itemWidth = geometry.size.width / 2
+            ZStack(alignment: .leading) {
+                Color.clear
+                    .frame(width: itemWidth, height: 42)
+                    .glassEffect(.regular.tint(.blue.opacity(0.18)), in: Capsule())
+                    .offset(x: min(max((selectedSource == .local ? 0 : itemWidth) + sourcePickerDrag, 0), itemWidth))
+
+                HStack(spacing: 0) {
+                    sourceChoice(.local, title: "This device")
+                    sourceChoice(.navidrome, title: "Navidrome")
+                }
+            }
+            .animation(.snappy, value: selectedSource)
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 4)
+                    .onChanged { sourcePickerDrag = $0.translation.width }
+                    .onEnded { value in
+                        let destination = (selectedSource == .local ? 0 : itemWidth)
+                            + value.predictedEndTranslation.width
+                        withAnimation(.snappy) {
+                            sourcePickerDrag = 0
+                            selectSource(destination < itemWidth / 2 ? .local : .navidrome)
+                        }
+                    }
+            )
+        }
+        .frame(height: 42)
+        #else
         HStack(spacing: 12) {
             sourceButton(.local, title: "This device")
             sourceButton(.navidrome, title: "Navidrome")
         }
+        #endif
     }
 
+    #if os(iOS)
+    private func sourceChoice(_ source: LibrarySource, title: String) -> some View {
+        Button {
+            withAnimation(.snappy) { selectSource(source) }
+        } label: {
+            Text(title)
+                .foregroundStyle(selectedSource == source ? Color.blue : Color.secondary)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, minHeight: 42)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(selectedSource == source ? "Selected" : "Not selected")
+    }
+    #else
     @ViewBuilder
     private func sourceButton(_ source: LibrarySource, title: String) -> some View {
         if selectedSource == source {
@@ -155,6 +204,7 @@ struct LibraryConnectionView: View {
             .controlSize(.regular)
         }
     }
+    #endif
 
     private func selectSource(_ source: LibrarySource) {
         guard selectedSource != source else { return }
@@ -348,7 +398,11 @@ struct LibraryConnectionView: View {
                     Text(connectButtonTitle)
                         .frame(maxWidth: .infinity)
                 }
+                #if os(iOS)
+                .buttonStyle(.glass)
+                #else
                 .buttonStyle(.bordered)
+                #endif
                 .buttonBorderShape(.capsule)
                 .tint(.blue)
                 .disabled(navidromeConnection.isConnecting
@@ -362,7 +416,11 @@ struct LibraryConnectionView: View {
                     Text("Disconnect")
                         .frame(maxWidth: .infinity)
                 }
+                #if os(iOS)
+                .buttonStyle(.glass)
+                #else
                 .buttonStyle(.bordered)
+                #endif
                 .buttonBorderShape(.capsule)
                 .tint(.red)
                 .disabled(!navidromeIsConnected && !navidromeConnection.isConnecting)

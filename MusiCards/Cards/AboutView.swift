@@ -51,6 +51,7 @@ struct AboutView: View {
 
                     VStack(alignment: .leading, spacing: 12) {
                         searchExample("artist", "Find artists")
+                        searchExample("artist,", "Find the artist’s releases")
                         searchExample(", release", "Find releases by title")
                         searchExample("artist, release", "Find an artist’s release")
                     }
