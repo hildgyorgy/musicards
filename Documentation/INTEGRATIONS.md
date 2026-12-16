@@ -22,10 +22,10 @@ universal compatibility promises. See [Decisions](DECISIONS.md) for rationale.
 - A Digital Media release shows its own Spotify, Apple Music, Tidal and Qobuz
   relations. Other formats can show links from Digital Media editions in the same
   release group, choosing the newest dated edition separately for each service.
-  Borrowed buttons are blue and name their source edition and date. Discogs and
-  any own streaming relation remain attached to the browsed release. Related
-  edition requests use the shared limiter and retry policy; a changed selection
-  discards late results.
+  Borrowed buttons are blue and do not display source edition metadata. Discogs
+  appears first and, like any own streaming relation, remains attached to the
+  browsed release. Related edition requests use the shared limiter and retry
+  policy; a changed selection discards late results.
 
 ## Local library
 
