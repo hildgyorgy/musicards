@@ -106,6 +106,13 @@ struct ReleaseHeaderView: View {
                     release.discogsURL
                 ].contains(where: { $0 != nil }) {
                     HStack(spacing: 12) {
+                        if let url = release.discogsURL {
+                            externalLinkButton(
+                                url: url,
+                                imageName: "discogs_logo"
+                            )
+                        }
+
                         if let url = release.appleMusicURL {
                             externalLinkButton(
                                 url: url,
@@ -142,12 +149,6 @@ struct ReleaseHeaderView: View {
                             externalLinkButton(url: link.url, imageName: "qobuz_logo", borrowed: link)
                         }
 
-                        if let url = release.discogsURL {
-                            externalLinkButton(
-                                url: url,
-                                imageName: "discogs_logo"
-                            )
-                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .center)
                 #if os(iOS)
@@ -157,16 +158,6 @@ struct ReleaseHeaderView: View {
                     .padding(.top, 0)
                     .padding(.bottom, -10)
                 #endif
-                }
-                if let sources = borrowedSources, !sources.isEmpty {
-                    VStack(alignment: .leading, spacing: 2) {
-                        ForEach(sources, id: \.name) { source in
-                            Text("\(source.name): \(source.link.releaseTitle) · \(source.link.releaseDate ?? "Date unknown")")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
         }
@@ -199,17 +190,6 @@ struct ReleaseHeaderView: View {
             hoveredService = hovering ? imageName : nil
         }
     #endif
-        .accessibilityLabel(borrowed.map {
-            "\(imageName), from \($0.releaseTitle), \($0.releaseDate ?? "date unknown")"
-        } ?? imageName)
-    }
-
-    private var borrowedSources: [(name: String, link: BorrowedStreamingLink)]? {
-        var sources: [(name: String, link: BorrowedStreamingLink)] = []
-        if release?.appleMusicURL == nil, let link = borrowedStreamingLinks.appleMusic { sources.append(("Apple Music", link)) }
-        if release?.spotifyURL == nil, let link = borrowedStreamingLinks.spotify { sources.append(("Spotify", link)) }
-        if release?.tidalURL == nil, let link = borrowedStreamingLinks.tidal { sources.append(("Tidal", link)) }
-        if release?.qobuzURL == nil, let link = borrowedStreamingLinks.qobuz { sources.append(("Qobuz", link)) }
-        return sources
+        .accessibilityLabel(imageName)
     }
 }

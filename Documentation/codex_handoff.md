@@ -48,10 +48,11 @@ statements rather than appending another contradictory checkpoint.
 
 - Release streaming links now resolve from Digital Media editions in the same
   release group for physical editions, independently per service. Borrowed
-  buttons are blue and show the source title/date; own streaming and Discogs
-  buttons keep their existing color and release identity. The unsigned generic
-  iOS and macOS builds passed. The macOS test target compiled, but the Xcode macOS
-  test runner produced no test output after build and was interrupted twice;
+  buttons are blue without source text; Discogs appears first. Own streaming and
+  Discogs buttons keep their existing color and release identity. The unsigned generic
+  iOS and macOS builds passed again after the button layout change. The macOS
+  test target compiled, but the Xcode macOS test runner produced no test output
+  after build and was interrupted twice;
   the new regression and full suite have not been observed passing. Physical
   navigation with the example Kurt Elling releases remains to be checked.
 - SOURCE now labels the profile action Save profile / Save changes and explains
