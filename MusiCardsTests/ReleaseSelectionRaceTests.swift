@@ -3,6 +3,33 @@ import XCTest
 
 final class ReleaseSelectionRaceTests: XCTestCase {
     @MainActor
+    func testBorrowedStreamingLinksChooseNewestReleasePerService() throws {
+        func release(_ id: String, _ date: String, _ links: [String]) throws -> MBRelease {
+            let relations = links.map { ["url": ["resource": $0]] }
+            let data = try JSONSerialization.data(withJSONObject: [
+                "id": id, "title": "Edition \(id)", "date": date,
+                "media": [["format": "Digital Media"]],
+                "relations": relations
+            ])
+            return try JSONDecoder().decode(MBRelease.self, from: data)
+        }
+
+        var chosen = BorrowedStreamingLinks()
+        chosen.consider(try release("old", "2020-01-01", [
+            "https://open.spotify.com/album/old", "https://music.apple.com/album/old",
+            "https://tidal.com/album/old"
+        ]))
+        chosen.consider(try release("new", "2022-01-01", [
+            "https://open.spotify.com/album/new", "https://tidal.com/album/new"
+        ]))
+
+        XCTAssertEqual(chosen.spotify?.releaseTitle, "Edition new")
+        XCTAssertEqual(chosen.tidal?.releaseDate, "2022-01-01")
+        XCTAssertEqual(chosen.appleMusic?.releaseTitle, "Edition old")
+        XCTAssertNil(chosen.qobuz)
+    }
+
+    @MainActor
     func testAdoptedArtworkLoadsEvenWhileBrowsingAnotherRelease() async throws {
         let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC")!
         let cover = try XCTUnwrap(PlatformImage(data: png))

@@ -9,6 +9,7 @@ import SwiftUI
 
 struct ReleaseHeaderView: View {
     let release: MBRelease?
+    let borrowedStreamingLinks: BorrowedStreamingLinks
     let coverImage: PlatformImage?
     let isPlayable: Bool
     let onPlayRelease: () -> Void
@@ -98,10 +99,10 @@ struct ReleaseHeaderView: View {
                 .padding(.top, 6)
                 
                 if [
-                    release.appleMusicURL,
-                    release.spotifyURL,
-                    release.tidalURL,
-                    release.qobuzURL,
+                    release.appleMusicURL ?? borrowedStreamingLinks.appleMusic?.url,
+                    release.spotifyURL ?? borrowedStreamingLinks.spotify?.url,
+                    release.tidalURL ?? borrowedStreamingLinks.tidal?.url,
+                    release.qobuzURL ?? borrowedStreamingLinks.qobuz?.url,
                     release.discogsURL
                 ].contains(where: { $0 != nil }) {
                     HStack(spacing: 12) {
@@ -110,6 +111,8 @@ struct ReleaseHeaderView: View {
                                 url: url,
                                 imageName: "apple_music_logo"
                             )
+                        } else if let link = borrowedStreamingLinks.appleMusic {
+                            externalLinkButton(url: link.url, imageName: "apple_music_logo", borrowed: link)
                         }
 
                         if let url = release.spotifyURL {
@@ -117,6 +120,8 @@ struct ReleaseHeaderView: View {
                                 url: url,
                                 imageName: "spotify_logo"
                             )
+                        } else if let link = borrowedStreamingLinks.spotify {
+                            externalLinkButton(url: link.url, imageName: "spotify_logo", borrowed: link)
                         }
 
                         if let url = release.tidalURL {
@@ -124,6 +129,8 @@ struct ReleaseHeaderView: View {
                                 url: url,
                                 imageName: "tidal_logo"
                             )
+                        } else if let link = borrowedStreamingLinks.tidal {
+                            externalLinkButton(url: link.url, imageName: "tidal_logo", borrowed: link)
                         }
 
                         if let url = release.qobuzURL {
@@ -131,6 +138,8 @@ struct ReleaseHeaderView: View {
                                 url: url,
                                 imageName: "qobuz_logo"
                             )
+                        } else if let link = borrowedStreamingLinks.qobuz {
+                            externalLinkButton(url: link.url, imageName: "qobuz_logo", borrowed: link)
                         }
 
                         if let url = release.discogsURL {
@@ -149,13 +158,24 @@ struct ReleaseHeaderView: View {
                     .padding(.bottom, -10)
                 #endif
                 }
+                if let sources = borrowedSources, !sources.isEmpty {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(sources, id: \.name) { source in
+                            Text("\(source.name): \(source.link.releaseTitle) · \(source.link.releaseDate ?? "Date unknown")")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
         }
         .fixedSize(horizontal: false, vertical: true)
     }
     private func externalLinkButton(
         url: URL,
-        imageName: String
+        imageName: String,
+        borrowed: BorrowedStreamingLink? = nil
     ) -> some View {
         Button {
             openURL(url)
@@ -170,7 +190,7 @@ struct ReleaseHeaderView: View {
                 .frame(width: 18, height: 18)
     #endif
                 .foregroundStyle(
-                    hoveredService == imageName ? Color.blue : .primary
+                    borrowed != nil || hoveredService == imageName ? Color.blue : .primary
                 )
         }
         .buttonStyle(.plain)
@@ -179,5 +199,17 @@ struct ReleaseHeaderView: View {
             hoveredService = hovering ? imageName : nil
         }
     #endif
+        .accessibilityLabel(borrowed.map {
+            "\(imageName), from \($0.releaseTitle), \($0.releaseDate ?? "date unknown")"
+        } ?? imageName)
+    }
+
+    private var borrowedSources: [(name: String, link: BorrowedStreamingLink)]? {
+        var sources: [(name: String, link: BorrowedStreamingLink)] = []
+        if release?.appleMusicURL == nil, let link = borrowedStreamingLinks.appleMusic { sources.append(("Apple Music", link)) }
+        if release?.spotifyURL == nil, let link = borrowedStreamingLinks.spotify { sources.append(("Spotify", link)) }
+        if release?.tidalURL == nil, let link = borrowedStreamingLinks.tidal { sources.append(("Tidal", link)) }
+        if release?.qobuzURL == nil, let link = borrowedStreamingLinks.qobuz { sources.append(("Qobuz", link)) }
+        return sources
     }
 }
