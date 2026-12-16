@@ -158,6 +158,42 @@ final class NavidromeConnectionTests: XCTestCase {
     }
 
     @MainActor
+    func testConnectThenNameAndSaveNewProfile() async throws {
+        let suite = "NavidromeConnectThenSave.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let credentials = NavidromeCredentialStoreStub()
+        let identifier = NavidromeIdentifierStub(resultsByHost: [
+            "music.example.com": .success(endpointIdentity)
+        ])
+        let store = NavidromeConnectionStore(
+            defaults: defaults, credentialStore: credentials, client: identifier
+        )
+        store.remoteServerURL = "https://music.example.com"
+        store.username = "listener"
+        store.password = "secret"
+
+        await store.verifyAndSave()
+        XCTAssertTrue(store.isConfigured)
+        let activeID = store.savedProfile?.id
+        let activationRevision = store.connectionActivationRevision
+        XCTAssertTrue(store.connectionProfiles.isEmpty)
+        XCTAssertNil(store.selectedConnectionProfileID)
+
+        store.serverName = "My music"
+        XCTAssertTrue(store.canSaveConnectionProfile)
+        store.saveConnectionProfile()
+        let saved = try XCTUnwrap(store.connectionProfiles.first)
+        XCTAssertEqual(saved.name, "My music")
+        XCTAssertEqual(saved.remoteURL?.absoluteString, "https://music.example.com")
+        XCTAssertEqual(saved.username, "listener")
+        XCTAssertEqual(try credentials.password(for: saved.id), "secret")
+        XCTAssertTrue(store.isConfigured)
+        XCTAssertEqual(store.savedProfile?.id, activeID)
+        XCTAssertEqual(store.connectionActivationRevision, activationRevision)
+    }
+
+    @MainActor
     func testSelectingSavedServerUsesItsOwnPasswordAndSwitchesOnlyOnConnect() async throws {
         let suite = "NavidromeProfileSwitch.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

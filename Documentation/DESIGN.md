@@ -73,6 +73,9 @@ Read these owners before introducing duplicate sizes/colors or one-off replaceme
   click moves the lightly blue-tinted capsule to the selected option. Reduce
   Motion suppresses the slide, and an unavailable renderer option is disabled.
   The Navidrome Connect and Disconnect actions use native glass buttons.
+- After a verified Navidrome connection without a saved profile, SOURCE explains
+  that the connection can be named and saved. The action says Save profile for a
+  new entry and Save changes for an existing entry.
 - The side layout is shared by sufficiently large iPad windows and supported
   fold/rail phones. Ordinary phones and smaller tablet windows keep their fallback.
   Do not force every iPad window into the side layout or identify hardware by name.
