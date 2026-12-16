@@ -1,23 +1,23 @@
 # MusiCards — current handoff
 
-Updated: **2026-12-12**. Read [AGENTS.md](../AGENTS.md) and [README.md](../README.md)
+Updated: **2026-12-16**. Read [AGENTS.md](../AGENTS.md) and [README.md](../README.md)
 first. This file is the current snapshot, not a development diary. Replace stale
 statements rather than appending another contradictory checkpoint.
 
 ## Checkout and release identity
 
-- The checkout is based on `0079240` on `main`. Debug signing is automatic, and
+- The checkout is based on `01bbd64` on `main`. Debug signing is automatic, and
   the owner confirmed an iPad Run. macOS Release is automatic again. iOS Release
   uses manual signing with the `MusiCards App Store` profile and
   `iPhone Distribution` identity setting.
 - On 2026-12-12, a local macOS Release archive (2.5/14) succeeded with automatic
   development signing. The archived app is arm64 and passed strict signature
   verification. Distribution validation and upload were not run.
-- Project settings: **MusiCards 2.5 / build 14**; **Sync 1.0 / build 2**.
+- Project settings: **MusiCards 2.6 / build 15**; **Sync 1.0 / build 2**.
   Do not reset these from older screenshots or archive notes.
-- Both apps are established working products. Earlier main-app submissions and
-  approvals were reported by the user. Availability of the current 2.5/build 14
-  in the Store has not been verified; project version is not publication evidence.
+- Both apps are established working products. The owner refers to v2.5 as the
+  most recent App Store upload; its exact build/commit and Store availability
+  were not verified here. Project version is not publication evidence.
 - Repository memory is now organized: README/AGENTS entry, this current snapshot,
   focused topic docs and marked history. Local links/configuration are checked;
   see [the migration record](History/2026-12-05-documentation.md) for the audit.
@@ -46,6 +46,11 @@ statements rather than appending another contradictory checkpoint.
 
 ## Most recent application work and evidence
 
+- SOURCE now labels the profile action Save profile / Save changes and explains
+  how to save a verified connection after Connect. A targeted macOS regression
+  confirms Connect → name → Save works without changing the active connection;
+  the unsigned generic iOS build passed.
+  The roadmap records metadata-only iCloud profile-list sync as a deferred idea.
 - macOS SOURCE and OUTPUT now share a compact glass selector with a softly blue
   sliding capsule. The Navidrome Connect and Disconnect actions use native glass
   buttons. The unavailable UPnP option stays disabled.

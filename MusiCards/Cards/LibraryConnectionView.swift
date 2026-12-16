@@ -438,7 +438,8 @@ struct LibraryConnectionView: View {
                 navidromeConnection.saveConnectionProfile()
                 if navidromeConnection.errorMessage == nil { isEditingSavedPassword = false }
             } label: {
-                Text("Save")
+                Text(navidromeConnection.selectedConnectionProfileID == nil
+                    ? "Save profile" : "Save changes")
                     .frame(maxWidth: .infinity)
                     .frame(minHeight: profileControlHeight)
             }
@@ -449,6 +450,9 @@ struct LibraryConnectionView: View {
             .listRowInsets(sourceControlInsets)
         } footer: {
             VStack(alignment: .leading, spacing: 12) {
+                if navidromeIsConnected && navidromeConnection.selectedConnectionProfileID == nil {
+                    Text("Connected. Name this connection and tap Save profile to keep it in your list.")
+                }
                 if let errorMessage = navidromeConnection.errorMessage {
                     Text(errorMessage)
                         .foregroundStyle(.red)

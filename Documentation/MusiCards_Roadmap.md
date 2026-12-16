@@ -1,6 +1,6 @@
 # Roadmap
 
-Reviewed: 2026-12-05. [The handoff](codex_handoff.md) owns current implementation
+Reviewed: 2026-12-16. [The handoff](codex_handoff.md) owns current implementation
 and verification. A recorded idea is not authorization to implement it.
 
 ## Agreed current direction
@@ -37,6 +37,7 @@ These are follow-up directions, not a standing order to alter stable code.
 | UPnP gapless | Renderer/protocol dependent; SetNext or a DIDL list alone does not prove sample-level continuity |
 | Broader library/discography filtering | Search scope is already implemented. Additional filtering semantics need a product decision, not a second catalog/matcher |
 | Mac mini-player | Optional UI idea, not approved scope; must preserve existing visual identity |
+| iCloud sync for saved SOURCE profiles | Deferred convenience idea. Sync only profile ID, name, local/remote server addresses and username across iOS/macOS; keep passwords, verified active connections, local folder bookmarks and OUTPUT choices device-local. Preserve existing profiles and define conflict/deletion behavior before implementation. |
 
 ## Investigations, not commitments
 
