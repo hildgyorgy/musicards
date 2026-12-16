@@ -43,6 +43,7 @@ final class MusiCardsAppModel: ObservableObject {
     )
     @Published var selectedReleaseID: String?
     @Published var selectedRelease: MBRelease?
+    @Published var borrowedStreamingLinks = BorrowedStreamingLinks()
     @Published var selectedReleaseCover: PlatformImage?
     @Published var isLoadingRelease: Bool = false
     @Published var selectedArtistID: String?
@@ -129,6 +130,7 @@ final class MusiCardsAppModel: ObservableObject {
     private var currentArtistIDForGroups: String?
     private var releaseSelectionGeneration: UInt64 = 0
     private var releaseLoadTask: Task<Void, Never>?
+    private var streamingLinksTask: Task<Void, Never>?
     private var isBackgroundReleaseLoad = false
     private var artistSelectionGeneration: UInt64 = 0
     private var artistLoadTask: Task<Void, Never>?
@@ -424,6 +426,8 @@ final class MusiCardsAppModel: ObservableObject {
 
         if selectedRelease?.id != releaseID {
             releaseLoadTask?.cancel()
+            streamingLinksTask?.cancel()
+            borrowedStreamingLinks = BorrowedStreamingLinks()
             releaseSelectionGeneration &+= 1
             let generation = releaseSelectionGeneration
 
@@ -652,6 +656,8 @@ final class MusiCardsAppModel: ObservableObject {
     ) {
         libraryArtistResolutionTask?.cancel()
         releaseLoadTask?.cancel()
+        streamingLinksTask?.cancel()
+        borrowedStreamingLinks = BorrowedStreamingLinks()
         releaseSelectionGeneration &+= 1
         let generation = releaseSelectionGeneration
 
@@ -691,6 +697,8 @@ final class MusiCardsAppModel: ObservableObject {
         guard let selectedReleaseID else { return }
 
         releaseLoadTask?.cancel()
+        streamingLinksTask?.cancel()
+        borrowedStreamingLinks = BorrowedStreamingLinks()
         releaseSelectionGeneration &+= 1
         let generation = releaseSelectionGeneration
 
@@ -720,6 +728,7 @@ final class MusiCardsAppModel: ObservableObject {
                 return
             }
             selectedRelease = cached.release
+            startStreamingLinksLookup(for: cached.release, generation: generation)
             selectedReleaseCover = cached.coverData.flatMap(PlatformImage.init(data:))
             isLoadingRelease = false
             releaseError = nil
@@ -742,6 +751,7 @@ final class MusiCardsAppModel: ObservableObject {
             }
 
             selectedRelease = release
+            startStreamingLinksLookup(for: release, generation: generation)
             if let group = release.releaseGroup {
                 libraryManager.rememberReleaseGroup(id: group.id, releaseIDs: [release.id])
             }
@@ -779,6 +789,50 @@ final class MusiCardsAppModel: ObservableObject {
                 selectedRelease = nil
                 selectedReleaseCover = nil
                 releaseError = error
+            }
+        }
+    }
+
+    private func startStreamingLinksLookup(for release: MBRelease, generation: UInt64) {
+        streamingLinksTask?.cancel()
+        borrowedStreamingLinks = BorrowedStreamingLinks()
+        guard !release.isDigitalMedia, let groupID = release.releaseGroup?.id else { return }
+
+        streamingLinksTask = Task {
+            var links = BorrowedStreamingLinks()
+            var offset = 0
+            do {
+                while true {
+                    try Task.checkCancellation()
+                    let page = try await musicBrainzService.fetchReleasesForReleaseGroup(
+                        id: groupID, limit: 100, offset: offset
+                    )
+                    for candidate in page.releases where candidate.id != release.id &&
+                        candidate.media?.contains(where: { $0.format == "Digital Media" }) == true {
+                        try Task.checkCancellation()
+                        let detail: MBRelease
+                        do {
+                            detail = try await musicBrainzService.loadRelease(id: candidate.id)
+                        } catch is CancellationError {
+                            return
+                        } catch {
+                            continue
+                        }
+                        guard detail.isDigitalMedia,
+                              detail.releaseGroup?.id == groupID else { continue }
+                        links.consider(detail)
+                        guard !Task.isCancelled,
+                              generation == releaseSelectionGeneration,
+                              selectedReleaseID == release.id else { return }
+                        borrowedStreamingLinks = links
+                    }
+                    guard page.hasMore else { break }
+                    offset += page.releases.count
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                // The release's own links remain usable if related editions cannot load.
             }
         }
     }

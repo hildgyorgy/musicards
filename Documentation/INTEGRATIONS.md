@@ -19,6 +19,13 @@ universal compatibility promises. See [Decisions](DECISIONS.md) for rationale.
   display the actual language in the link. Details live in `MusicBrainzService`.
 - Third-party service links belong to release exploration; an external link is
   not proof that MusiCards implements that service as an audio provider.
+- A Digital Media release shows its own Spotify, Apple Music, Tidal and Qobuz
+  relations. Other formats can show links from Digital Media editions in the same
+  release group, choosing the newest dated edition separately for each service.
+  Borrowed buttons are blue and name their source edition and date. Discogs and
+  any own streaming relation remain attached to the browsed release. Related
+  edition requests use the shared limiter and retry policy; a changed selection
+  discards late results.
 
 ## Local library
 

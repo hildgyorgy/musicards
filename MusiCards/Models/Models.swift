@@ -37,6 +37,10 @@ struct MBRelease: Codable {
     }
 }
 extension MBRelease {
+    var isDigitalMedia: Bool {
+        media?.contains { $0.format == "Digital Media" } == true
+    }
+
     /// Recording MBIDs identify the musical recording, not a particular
     /// appearance of it on a release. Falling back to a recording match is
     /// therefore safe only when that recording occurs exactly once across
@@ -102,6 +106,35 @@ extension MBRelease {
                 }
             }
             .flatMap(URL.init(string:))
+    }
+}
+
+struct BorrowedStreamingLink: Equatable {
+    let url: URL
+    let releaseTitle: String
+    let releaseDate: String?
+}
+
+struct BorrowedStreamingLinks: Equatable {
+    var appleMusic: BorrowedStreamingLink?
+    var spotify: BorrowedStreamingLink?
+    var tidal: BorrowedStreamingLink?
+    var qobuz: BorrowedStreamingLink?
+
+    mutating func consider(_ release: MBRelease) {
+        let link = { (url: URL) in
+            BorrowedStreamingLink(url: url, releaseTitle: release.title, releaseDate: release.date)
+        }
+        if let url = release.appleMusicURL, Self.isNewer(release.date, than: appleMusic?.releaseDate) { appleMusic = link(url) }
+        if let url = release.spotifyURL, Self.isNewer(release.date, than: spotify?.releaseDate) { spotify = link(url) }
+        if let url = release.tidalURL, Self.isNewer(release.date, than: tidal?.releaseDate) { tidal = link(url) }
+        if let url = release.qobuzURL, Self.isNewer(release.date, than: qobuz?.releaseDate) { qobuz = link(url) }
+    }
+
+    private static func isNewer(_ date: String?, than current: String?) -> Bool {
+        guard let current else { return true }
+        guard let date else { return false }
+        return date > current
     }
 }
 
