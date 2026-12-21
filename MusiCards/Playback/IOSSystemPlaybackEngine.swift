@@ -18,6 +18,7 @@ final class IOSSystemPlaybackEngine: NSObject, PlaybackEngine {
     }
 
     private let core = AudioUnitPlaybackCore()
+    private var isMicrophoneCaptureActive = false
     private var isInterrupted = false
     private var isRouteDisconnectInterruption = false
     private var shouldResumeAfterInterruption = false
@@ -53,16 +54,18 @@ final class IOSSystemPlaybackEngine: NSObject, PlaybackEngine {
         }
         let decodedPCM = try await core.decode(item, generation: generation)
 
-        try configureAudioSession(sourceSampleRate: decodedPCM.sampleRate)
-        try configureOutputUnit(for: decodedPCM)
+        if !isMicrophoneCaptureActive {
+            try configureAudioSession(sourceSampleRate: decodedPCM.sampleRate)
+            try configureOutputUnit(for: decodedPCM)
+        }
         core.completePreparation(
             decodedPCM: decodedPCM,
-            seekCapability: item.source.seekCapability,
             audioFormatHint: item.track.audioFormat
         )
     }
 
     func play() async throws {
+        guard !isMicrophoneCaptureActive else { throw CancellationError() }
         try await core.play { try self.startPlayback() }
     }
 
@@ -70,7 +73,16 @@ final class IOSSystemPlaybackEngine: NSObject, PlaybackEngine {
         core.setSignalMeteringEnabled(enabled)
     }
 
+    func setMicrophoneCaptureActive(_ active: Bool) {
+        isMicrophoneCaptureActive = active
+        if active {
+            shouldResumeAfterInterruption = false
+            core.suspendOutputForLifecycleEvent()
+        }
+    }
+
     private func startPlayback() throws {
+        guard !isMicrophoneCaptureActive else { throw CancellationError() }
         guard let decodedPCM = core.decodedPCM else {
             throw NativePlaybackEngineError("No decoded track is ready")
         }
@@ -83,15 +95,20 @@ final class IOSSystemPlaybackEngine: NSObject, PlaybackEngine {
         guard !isInterrupted else {
             throw NativePlaybackEngineError("Audio is temporarily interrupted")
         }
-        guard let outputUnit = core.outputUnit else {
-            throw NativePlaybackEngineError("No iPhone audio output is ready")
+        if core.outputUnit == nil || AVAudioSession.sharedInstance().category != .playback {
+            // Rebuild hardware for playback while retaining the decoder and PCM cursor.
+            try reconfigureOutput()
+        } else {
+            try activateAudioSession()
         }
 
         resumeBlockedByRouteDisconnect = false
-        try activateAudioSession()
 
         guard core.isCurrent(decodedPCM, generation: generation) else {
             throw CancellationError()
+        }
+        guard let outputUnit = core.outputUnit else {
+            throw NativePlaybackEngineError("No iPhone audio output is ready")
         }
 
         MCPPCMRendererSetPlaying(decodedPCM.renderer, true)
@@ -295,7 +312,8 @@ final class IOSSystemPlaybackEngine: NSObject, PlaybackEngine {
 
         switch type {
         case .began:
-            guard !isInterrupted else { return }
+            guard !isInterrupted, !isMicrophoneCaptureActive,
+                  AVAudioSession.sharedInstance().category == .playback else { return }
 
             isInterrupted = true
             isRouteDisconnectInterruption = resumeBlockedByRouteDisconnect
@@ -321,8 +339,10 @@ final class IOSSystemPlaybackEngine: NSObject, PlaybackEngine {
             isRouteDisconnectInterruption = false
             resumeBlockedByRouteDisconnect = false
 
-            if needsOutputRebuildAfterInterruption {
-                needsOutputRebuildAfterInterruption = false
+            let shouldRebuildOutput = needsOutputRebuildAfterInterruption
+            needsOutputRebuildAfterInterruption = false
+            if shouldRebuildOutput, !isMicrophoneCaptureActive,
+               AVAudioSession.sharedInstance().category == .playback {
                 await rebuildOutput(resumeWhenReady: shouldResume)
             } else if shouldResume {
                 do {
@@ -340,7 +360,8 @@ final class IOSSystemPlaybackEngine: NSObject, PlaybackEngine {
     private func handleAudioRouteChange(reasonValue: UInt) async {
         guard let reason = AVAudioSession.RouteChangeReason(
             rawValue: reasonValue
-        ), core.decodedPCM != nil else {
+        ), core.decodedPCM != nil, !isMicrophoneCaptureActive,
+           AVAudioSession.sharedInstance().category == .playback else {
             return
         }
 

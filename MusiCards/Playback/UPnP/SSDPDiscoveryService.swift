@@ -9,25 +9,45 @@ nonisolated enum SSDPDiscoveryMode: Sendable {
 }
 
 nonisolated struct SSDPDiscoveryService: Sendable {
+    private static let socketQueue = DispatchQueue(
+        label: "MusiCards.ssdp-discovery",
+        qos: .userInitiated,
+        attributes: .concurrent
+    )
     private let multicastAddress = "239.255.255.250"
-    private let multicastPort: UInt16 = 1900
+    private let multicastPort: UInt16
+
+    init(multicastPort: UInt16 = 1900) {
+        self.multicastPort = multicastPort
+    }
 
     func discover(
         timeout: TimeInterval = 2.5,
         mode: SSDPDiscoveryMode
     ) async throws -> [SSDPDiscoveryResponse] {
-        try await Task.detached(priority: .userInitiated) {
-            try discoverBlocking(
-                timeout: timeout,
-                mode: mode
-            )
-        }.value
+        try Task.checkCancellation()
+        let cancellation = try SSDPDiscoveryCancellation()
+        let responses = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                Self.socketQueue.async {
+                    continuation.resume(with: Result {
+                        try discoverBlocking(timeout: timeout, mode: mode, cancellation: cancellation)
+                    })
+                }
+            }
+        } onCancel: {
+            cancellation.cancel()
+        }
+        try Task.checkCancellation()
+        return responses
     }
 
     private func discoverBlocking(
         timeout: TimeInterval,
-        mode: SSDPDiscoveryMode
+        mode: SSDPDiscoveryMode,
+        cancellation: SSDPDiscoveryCancellation
     ) throws -> [SSDPDiscoveryResponse] {
+        try cancellation.check()
         let socketDescriptor = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
         guard socketDescriptor >= 0 else {
             throw UPnPDiscoveryError.socketCreationFailed(errno)
@@ -60,7 +80,8 @@ nonisolated struct SSDPDiscoveryService: Sendable {
                 socketDescriptor: socketDescriptor,
                 hosts: [multicastAddress],
                 targets: targets,
-                rounds: 2
+                rounds: 2,
+                cancellation: cancellation
             )
             listenerDescriptor = nil
         case let .unicast(hosts):
@@ -69,7 +90,8 @@ nonisolated struct SSDPDiscoveryService: Sendable {
                 socketDescriptor: socketDescriptor,
                 hosts: hosts,
                 targets: targets,
-                rounds: 2
+                rounds: 2,
+                cancellation: cancellation
             )
             listenerDescriptor = nil
         case .passive:
@@ -81,7 +103,8 @@ nonisolated struct SSDPDiscoveryService: Sendable {
                 socketDescriptor: socketDescriptor,
                 hosts: hosts,
                 targets: targets,
-                rounds: 1
+                rounds: 1,
+                cancellation: cancellation
             )
             listenerDescriptor = nil
         }
@@ -92,6 +115,13 @@ nonisolated struct SSDPDiscoveryService: Sendable {
         defer {
             if let listenerDescriptor { close(listenerDescriptor) }
         }
+        var descriptors = [
+            pollfd(fd: cancellation.readDescriptor, events: Int16(POLLIN), revents: 0),
+            pollfd(fd: socketDescriptor, events: Int16(POLLIN), revents: 0)
+        ]
+        if let listenerDescriptor {
+            descriptors.append(pollfd(fd: listenerDescriptor, events: Int16(POLLIN), revents: 0))
+        }
 
         while true {
             let remainingMilliseconds = Int32(
@@ -99,14 +129,6 @@ nonisolated struct SSDPDiscoveryService: Sendable {
             )
             guard remainingMilliseconds > 0 else { break }
 
-            var descriptors = [
-                pollfd(fd: socketDescriptor, events: Int16(POLLIN), revents: 0)
-            ]
-            if let listenerDescriptor {
-                descriptors.append(
-                    pollfd(fd: listenerDescriptor, events: Int16(POLLIN), revents: 0)
-                )
-            }
             let pollResult = descriptors.withUnsafeMutableBufferPointer {
                 poll($0.baseAddress, nfds_t($0.count), remainingMilliseconds)
             }
@@ -115,9 +137,10 @@ nonisolated struct SSDPDiscoveryService: Sendable {
                 if errno == EINTR { continue }
                 throw UPnPDiscoveryError.socketConfigurationFailed(errno)
             }
+            if descriptors[0].revents != 0 { throw CancellationError() }
 
-            for descriptor in descriptors where descriptor.revents & Int16(POLLIN) != 0 {
-                let byteCount = recv(descriptor.fd, &buffer, buffer.count, 0)
+            for descriptor in descriptors.dropFirst() where descriptor.revents & Int16(POLLIN) != 0 {
+                let byteCount = recv(descriptor.fd, &buffer, buffer.count, MSG_DONTWAIT)
                 guard byteCount > 0 else { continue }
                 let data = Data(buffer.prefix(byteCount))
                 let response: SSDPDiscoveryResponse?
@@ -141,7 +164,8 @@ nonisolated struct SSDPDiscoveryService: Sendable {
         socketDescriptor: Int32,
         hosts: [String],
         targets: [String],
-        rounds: Int
+        rounds: Int,
+        cancellation: SSDPDiscoveryCancellation
     ) throws {
         let destinations = hosts.compactMap(makeDestination)
         guard !destinations.isEmpty else {
@@ -154,6 +178,7 @@ nonisolated struct SSDPDiscoveryService: Sendable {
             for target in targets {
                 let payload = mSearchPayload(target: target)
                 for var destination in destinations {
+                    try cancellation.check()
                     let sent = payload.withUnsafeBytes { bytes in
                         withUnsafePointer(to: &destination) { pointer in
                             pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
@@ -272,6 +297,39 @@ nonisolated struct SSDPDiscoveryService: Sendable {
     }
 }
 
+private nonisolated final class SSDPDiscoveryCancellation: @unchecked Sendable {
+    let readDescriptor: Int32
+    private let lock = NSLock()
+    private var writeDescriptor: Int32?
+
+    init() throws {
+        var descriptors: [Int32] = [-1, -1]
+        guard pipe(&descriptors) == 0 else {
+            throw UPnPDiscoveryError.socketCreationFailed(errno)
+        }
+        readDescriptor = descriptors[0]
+        writeDescriptor = descriptors[1]
+    }
+
+    deinit {
+        cancel()
+        close(readDescriptor)
+    }
+
+    func check() throws {
+        if lock.withLock({ writeDescriptor == nil }) { throw CancellationError() }
+    }
+
+    func cancel() {
+        lock.withLock {
+            guard let writeDescriptor else { return }
+            // Closing the write end wakes poll without touching its network descriptors.
+            close(writeDescriptor)
+            self.writeDescriptor = nil
+        }
+    }
+}
+
 nonisolated struct UPnPRendererInspector: Sendable {
     private let session: URLSession
 
@@ -345,6 +403,7 @@ nonisolated struct UPnPRendererDiscoveryService: Sendable {
             timeout: timeout,
             mode: mode
         )
+        try Task.checkCancellation()
         var renderersByID: [String: UPnPRendererDescriptor] = [:]
 
         await withTaskGroup(of: UPnPRendererDescriptor?.self) { group in
@@ -359,6 +418,7 @@ nonisolated struct UPnPRendererDiscoveryService: Sendable {
                 }
             }
         }
+        try Task.checkCancellation()
 
         return renderersByID.values.sorted {
             $0.friendlyName.localizedCaseInsensitiveCompare($1.friendlyName) == .orderedAscending

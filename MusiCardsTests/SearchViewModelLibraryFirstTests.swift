@@ -134,6 +134,15 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
             #"{"id":"artist","name":"Steve Khan","lifeSpan":"1947–"}"#.utf8
         ))
         XCTAssertNil(oldRow.librarySearchTerm)
+        XCTAssertNil(oldRow.disambiguation)
+        let liveRow = SearchArtistRow(
+            id: oldRow.id, name: oldRow.name, lifeSpan: oldRow.lifeSpan,
+            disambiguation: "American guitarist"
+        )
+        let encoded = try JSONEncoder().encode(liveRow)
+        let storedRow = try JSONDecoder().decode(SearchArtistRow.self, from: encoded)
+        XCTAssertEqual(storedRow.id, oldRow.id)
+        XCTAssertNil(storedRow.disambiguation, "Display enrichment must not change the recents schema")
     }
 
     func testLibraryCatalogQueryMakesCommaSyntaxExplicit() {
@@ -906,6 +915,83 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
         await eventually { service.requestedArtistQueries == ["Nirvana"] }
         await eventually { !viewModel.isSearching }
         XCTAssertTrue(viewModel.releaseResults.isEmpty)
+    }
+
+    @MainActor
+    func testArtistPaginationKeepsHomonymsAndDeduplicatesByMBID() async throws {
+        let service = SearchServiceStub()
+        let first = try JSONDecoder().decode(MBArtistSearchResult.self, from: Data(
+            #"{"id":"first","name":"Common Name","disambiguation":"British group"}"#.utf8
+        ))
+        let second = MBArtistSearchResult(
+            id: "second", name: first.name, lifeSpan: nil, disambiguation: "Canadian group"
+        )
+        service.artistPages[first.name] = [
+            0: .results([first] + artistResults(prefix: "other", count: 19), 0),
+            20: .results([first, second], 0)
+        ]
+        let viewModel = makeViewModel(service: service)
+        viewModel.searchQuery = first.name
+        viewModel.queryDidChange()
+        await eventually { viewModel.artistRows.count == 20 && !viewModel.isSearching }
+
+        viewModel.loadMoreIfNeededForArtist(currentItem: try XCTUnwrap(viewModel.artistRows.last))
+        await eventually { service.requestedArtistOffsets.contains(20) && !viewModel.isLoadingMore }
+
+        let homonyms = viewModel.artistRows.filter { $0.name == first.name }
+        XCTAssertEqual(homonyms.map(\.id), [first.id, second.id])
+        XCTAssertEqual(homonyms.map(\.disambiguation), ["British group", "Canadian group"])
+    }
+
+    @MainActor
+    func testArtistSearchMergesOnlyVerifiedLibraryCredits() async throws {
+        let releaseID = "00000000-0000-0000-0000-000000000001"
+        let ownedArtistID = "00000000-0000-0000-0000-000000000002"
+        let otherArtistID = "00000000-0000-0000-0000-000000000003"
+        let name = "Common Name"
+        let provider = SearchLibraryProvider(source: .local)
+        provider.catalogReleases = [LibraryCatalogRelease(releaseID: releaseID, title: "Album", artistName: name)]
+        let service = SearchServiceStub()
+        service.artistPages[name] = [0: .results([
+            MBArtistSearchResult(id: otherArtistID, name: name, lifeSpan: nil),
+            MBArtistSearchResult(id: ownedArtistID, name: name, lifeSpan: nil)
+        ], 0)]
+        service.behaviors["reid:\(releaseID)"] = .results([
+            MBReleaseSearchResult(id: releaseID, title: "Album", artistCredit: [
+                MBArtistCredit(name: name, artist: MBArtist(id: ownedArtistID, name: name), joinPhrase: nil)
+            ])
+        ], 0)
+        let manager = LibraryManager(provider: provider, metadataService: service)
+        let viewModel = SearchViewModel(service: service, libraryManager: manager, searchDebounceNanoseconds: 0)
+        viewModel.searchQuery = name
+        viewModel.queryDidChange()
+        await eventually { viewModel.artistRows.count == 3 && !viewModel.isLoadingMore }
+
+        let libraryRow = try XCTUnwrap(viewModel.artistRows.first)
+        XCTAssertTrue(libraryRow.isLibraryCredit)
+        XCTAssertEqual(viewModel.artistRows.dropFirst().map(\.id), [otherArtistID, ownedArtistID])
+        XCTAssertTrue(service.requestedQueries.isEmpty, "Typing must not fetch extra release credits")
+
+        let verifiedArtist = await manager.artistForLibraryCredit(libraryRow)
+        XCTAssertEqual(verifiedArtist?.id, ownedArtistID)
+        XCTAssertTrue(manager.hasCachedArtistCredit(id: ownedArtistID))
+        XCTAssertFalse(manager.hasCachedArtistCredit(id: otherArtistID))
+        viewModel.retrySearch()
+        await eventually { viewModel.artistRows.count == 2 && !viewModel.isLoadingMore }
+
+        XCTAssertEqual(viewModel.artistRows.map(\.id), [ownedArtistID, otherArtistID])
+
+        let otherReleaseID = "00000000-0000-0000-0000-000000000004"
+        provider.catalogReleases.append(LibraryCatalogRelease(
+            releaseID: otherReleaseID, title: "Other album", artistName: name
+        ))
+        service.behaviors["reid:\(otherReleaseID)"] = .results([
+            MBReleaseSearchResult(id: otherReleaseID, title: "Other album", artistCredit: [
+                MBArtistCredit(name: name, artist: MBArtist(id: otherArtistID, name: name), joinPhrase: nil)
+            ])
+        ], 0)
+        let ambiguousArtist = await manager.artistForLibraryCredit(libraryRow)
+        XCTAssertNil(ambiguousArtist)
     }
 
     @MainActor

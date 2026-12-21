@@ -14,13 +14,16 @@ final class OutputRoutingPlaybackEngine: PlaybackEngine {
     }
 
     var eventHandler: ((PlaybackEngineEvent) -> Void)?
+    var isSystemAudioActive: Bool { activeRoute == .system }
 
     var canSeek: Bool {
         switch activeRoute {
         case .renderer:
             rendererEngine.canSeek
-        case .system, nil:
+        case .system:
             systemEngine.canSeek
+        case nil:
+            false
         }
     }
 
@@ -36,6 +39,10 @@ final class OutputRoutingPlaybackEngine: PlaybackEngine {
     func setSignalMeteringEnabled(_ enabled: Bool) {
         signalMeteringRequested = enabled
         systemEngine.setSignalMeteringEnabled(enabled && activeRoute == .system)
+    }
+
+    func setMicrophoneCaptureActive(_ active: Bool) {
+        systemEngine.setMicrophoneCaptureActive(active)
     }
 
     init(

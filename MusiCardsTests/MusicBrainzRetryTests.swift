@@ -3,6 +3,25 @@ import XCTest
 
 @MainActor
 final class MusicBrainzRetryTests: XCTestCase {
+    func testRecordingSearchEscapesTitleAndArtistBeforeURLEncoding() async throws {
+        let expected = #"recording:(Song \(Live\: 1970\) \"Encore\") AND artist:(A \+ B \[Band\])"#
+        let service = MusicBrainzService(
+            rateLimiter: RateLimiter(minimumInterval: 0),
+            requestExecutor: { request in
+                let url = try XCTUnwrap(request.url)
+                let components = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false))
+                XCTAssertEqual(components.path, "/ws/2/recording")
+                XCTAssertEqual(components.queryItems?.first { $0.name == "query" }?.value, expected)
+                return (
+                    Data(#"{"recordings":[]}"#.utf8),
+                    try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
+                )
+            }
+        )
+
+        _ = try await service.searchRecordings(trackTitle: #"Song (Live: 1970) "Encore""#, artistName: "A + B [Band]")
+    }
+
     func testServerFailureIsRetriedAndThenSucceeds() async throws {
         let executor = ScriptedRequestExecutor([
             .response(statusCode: 503),

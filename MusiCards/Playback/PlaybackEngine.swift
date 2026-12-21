@@ -449,6 +449,7 @@ enum PlaybackEngineEvent: Equatable {
 protocol PlaybackEngine: AnyObject {
     var eventHandler: ((PlaybackEngineEvent) -> Void)? { get set }
     var canSeek: Bool { get }
+    var isSystemAudioActive: Bool { get }
 
     func prepare(_ item: PlaybackQueueItem) async throws
     func play() async throws
@@ -457,11 +458,14 @@ protocol PlaybackEngine: AnyObject {
     func seek(to position: TimeInterval) async throws
     func restoreOutputConfiguration()
     func setSignalMeteringEnabled(_ enabled: Bool)
+    func setMicrophoneCaptureActive(_ active: Bool)
 }
 
 extension PlaybackEngine {
+    var isSystemAudioActive: Bool { true }
     func restoreOutputConfiguration() {}
     func setSignalMeteringEnabled(_ enabled: Bool) {}
+    func setMicrophoneCaptureActive(_ active: Bool) {}
 }
 
 enum PendingPlaybackEngineError: LocalizedError {

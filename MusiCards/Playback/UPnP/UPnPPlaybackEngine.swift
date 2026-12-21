@@ -105,7 +105,10 @@ final class UPnPPlaybackEngine: PlaybackEngine {
         -> any RenderingControlControlling
 
     var eventHandler: ((PlaybackEngineEvent) -> Void)?
-    var canSeek: Bool { renderer?.capabilities.supportsSeek != false }
+    var isSystemAudioActive: Bool { false }
+    var canSeek: Bool {
+        session.current != nil && renderer?.capabilities.supportsSeek == true
+    }
 
     private static let logger = Logger(subsystem: "hu.hildgyorgy.musicards", category: "UPnPPlayback")
     private let pollInterval: Duration
@@ -438,9 +441,7 @@ final class UPnPPlaybackEngine: PlaybackEngine {
         session.stagedNext = nil
         session.needsPlayVerification = true
         session.hasObservedPlaying = false
-        if Self.navidromeSongID(in: uri) != nil {
-            eventHandler?(.rendererSessionChanged(snapshot))
-        }
+        eventHandler?(.rendererSessionChanged(snapshot))
         return true
     }
 

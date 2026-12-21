@@ -15,7 +15,7 @@ final class AudioPlaybackCoreLifecycleTests: XCTestCase {
         let core = AudioUnitPlaybackCore(outputDriver: driver)
         let pcm = try makePCM(backend)
         let unit = AudioUnit(bitPattern: 1)!
-        core.completePreparation(decodedPCM: pcm, seekCapability: .supported, audioFormatHint: nil)
+        core.completePreparation(decodedPCM: pcm, audioFormatHint: nil)
         core.installOutputUnit(unit)
         MCPPCMRendererSetPlaying(pcm.renderer, true)
         MCPPCMRendererMarkEndOfStream(pcm.renderer)
@@ -55,7 +55,7 @@ final class AudioPlaybackCoreLifecycleTests: XCTestCase {
         let core = AudioUnitPlaybackCore(outputDriver: InertAudioOutputDriver())
         var pcm: DecodedPCM? = try makePCM(backend)
         weak var retainedSession = pcm
-        core.completePreparation(decodedPCM: pcm!, seekCapability: .supported, audioFormatHint: nil)
+        core.completePreparation(decodedPCM: pcm!, audioFormatHint: nil)
         let seek = Task { try await core.seek(to: 0.001) { XCTFail("Disposed session resumed") } }
         await fulfillment(of: [entered], timeout: 2)
         pcm = nil
@@ -77,7 +77,7 @@ final class AudioPlaybackCoreLifecycleTests: XCTestCase {
         let core = AudioUnitPlaybackCore(outputDriver: driver)
         let pcm = try makePCM(backend)
         let unit = AudioUnit(bitPattern: 1)!
-        core.completePreparation(decodedPCM: pcm, seekCapability: .supported, audioFormatHint: nil)
+        core.completePreparation(decodedPCM: pcm, audioFormatHint: nil)
         core.installOutputUnit(unit)
         try await core.play { try self.start(core, pcm: pcm, unit: unit) }
         let seek = Task { try await core.seek(to: 0.001) { try self.start(core, pcm: pcm, unit: unit) } }
@@ -99,7 +99,7 @@ final class AudioPlaybackCoreLifecycleTests: XCTestCase {
         let core = AudioUnitPlaybackCore(outputDriver: driver)
         let pcm = try makePCM(backend)
         let unit = AudioUnit(bitPattern: 1)!
-        core.completePreparation(decodedPCM: pcm, seekCapability: .supported, audioFormatHint: nil)
+        core.completePreparation(decodedPCM: pcm, audioFormatHint: nil)
         core.installOutputUnit(unit)
         let seek = Task { try await core.seek(to: 0.001) { try self.start(core, pcm: pcm, unit: unit) } }
         await fulfillment(of: [entered], timeout: 2)
@@ -126,7 +126,7 @@ final class AudioPlaybackCoreLifecycleTests: XCTestCase {
         let core = AudioUnitPlaybackCore(outputDriver: driver)
         let oldPCM = try makePCM(oldBackend)
         let unit = AudioUnit(bitPattern: 1)!
-        core.completePreparation(decodedPCM: oldPCM, seekCapability: .supported, audioFormatHint: nil)
+        core.completePreparation(decodedPCM: oldPCM, audioFormatHint: nil)
         core.installOutputUnit(unit)
         try await core.play { try self.start(core, pcm: oldPCM, unit: unit) }
         let oldSeek = Task { try await core.seek(to: 0.001) { XCTFail("Old output resumed") } }
@@ -137,7 +137,7 @@ final class AudioPlaybackCoreLifecycleTests: XCTestCase {
         XCTAssertEqual(driver.events, ["start", "stop", "dispose"])
         let newPCM = try makePCM(ControlledPCMBackend())
         _ = try await core.beginPreparation()
-        core.completePreparation(decodedPCM: newPCM, seekCapability: .supported, audioFormatHint: nil)
+        core.completePreparation(decodedPCM: newPCM, audioFormatHint: nil)
         core.installOutputUnit(unit)
         // This must complete before releasing old decoder I/O.
         try await core.play { try self.start(core, pcm: newPCM, unit: unit) }
@@ -159,7 +159,7 @@ final class AudioPlaybackCoreLifecycleTests: XCTestCase {
         let core = AudioUnitPlaybackCore(outputDriver: driver)
         let pcm = try makePCM(ControlledPCMBackend())
         let unit = AudioUnit(bitPattern: 1)!
-        core.completePreparation(decodedPCM: pcm, seekCapability: .supported, audioFormatHint: nil)
+        core.completePreparation(decodedPCM: pcm, audioFormatHint: nil)
         core.installOutputUnit(unit)
         do {
             try await core.play { try self.start(core, pcm: pcm, unit: unit) }
@@ -174,7 +174,7 @@ final class AudioPlaybackCoreLifecycleTests: XCTestCase {
     func testInvalidSeekIsRejectedBeforeDecoderMutation() async throws {
         let core = AudioUnitPlaybackCore(outputDriver: InertAudioOutputDriver())
         let pcm = try makePCM(ControlledPCMBackend())
-        core.completePreparation(decodedPCM: pcm, seekCapability: .supported, audioFormatHint: nil)
+        core.completePreparation(decodedPCM: pcm, audioFormatHint: nil)
         do {
             try await core.seek(to: .nan) { XCTFail("Invalid seek resumed") }
             XCTFail("Invalid seek accepted")
@@ -213,7 +213,6 @@ private nonisolated final class ControlledPCMBackend: PCMDecoderBackend, @unchec
     let format = PCMDecoderFormat(sampleRate: 44_100, channelCount: 2, sampleFormat: .interleavedFloat32)
     let frameCount: UInt64 = 100_000
     let isRemote = true
-    let seekCapabilityOverride: PlaybackSeekCapability? = .supported
     private let seekEntered: XCTestExpectation?
     private let followingSeekEntered: XCTestExpectation?
     private let gate = DispatchSemaphore(value: 0)

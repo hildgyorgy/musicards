@@ -33,6 +33,32 @@ final class LibFLACRemoteAudioDecoderTests: XCTestCase {
         }
     }
 
+    func testFrameFormatMustMatchMetadataBeforePCMIsQueued() throws {
+        let source = try makeSource(Data([0]))
+        defer { source.cancel() }
+        let context = LibFLACCallbackContext(source: source)
+        context.setMetadata(sampleRate: 44_100, channels: 2, bitsPerSample: 16, totalSamples: 1)
+
+        let samples: [Int32] = [1_024, -1_024]
+        try samples.withUnsafeBufferPointer { pcm in
+            let baseAddress = try XCTUnwrap(pcm.baseAddress)
+            for (channels, bitsPerSample) in [(UInt32(1), UInt32(16)), (2, 24)] {
+                XCTAssertEqual(context.write(
+                    frameCount: 1, channels: channels, bitsPerSample: bitsPerSample,
+                    interleavedSamples: baseAddress
+                ), -1)
+                XCTAssertFalse(context.hasPendingFrames)
+                XCTAssertNotNil(context.takeError())
+            }
+            XCTAssertEqual(context.write(
+                frameCount: 1, channels: 2, bitsPerSample: 16,
+                interleavedSamples: baseAddress
+            ), 0)
+            XCTAssertTrue(context.hasPendingFrames)
+            XCTAssertNil(context.takeError())
+        }
+    }
+
     func testMetadataAndSequential16BitDecodeFromRangeSource() throws {
         let fixture = try loadFixture(named: "remote-stereo-16")
         let source = try makeSource(fixture)
@@ -46,7 +72,6 @@ final class LibFLACRemoteAudioDecoderTests: XCTestCase {
         XCTAssertEqual(backend.format.channelCount, 2)
         XCTAssertEqual(backend.bitsPerSample, 16)
         XCTAssertEqual(backend.frameCount, 308_700)
-        XCTAssertEqual(backend.seekCapabilityOverride, .supported)
 
         var samples = [Float](repeating: 0, count: 2 * 4_096)
         let framesRead = try samples.withUnsafeMutableBytes { bytes in

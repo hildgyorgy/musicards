@@ -78,7 +78,7 @@ nonisolated enum LibFLACRemoteAudioDecoder {
     #endif
 }
 
-private nonisolated final class LibFLACCallbackContext:
+nonisolated final class LibFLACCallbackContext:
     @unchecked Sendable
 {
     let source: HTTPRandomAccessByteSource
@@ -164,6 +164,12 @@ private nonisolated final class LibFLACCallbackContext:
             ))
             return -1
         }
+        guard channels == channelCount, Int(bitsPerSample) == self.bitsPerSample else {
+            record(NativePlaybackEngineError(
+                "The FLAC frame format changed unexpectedly"
+            ))
+            return -1
+        }
         let sampleCount = Int(frameCount) * Int(channels)
         pendingSamples = Array(
             UnsafeBufferPointer(
@@ -173,12 +179,6 @@ private nonisolated final class LibFLACCallbackContext:
         )
         pendingFrameCount = frameCount
         pendingFrameOffset = 0
-        if Int(bitsPerSample) != self.bitsPerSample {
-            record(NativePlaybackEngineError(
-                "The FLAC frame format changed unexpectedly"
-            ))
-            return -1
-        }
         return 0
     }
 
@@ -253,7 +253,6 @@ nonisolated final class LibFLACPCMDecoderBackend:
     let format: PCMDecoderFormat
     let frameCount: UInt64
     let isRemote = true
-    let seekCapabilityOverride: PlaybackSeekCapability? = .supported
     let bitsPerSample: Int
 
     private let decoder: OpaquePointer

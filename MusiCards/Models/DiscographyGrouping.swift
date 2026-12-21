@@ -47,24 +47,32 @@ func groupedDiscographySections(from releaseGroups: [MBReleaseGroupSummary]) -> 
 }
 
 private func releaseGroupCategory(_ group: MBReleaseGroupSummary) -> String {
-    let primary = group.primaryType?.trimmingCharacters(in: .whitespacesAndNewlines)
-    let secondary = Set(group.secondaryTypes ?? [])
-
-    let base = primary?.isEmpty == false ? primary! : "Other"
-
-    if secondary.contains("Live") && base != "Live" {
-        return "\(base) + Live"
+    let primary = normalizedType(group.primaryType ?? "")
+    let secondary = Set((group.secondaryTypes ?? []).map(normalizedType).filter { !$0.isEmpty })
+    let isLive = primary == "live" || secondary.contains("live")
+    let featuredType = secondaryTypeOrder.first { secondary.contains($0.key) }
+    if let featuredType {
+        return isLive ? "\(featuredType.title) + Live" : featuredType.title
     }
+    guard secondary.subtracting(["live"]).isEmpty else { return "Other" }
 
-    if preferredStandaloneLiveCategory(primary: primary, secondary: secondary) {
-        return "Live"
+    let primaryTitles = ["album": "Album", "ep": "EP", "single": "Single", "broadcast": "Broadcast"]
+    let base = primaryTitles[primary] ?? secondaryTypeOrder.first { $0.key == primary }?.title
+    if let base {
+        return isLive ? "\(base) + Live" : base
     }
-
-    return base
+    return isLive && (primary.isEmpty || primary == "live" || primary == "other") ? "Live" : "Other"
 }
 
-private func preferredStandaloneLiveCategory(primary: String?, secondary: Set<String>) -> Bool {
-    if primary == "Live" { return true }
-    if primary == nil && secondary.contains("Live") { return true }
-    return false
+// Prefer the specific type when MusicBrainz lists several secondary types.
+private let secondaryTypeOrder: [(key: String, title: String)] = [
+    ("soundtrack", "Soundtrack"), ("dj mix", "DJ Mix"), ("mixtape/street", "Mixtape"),
+    ("mixtape", "Mixtape"), ("remix", "Remix"), ("demo", "Demo"),
+    ("compilation", "Compilation")
+]
+
+private func normalizedType(_ value: String) -> String {
+    value.trimmingCharacters(in: .whitespacesAndNewlines)
+        .lowercased()
+        .replacingOccurrences(of: "-", with: " ")
 }

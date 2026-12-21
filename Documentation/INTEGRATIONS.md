@@ -19,6 +19,10 @@ universal compatibility promises. See [Decisions](DECISIONS.md) for rationale.
   display the actual language in the link. Details live in `MusicBrainzService`.
 - Third-party service links belong to release exploration; an external link is
   not proof that MusiCards implements that service as an audio provider.
+- Shazam resolves recognition results through recording search. Title and artist
+  text are escaped for Lucene before the query is URL-encoded.
+  Microphone capture ends on a match, failure, cancellation or a 20-second
+  timeout. Local playback resumes on explicit Play from its paused position.
 - A Digital Media release shows its own Spotify, Apple Music, Tidal and Qobuz
   relations. Other formats can show links from Digital Media editions in the same
   release group, choosing the newest dated edition separately for each service.
@@ -54,14 +58,17 @@ an unrelated image host. A selected renderer receives a reusable stream token by
 protocol design; neither LAN discovery nor DNS is cryptographic device identity.
 
 `HTTPRandomAccessByteSource` provides ranged data for native playback. Library
-catalog access and audio byte access are separate. Remote FLAC explicit seeking
-is currently unsupported; do not infer it from UPnP seek support.
+catalog access and audio byte access are separate. The native decoder supports
+seeking in prepared remote FLAC sessions. UPnP seeking uses the selected
+renderer’s advertised Seek action.
 
 ## UPnP / DLNA renderer
 
 - Discovery has multicast SSDP, bounded local /24 deep search, stored and manual
-  addresses; passive advertisements assist invisibly. A successful discovery can
-  vary by LAN/device. No response alone proves noncompliance. Do not embed a user IP.
+  addresses. Passive advertisements supplement searches while the UPnP OUTPUT
+  view is open. Cancelling discovery wakes the socket wait and releases the
+  sockets. A successful discovery can vary by LAN/device. No response alone
+  proves noncompliance. Do not embed a user IP.
 - Device LOCATION must be local HTTP(S); URLBase/service endpoints remain on the
   discovered host (ports may differ). Discovery and SOAP reject redirects.
 - An active verified local Navidrome endpoint is required. Streams go straight to

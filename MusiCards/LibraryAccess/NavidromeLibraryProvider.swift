@@ -389,11 +389,7 @@ final class NavidromeLibraryProvider: ObservableObject, LibraryProvider {
             assetReference: PlaybackAssetReference(
                 source: source,
                 providerItemID: song.id,
-                displayName: "NAVIDROME",
-                seekCapability: .remoteMedia(
-                    suffix: song.suffix,
-                    contentType: song.contentType
-                )
+                displayName: "NAVIDROME"
             )
         )
     }

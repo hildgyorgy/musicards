@@ -190,7 +190,6 @@ private nonisolated final class DeviceDescriptionXMLDelegate:
     var urlBase: String?
     var parseError: Error?
 
-    private var elementStack: [String] = []
     private var text = ""
     private var currentService: [String: String]?
 
@@ -202,7 +201,6 @@ private nonisolated final class DeviceDescriptionXMLDelegate:
         attributes attributeDict: [String: String] = [:]
     ) {
         let name = localName(elementName)
-        elementStack.append(name)
         text = ""
         if name == "service" {
             currentService = [:]
@@ -234,7 +232,6 @@ private nonisolated final class DeviceDescriptionXMLDelegate:
             deviceValues[name] = value
         }
 
-        _ = elementStack.popLast()
         text = ""
     }
 

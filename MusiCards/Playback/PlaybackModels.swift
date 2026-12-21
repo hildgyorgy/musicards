@@ -13,39 +13,6 @@ struct PlaybackAudioFormat: Equatable, Sendable {
     let channelCount: Int
 }
 
-enum PlaybackSeekCapability: Equatable, Hashable, Sendable {
-    case supported
-    case unsupported
-
-    var isSupported: Bool { self == .supported }
-
-    static func remoteMedia(
-        suffix: String?,
-        contentType: String?
-    ) -> PlaybackSeekCapability {
-        let normalizedSuffix = suffix?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased()
-        let normalizedContentType = contentType?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased()
-        if normalizedSuffix == "flac"
-            || normalizedContentType?.hasPrefix("audio/flac") == true
-            || normalizedContentType?.hasPrefix("audio/x-flac") == true {
-            return .unsupported
-        }
-        return .supported
-    }
-}
-
-enum PlaybackSeekError: LocalizedError, Equatable, Sendable {
-    case unsupported
-
-    var errorDescription: String? {
-        "Seeking is not available for this remote audio format yet."
-    }
-}
-
 /// MusicBrainz-facing identity and display metadata for one playable track.
 /// The audio file remains a separate value so viewer data and local files do
 /// not become the same source of truth.
@@ -101,18 +68,15 @@ struct PlaybackAssetReference: Equatable, Hashable, Sendable {
     let source: LibrarySource
     let providerItemID: String
     let displayName: String
-    let seekCapability: PlaybackSeekCapability
 
     init(
         source: LibrarySource,
         providerItemID: String,
-        displayName: String,
-        seekCapability: PlaybackSeekCapability = .supported
+        displayName: String
     ) {
         self.source = source
         self.providerItemID = providerItemID
         self.displayName = displayName
-        self.seekCapability = seekCapability
     }
 }
 
@@ -131,7 +95,6 @@ struct RemotePlaybackAsset: Equatable, Sendable {
     let mediaSize: Int64
     let suffix: String?
     let contentType: String?
-    let seekCapability: PlaybackSeekCapability
     let byteSourceProvider: any RemoteAudioByteSourceProviding
 
     init(
@@ -141,7 +104,6 @@ struct RemotePlaybackAsset: Equatable, Sendable {
         mediaSize: Int64,
         suffix: String?,
         contentType: String?,
-        seekCapability: PlaybackSeekCapability? = nil,
         byteSourceProvider: any RemoteAudioByteSourceProviding
     ) {
         self.source = source
@@ -150,10 +112,6 @@ struct RemotePlaybackAsset: Equatable, Sendable {
         self.mediaSize = mediaSize
         self.suffix = suffix
         self.contentType = contentType
-        self.seekCapability = seekCapability ?? .remoteMedia(
-            suffix: suffix,
-            contentType: contentType
-        )
         self.byteSourceProvider = byteSourceProvider
     }
 
@@ -164,7 +122,6 @@ struct RemotePlaybackAsset: Equatable, Sendable {
             && lhs.mediaSize == rhs.mediaSize
             && lhs.suffix == rhs.suffix
             && lhs.contentType == rhs.contentType
-            && lhs.seekCapability == rhs.seekCapability
     }
 }
 
@@ -173,19 +130,6 @@ enum PlaybackSource: Equatable, Sendable {
     case localFile(URL)
     case remoteAudio(RemotePlaybackAsset)
     case libraryAsset(PlaybackAssetReference)
-}
-
-extension PlaybackSource {
-    var seekCapability: PlaybackSeekCapability {
-        switch self {
-        case .localFile:
-            .supported
-        case .remoteAudio(let asset):
-            asset.seekCapability
-        case .libraryAsset(let reference):
-            reference.seekCapability
-        }
-    }
 }
 
 /// A queue entry deliberately couples metadata with one playable asset.

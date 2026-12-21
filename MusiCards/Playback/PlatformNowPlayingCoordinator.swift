@@ -53,15 +53,16 @@ final class PlatformNowPlayingCoordinator {
             controller.$status,
             controller.$position
         )
-        .combineLatest(controller.$preparedDuration)
-        .sink { [weak self] playback, preparedDuration in
-            let (queue, currentIndex, status, position) = playback
+        .combineLatest(controller.$preparedDuration, controller.$preparedItemID)
+        .receive(on: DispatchQueue.main)
+        .sink { [weak self, weak controller] _ in
+            guard let controller else { return }
             self?.publish(
-                queue: queue,
-                currentIndex: currentIndex,
-                status: status,
-                position: position,
-                preparedDuration: preparedDuration
+                queue: controller.queue,
+                currentIndex: controller.currentIndex,
+                status: controller.status,
+                position: controller.position,
+                preparedDuration: controller.preparedDuration
             )
         }
         .store(in: &cancellables)

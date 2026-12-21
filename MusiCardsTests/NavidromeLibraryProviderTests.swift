@@ -198,7 +198,6 @@ final class NavidromeLibraryProviderTests: XCTestCase {
         XCTAssertEqual(playableTrack?.id, "unique")
         XCTAssertEqual(playableTrack?.duration, 180)
         let reference = try XCTUnwrap(playableTrack?.assetReference)
-        XCTAssertEqual(reference.seekCapability, .unsupported)
         let source = try await provider.resolvePlaybackAsset(reference)
         guard case .remoteAudio(let asset) = source else {
             return XCTFail("Expected a provider-owned remote playback asset")
@@ -207,7 +206,6 @@ final class NavidromeLibraryProviderTests: XCTestCase {
         XCTAssertEqual(asset.providerItemID, "unique")
         XCTAssertEqual(asset.mediaSize, 20_000_000)
         XCTAssertEqual(asset.suffix, "flac")
-        XCTAssertEqual(asset.seekCapability, .unsupported)
         XCTAssertFalse(
             provider.containsTrack(
                 trackIdentity(recordingID: duplicateRecordingID)

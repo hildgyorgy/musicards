@@ -10,45 +10,6 @@ final class ArtistProgressiveLoadingTests: XCTestCase {
         XCTAssertEqual(row.lifeSpan, "1970–")
     }
 
-    func testLibraryArtistResolutionSkipsFuzzyFirstResult() {
-        let matches = [
-            MBArtistSearchResult(
-                id: "fuzzy",
-                name: "Patricia Barber Quartet",
-                lifeSpan: nil
-            ),
-            MBArtistSearchResult(
-                id: "exact",
-                name: "Patrícia  Barber",
-                lifeSpan: nil
-            )
-        ]
-
-        let match = MusiCardsAppModel.exactArtistMatch(
-            named: "Patricia Barber",
-            in: matches
-        )
-
-        XCTAssertEqual(match?.id, "exact")
-    }
-
-    func testLibraryArtistResolutionRejectsOnlyFuzzyResults() {
-        let matches = [
-            MBArtistSearchResult(
-                id: "fuzzy",
-                name: "Patricia Barber Quartet",
-                lifeSpan: nil
-            )
-        ]
-
-        XCTAssertNil(
-            MusiCardsAppModel.exactArtistMatch(
-                named: "Patricia Barber",
-                in: matches
-            )
-        )
-    }
-
     func testDiscographyGroupingKeepsTypeOrderAndNewestFirst() {
         let groups = [
             MBReleaseGroupSummary(id: "single", title: "Single", primaryType: "Single", secondaryTypes: nil, firstReleaseDate: "2020", disambiguation: nil),
@@ -60,6 +21,34 @@ final class ArtistProgressiveLoadingTests: XCTestCase {
 
         XCTAssertEqual(sections.map { $0.title }, ["Album", "Single"])
         XCTAssertEqual(sections[0].items.map { $0.id }, ["album-new", "album-old"])
+    }
+
+    func testDiscographyGroupingUsesSecondaryTypesAndKeepsUnknownGroups() {
+        let examples: [(String, String?, [String], String)] = [
+            ("hits", "Album", ["Compilation"], "Compilation"),
+            ("film", "Album", ["Compilation", "Soundtrack", "Live"], "Soundtrack + Live"),
+            ("remix", "EP", ["Remix"], "Remix"),
+            ("mix", "Album", ["DJ-mix", "Compilation"], "DJ Mix"),
+            ("mixtape", "Album", ["Mixtape/Street"], "Mixtape"),
+            ("demo", "Single", ["Demo"], "Demo"),
+            ("live-recording", nil, ["Live"], "Live"),
+            ("live-album", "Album", ["Live"], "Album + Live"),
+            ("broadcast", "Broadcast", ["Live"], "Broadcast + Live"),
+            ("unknown-primary", "Future type", ["Live"], "Other"),
+            ("unknown-secondary", "Album", ["Future type"], "Other")
+        ]
+        let groups = examples.map { id, primary, secondary, _ in
+            MBReleaseGroupSummary(
+                id: id, title: id, primaryType: primary, secondaryTypes: secondary,
+                firstReleaseDate: nil, disambiguation: nil
+            )
+        }
+        let sections = groupedDiscographySections(from: groups)
+        let actual = sections.flatMap { section in section.items.map { ($0.id, section.title) } }
+        XCTAssertEqual(actual.count, examples.count)
+        for (id, _, _, expectedSection) in examples {
+            XCTAssertEqual(actual.first { $0.0 == id }?.1, expectedSection, id)
+        }
     }
 
     func testWikipediaDarkURLAddsBothNightModeParameters() throws {

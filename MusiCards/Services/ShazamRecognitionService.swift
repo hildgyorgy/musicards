@@ -19,93 +19,93 @@ struct ShazamMatch {
 
 enum ShazamRecognitionError: Error {
     case microphonePermissionDenied
+    case microphoneUnavailable
     case noMatch
     case missingTitleOrArtist
 }
 
 final class ShazamRecognitionService: NSObject, SHSessionDelegate {
-
-    private let session = SHSession()
-    private let audioEngine = AVAudioEngine()
-
+    private var activeSessionID: ObjectIdentifier?
     private var continuation: CheckedContinuation<ShazamMatch, Error>?
-    private var hasFinishedRecognition = false
-
-    override init() {
-        super.init()
-        session.delegate = self
-    }
 
     func recognize() async throws -> ShazamMatch {
-        try await requestMicrophonePermission()
-        
-        hasFinishedRecognition = false
+        try Task.checkCancellation()
+        let session = SHSession()
+        let sessionID = ObjectIdentifier(session)
+        let audioEngine = AVAudioEngine()
+        let audioSession = AVAudioSession.sharedInstance()
+        try audioSession.setCategory(.record, mode: .default)
+        defer { try? audioSession.setActive(false, options: .notifyOthersOnDeactivation) }
+        try audioSession.setActive(true)
 
-        return try await withCheckedThrowingContinuation { continuation in
-            self.continuation = continuation
+        let inputNode = audioEngine.inputNode
+        let recordingFormat = inputNode.outputFormat(forBus: 0)
+        guard recordingFormat.sampleRate > 0, recordingFormat.channelCount > 0 else {
+            throw ShazamRecognitionError.microphoneUnavailable
+        }
 
+        session.delegate = self
+        activeSessionID = sessionID
+        inputNode.installTap(
+            onBus: 0,
+            bufferSize: 2048,
+            format: recordingFormat,
+            block: Self.makeRealtimeTapHandler(for: session)
+        )
+        defer {
+            activeSessionID = nil
+            session.delegate = nil
+            audioEngine.stop()
+            inputNode.removeTap(onBus: 0)
+        }
+        audioEngine.prepare()
+
+        let timeout = Task { [weak self] in
             do {
-                try self.startListening()
+                try await Task.sleep(for: .seconds(20))
             } catch {
-                self.continuation = nil
-                continuation.resume(throwing: error)
+                return
+            }
+            self?.finish(.failure(ShazamRecognitionError.noMatch), sessionID: sessionID)
+        }
+        defer { timeout.cancel() }
+        return try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            return try await withCheckedThrowingContinuation { continuation in
+                self.continuation = continuation
+                do {
+                    try audioEngine.start()
+                } catch {
+                    finish(.failure(error), sessionID: sessionID)
+                }
+            }
+        } onCancel: { [weak self] in
+            Task { @MainActor in
+                self?.finish(.failure(CancellationError()), sessionID: sessionID)
             }
         }
     }
-    
-    private func finish(with result: Result<ShazamMatch, Error>) {
-        guard !hasFinishedRecognition else { return }
 
-        hasFinishedRecognition = true
-        stopListening()
-
-        switch result {
-        case .success(let match):
-            continuation?.resume(returning: match)
-        case .failure(let error):
-            continuation?.resume(throwing: error)
-        }
-
-        continuation = nil
+    private func finish(_ result: Result<ShazamMatch, Error>, sessionID: ObjectIdentifier) {
+        guard activeSessionID == sessionID, let continuation else { return }
+        self.continuation = nil
+        continuation.resume(with: result)
     }
 
-    private func requestMicrophonePermission() async throws {
+    func requestMicrophonePermission() async throws {
         let granted = await withCheckedContinuation { continuation in
             AVAudioApplication.requestRecordPermission { granted in
                 continuation.resume(returning: granted)
             }
         }
+        try Task.checkCancellation()
 
         guard granted else {
             throw ShazamRecognitionError.microphonePermissionDenied
         }
     }
 
-    private func startListening() throws {
-        let audioSession = AVAudioSession.sharedInstance()
-
-        try audioSession.setCategory(.record)
-        try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
-
-        let inputNode = audioEngine.inputNode
-        let recordingFormat = inputNode.outputFormat(forBus: 0)
-        // Build the callback outside this MainActor-isolated type. AVFAudio
-        // invokes it on its realtime audio queue, so it must remain
-        // actor-neutral and must not capture `self`.
-        let shazamSession = session
-
-        inputNode.removeTap(onBus: 0)
-        inputNode.installTap(
-            onBus: 0,
-            bufferSize: 2048,
-            format: recordingFormat,
-            block: Self.makeRealtimeTapHandler(for: shazamSession)
-        )
-
-        audioEngine.prepare()
-        try audioEngine.start()
-    }
-
+    // AVFAudio invokes this callback on its realtime audio queue.
     private nonisolated static func makeRealtimeTapHandler(
         for session: SHSession
     ) -> AVAudioNodeTapBlock {
@@ -114,28 +114,16 @@ final class ShazamRecognitionService: NSObject, SHSessionDelegate {
         }
     }
 
-    private func stopListening() {
-        audioEngine.stop()
-        audioEngine.inputNode.removeTap(onBus: 0)
-
-        try? AVAudioSession.sharedInstance().setActive(
-            false,
-            options: .notifyOthersOnDeactivation
-        )
-    }
-
     nonisolated func session(_ session: SHSession, didFind match: SHMatch) {
-        Task { @MainActor [weak self] in
-            self?.handleMatch(match)
+        Task { @MainActor [weak self, weak session] in
+            guard let session else { return }
+            self?.handleMatch(match, sessionID: ObjectIdentifier(session))
         }
     }
 
-    private func handleMatch(_ match: SHMatch) {
-        stopListening()
-
+    private func handleMatch(_ match: SHMatch, sessionID: ObjectIdentifier) {
         guard let item = match.mediaItems.first else {
-            continuation?.resume(throwing: ShazamRecognitionError.noMatch)
-            continuation = nil
+            finish(.failure(ShazamRecognitionError.noMatch), sessionID: sessionID)
             return
         }
 
@@ -144,7 +132,7 @@ final class ShazamRecognitionService: NSObject, SHSessionDelegate {
               !title.isEmpty,
               !artist.isEmpty
         else {
-            finish(with: .failure(ShazamRecognitionError.missingTitleOrArtist))
+            finish(.failure(ShazamRecognitionError.missingTitleOrArtist), sessionID: sessionID)
             return
         }
 
@@ -156,7 +144,7 @@ final class ShazamRecognitionService: NSObject, SHSessionDelegate {
             trackLengthMilliseconds: extractTrackLengthMilliseconds(from: item.webURL)
         )
 
-        finish(with: .success(result))
+        finish(.success(result), sessionID: sessionID)
     }
 
     nonisolated func session(
@@ -164,13 +152,10 @@ final class ShazamRecognitionService: NSObject, SHSessionDelegate {
         didNotFindMatchFor signature: SHSignature,
         error: Error?
     ) {
-        Task { @MainActor [weak self] in
-            self?.handleNoMatch(error: error)
+        Task { @MainActor [weak self, weak session] in
+            guard let session else { return }
+            self?.finish(.failure(error ?? ShazamRecognitionError.noMatch), sessionID: ObjectIdentifier(session))
         }
-    }
-
-    private func handleNoMatch(error: Error?) {
-        finish(with: .failure(error ?? ShazamRecognitionError.noMatch))
     }
 
     private func extractTrackLengthMilliseconds(from url: URL?) -> Int? {

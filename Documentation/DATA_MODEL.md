@@ -35,6 +35,9 @@ relationships, edition ownership, output formats or credits.
   positional/duplicate ambiguity. See `NavidromeLibraryProvider.matchedSong`.
 - Artist credits resolve through actual identities/credits; do not split combined
   names on commas or select the first fuzzy search result.
+- Artist search deduplicates MusicBrainz rows by artist MBID. A library credit
+  stays separate until its cached release credits identify a single artist; a
+  matching MusicBrainz row can then take its library-first position.
 - Picard is the supported tagging workflow. The technical contract is the required
   identifiers in tags/index/catalog, not a check of which tagger wrote the file.
 

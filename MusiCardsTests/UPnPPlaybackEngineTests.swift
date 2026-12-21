@@ -51,7 +51,7 @@ final class UPnPPlaybackEngineTests: XCTestCase {
     func testLiveFollowerAdoptsAnotherAlbumAndKeepsFollowingPauseResumeAndStop() async throws {
         let client = TransportSpy()
         let engine = makeEngine(client: client, pollInterval: .seconds(60))
-        engine.configure(renderer: makeRenderer(supportsSetNext: true))
+        engine.configure(renderer: makeRenderer(supportsSetNext: true, supportsSeek: true))
         let controller = PlaybackController(engine: engine)
         let old = makeItem("old", releaseID: "old-album")
         let album = [makeItem("new", releaseID: "new-album"), makeItem("new-next", releaseID: "new-album")]
@@ -70,10 +70,11 @@ final class UPnPPlaybackEngineTests: XCTestCase {
         let foreign = Self.snapshot(state: "PLAYING", songID: "new", position: 42)
         await client.setSnapshots([foreign, foreign])
         await engine.pollRenderer()
-        await eventually { controller.currentItem?.id == "new" }
+        await eventually { controller.currentItem?.id == "new" && controller.canSeek }
         XCTAssertEqual(controller.currentItem?.track.releaseID, "new-album")
         XCTAssertEqual(controller.position, 42)
         XCTAssertEqual(controller.status, .playing)
+        XCTAssertTrue(controller.canSeek)
         XCTAssertEqual(lookups, 1)
         let after = await client.commands
         XCTAssertEqual(after, before, "Observing must send no SetURI/SetNext/Play/Stop")
@@ -81,6 +82,7 @@ final class UPnPPlaybackEngineTests: XCTestCase {
         await client.setSnapshots([Self.snapshot(state: "PAUSED_PLAYBACK", songID: "new", position: 50)])
         await engine.pollRenderer()
         XCTAssertEqual(controller.status, .paused)
+        XCTAssertTrue(controller.canSeek)
         await client.setSnapshots([Self.snapshot(state: "PLAYING", songID: "new-next", position: 3)])
         await engine.pollRenderer()
         XCTAssertEqual(controller.currentItem?.id, "new-next")
@@ -88,6 +90,7 @@ final class UPnPPlaybackEngineTests: XCTestCase {
         await client.setSnapshots([Self.snapshot(state: "STOPPED", songID: "new", position: 0)])
         await engine.pollRenderer()
         XCTAssertEqual(controller.status, .stopped)
+        XCTAssertFalse(controller.canSeek)
         XCTAssertEqual(controller.currentItem?.id, "new-next", "Renderer EOS reset must not rewind the UI")
         let ended = await client.commands
         XCTAssertEqual(ended, before)
@@ -98,10 +101,11 @@ final class UPnPPlaybackEngineTests: XCTestCase {
     func testSlowForeignAlbumLookupCannotOverrideExplicitQueueReplacement() async throws {
         let client = TransportSpy()
         let engine = makeEngine(client: client, pollInterval: .seconds(60))
-        engine.configure(renderer: makeRenderer())
+        engine.configure(renderer: makeRenderer(supportsSeek: true))
         let controller = PlaybackController(engine: engine)
         await controller.replaceQueue(with: [makeItem("old")])
         await controller.play()
+        XCTAssertTrue(controller.canSeek)
         engine.beginObservingRenderer()
         let gate = RendererQueueGate()
         controller.rendererQueueResolver = { id in try await gate.resolve() }
@@ -109,6 +113,7 @@ final class UPnPPlaybackEngineTests: XCTestCase {
         await client.setSnapshots([foreign])
         await engine.pollRenderer()
         await eventually { gate.isWaiting }
+        XCTAssertFalse(controller.canSeek)
         // Repeated observations share the same unresolved lookup.
         await client.setSnapshots([foreign])
         await engine.pollRenderer()
@@ -742,7 +747,8 @@ final class UPnPPlaybackEngineTests: XCTestCase {
 
     private func makeRenderer(
         supportsSetNext: Bool = false,
-        supportsDIDL: Bool = false
+        supportsDIDL: Bool = false,
+        supportsSeek: Bool = false
     ) -> UPnPRendererDescriptor {
         let baseURL = URL(string: "http://192.168.1.20:1400")!
         let transport = UPnPServiceDescriptor(
@@ -752,6 +758,9 @@ final class UPnPPlaybackEngineTests: XCTestCase {
             eventSubscriptionURL: nil,
             serviceDescriptionURL: nil
         )
+        var actions: Set<String> = []
+        if supportsSetNext { actions.insert("SetNextAVTransportURI") }
+        if supportsSeek { actions.insert("Seek") }
         return UPnPRendererDescriptor(
             friendlyName: "Test Renderer",
             uniqueDeviceName: "uuid:test-renderer",
@@ -762,8 +771,7 @@ final class UPnPPlaybackEngineTests: XCTestCase {
             renderingControl: nil,
             connectionManager: nil,
             capabilities: UPnPRendererCapabilities(
-                avTransportActions: supportsSetNext
-                    ? ["SetNextAVTransportURI"] : [],
+                avTransportActions: actions,
                 sinkProtocolInfo: supportsDIDL ? "http-get:*:text/xml:DLNA.ORG_PN=DIDL_S" : nil
             )
         )

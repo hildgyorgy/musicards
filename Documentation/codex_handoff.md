@@ -46,6 +46,24 @@ statements rather than appending another contradictory checkpoint.
 
 ## Most recent application work and evidence
 
+- Artist search keeps homonyms by MBID and merges library rows only through
+  verified release credits. Discography uses secondary types with a stable
+  precedence and an Other section. Shazam recording queries escape title and
+  artist punctuation. Local `./Tools/verify.sh` passed with Xcode 27.3
+  (316 MusiCards macOS tests, unsigned generic iOS build, 69 Sync macOS tests).
+- SSDP socket waits run on a dedicated dispatch queue. Cancellation wakes the
+  current receive window and closes its sockets. A loopback regression covers
+  cancellation during a 15-second window. Physical multicast and the OUTPUT
+  view lifecycle remain unverified.
+- Scrubbing and system seek commands require a prepared current item and a
+  seek-capable engine. Local files and native Navidrome FLAC/ALAC use the same
+  readiness rule. UPnP keeps its renderer Seek capability check.
+- UPnP volume drag updates resume after release. The native libFLAC path rejects
+  channel-count and bit-depth mismatches before queuing PCM. Regression tests
+  cover the second drag and frame-format rejection. The same change removes an
+  unused local artwork loader, a redundant decoder catch and unused XML parser
+  state, and clarifies the mono/stereo error shown to listeners.
+  A physical renderer check of the slider is pending.
 - The Apple Music release lookup owns its notification and request lifetimes.
   A regression covers a late result after the Apple Music item changes. The deck
   observes Search directly for the card label. The audio-format and SOAP request
@@ -175,8 +193,8 @@ statements rather than appending another contradictory checkpoint.
 - Whole-album independence requires confirmed DIDL_S support. Current/next fallback
   can outlive an app by only the already staged next item; it is not a whole-album
   guarantee. Multicast discovery can be intermittent; fallback searches remain.
-- Explicit remote FLAC seeking is unsupported. Local exclusive/hog mode and
-  gapless enhancements are deferred. Output bit depth is not invented.
+- Local exclusive/hog mode and gapless enhancements are deferred. Output bit
+  depth is not invented.
 - Sync's UTF-8-MAC → UTF-8 conversion has a recorded emoji-filename limitation;
   Hungarian accented-name copy was tested. Remote symlink/path safety is not a
   full remote filesystem audit. See the Sync guide before changing normalization.

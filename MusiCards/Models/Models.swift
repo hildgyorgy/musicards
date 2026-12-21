@@ -378,11 +378,20 @@ struct MBArtistSearchResult: Decodable, Identifiable {
     let id: String
     let name: String
     let lifeSpan: MBLifeSpan?
+    let disambiguation: String?
 
     enum CodingKeys: String, CodingKey {
         case id
         case name
         case lifeSpan = "life-span"
+        case disambiguation
+    }
+
+    nonisolated init(id: String, name: String, lifeSpan: MBLifeSpan?, disambiguation: String? = nil) {
+        self.id = id
+        self.name = name
+        self.lifeSpan = lifeSpan
+        self.disambiguation = disambiguation
     }
 }
 

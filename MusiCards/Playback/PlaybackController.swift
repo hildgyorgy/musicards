@@ -8,9 +8,6 @@ import Foundation
 #if os(iOS)
 import AVFAudio
 #endif
-#if DEBUG
-import OSLog
-#endif
 
 struct PlaybackQueueRequest: Equatable, Sendable {
     fileprivate let generation: UInt64
@@ -23,6 +20,7 @@ final class PlaybackController: ObservableObject {
     @Published private(set) var status: PlaybackStatus = .idle
     @Published private(set) var position: TimeInterval = 0
     @Published private(set) var preparedDuration: TimeInterval?
+    @Published private(set) var preparedItemID: PlaybackQueueItem.ID?
     @Published private(set) var preparedAudioFormat: PlaybackAudioFormat?
     @Published private(set) var outputRoute = AudioOutputRouteInspector.current()
     @Published private(set) var externalOutputDisplayName: String?
@@ -41,7 +39,6 @@ final class PlaybackController: ObservableObject {
 
     private let engine: PlaybackEngine
     private let assetResolver: (any PlaybackAssetResolving)?
-    private var preparedItemID: PlaybackQueueItem.ID?
     private var pendingOutputResumePosition: TimeInterval?
     private var needsNavidromePreparation = false
     private var playbackGeneration: UInt64 = 0
@@ -141,10 +138,13 @@ final class PlaybackController: ObservableObject {
     }
 
     var canSeek: Bool {
-        if let preparedItemID, preparedItemID == currentItem?.id {
+        guard let preparedItemID, preparedItemID == currentItem?.id else { return false }
+        switch status {
+        case .ready, .playing, .paused:
             return engine.canSeek
+        case .idle, .loading, .stopped, .failed:
+            return false
         }
-        return currentItem?.source.seekCapability.isSupported == true
     }
 
     func beginQueueRequest() -> PlaybackQueueRequest {
@@ -159,9 +159,9 @@ final class PlaybackController: ObservableObject {
         _ request: PlaybackQueueRequest
     ) async -> Bool {
         guard isCurrent(request) else { return false }
+        preparedItemID = nil
         await engine.stop()
         guard isCurrent(request) else { return false }
-        preparedItemID = nil
         position = 0
         preparedDuration = nil
         preparedAudioFormat = nil
@@ -188,11 +188,11 @@ final class PlaybackController: ObservableObject {
             generation = advancePlaybackGeneration()
         }
 
+        preparedItemID = nil
         await engine.stop()
         guard generation == playbackGeneration, !Task.isCancelled else { return false }
 
         queue = items
-        preparedItemID = nil
         pendingOutputResumePosition = nil
         position = 0
         preparedDuration = nil
@@ -287,6 +287,17 @@ final class PlaybackController: ObservableObject {
         await engine.pause()
         status = .paused
         silenceSignalMeter()
+    }
+
+    func withSystemAudioPausedForMicrophone<Result>(
+        _ capture: () async throws -> Result
+    ) async rethrows -> Result {
+        engine.setMicrophoneCaptureActive(true)
+        defer { engine.setMicrophoneCaptureActive(false) }
+        if engine.isSystemAudioActive, status.isPlaying {
+            await pause()
+        }
+        return try await capture()
     }
 
     /// A new endpoint must be used on the next explicit Play, without
@@ -401,10 +412,10 @@ final class PlaybackController: ObservableObject {
         let shouldResume = status.isPlaying
         let previousPosition = position
         let generation = advancePlaybackGeneration()
+        preparedItemID = nil
         await engine.stop()
         guard generation == playbackGeneration else { return }
 
-        preparedItemID = nil
         pendingOutputResumePosition = previousPosition > 0
             ? previousPosition : nil
         position = previousPosition
@@ -435,10 +446,10 @@ final class PlaybackController: ObservableObject {
         }
         let generation = advancePlaybackGeneration()
         pendingOutputResumePosition = nil
+        preparedItemID = nil
         queue = newQueue.items
         currentIndex = newQueue.selectedIndex
         let item = newQueue.items[newQueue.selectedIndex]
-        preparedItemID = item.id
         position = snapshot.position.relativeTime ?? 0
         preparedDuration = snapshot.position.duration ?? item.track.duration
         preparedAudioFormat = item.track.audioFormat
@@ -451,6 +462,7 @@ final class PlaybackController: ObservableObject {
                 snapshot: snapshot
             )
             guard generation == playbackGeneration, !Task.isCancelled else { throw CancellationError() }
+            preparedItemID = item.id
         } catch {
             guard generation == playbackGeneration else { throw error }
             queue = []
@@ -545,18 +557,9 @@ final class PlaybackController: ObservableObject {
     }
 
     func seek(to requestedPosition: TimeInterval) async {
-        guard let currentItem, requestedPosition.isFinite else { return }
+        guard let currentItem, requestedPosition.isFinite, canSeek else { return }
         let generation = playbackGeneration
         let itemID = currentItem.id
-        guard canSeek else {
-            #if DEBUG
-            RemotePlaybackDiagnostics.logger.notice(
-                "Remote seek rejected before decoder mutation capability=unsupported"
-            )
-            #endif
-            return
-        }
-
         let upperBound = preparedDuration ?? currentItem.track.duration
         let position = min(max(requestedPosition, 0), upperBound ?? requestedPosition)
 
@@ -578,10 +581,10 @@ final class PlaybackController: ObservableObject {
         guard queue.indices.contains(index) else { return }
         let generation = advancePlaybackGeneration()
 
+        preparedItemID = nil
         await engine.stop()
         guard generation == playbackGeneration else { return }
         currentIndex = index
-        preparedItemID = nil
         pendingOutputResumePosition = nil
         position = 0
         preparedDuration = queue[index].track.duration
@@ -656,6 +659,7 @@ final class PlaybackController: ObservableObject {
             self.position = max(0, position)
             status = isPlaying ? .playing : .paused
         case .rendererSessionChanged(let snapshot):
+            if preparedItemID != nil { preparedItemID = nil }
             followRendererPlaybackIfAvailable(snapshot)
         case .rendererPlaylistStopped:
             guard status != .loading else { return }
@@ -677,6 +681,7 @@ final class PlaybackController: ObservableObject {
         case .outputConfigurationChanged:
             refreshOutputRoute()
         case .finished:
+            preparedItemID = nil
             silenceSignalMeter()
             Task {
                 if hasNext {

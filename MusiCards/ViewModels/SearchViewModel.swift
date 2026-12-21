@@ -62,6 +62,7 @@ final class SearchViewModel: ObservableObject {
     private var libraryReleaseRows: [SearchReleaseRow] = []
     private var musicBrainzReleaseRows: [SearchReleaseRow] = []
     private var libraryArtistRows: [SearchArtistRow] = []
+    private var libraryReleaseIDsByArtistCredit: [String: [String]] = [:]
     private var musicBrainzArtistRows: [SearchArtistRow] = []
     private var promotedReleaseIDs: Set<String> = []
     private var visibleReleaseLimit = 20
@@ -498,7 +499,8 @@ final class SearchViewModel: ObservableObject {
                     SearchArtistRow(
                         id: $0.id,
                         name: $0.name,
-                        lifeSpan: yearRangeText(from: $0.lifeSpan)
+                        lifeSpan: yearRangeText(from: $0.lifeSpan),
+                        disambiguation: $0.disambiguation
                     )
                 }
 
@@ -509,6 +511,7 @@ final class SearchViewModel: ObservableObject {
                 currentOffset = rows.count
                 hasMoreResults = rows.count == pageSize
                 isSearching = false
+                isLoadingMore = false
             }
 
             searchError = nil
@@ -890,7 +893,8 @@ final class SearchViewModel: ObservableObject {
                 SearchArtistRow(
                     id: $0.id,
                     name: $0.name,
-                    lifeSpan: yearRangeText(from: $0.lifeSpan)
+                    lifeSpan: yearRangeText(from: $0.lifeSpan),
+                    disambiguation: $0.disambiguation
                 )
             }
 
@@ -954,6 +958,10 @@ final class SearchViewModel: ObservableObject {
             updateLibraryReleaseResults(query: query)
             return
         }
+        if mode == .search, case .typed = activeSearchRequest, contentState == .artistResults {
+            updateLibraryArtistResults(query: normalizedSearchQuery)
+            return
+        }
 
         let reordered = stablePlayableFirst(
             releaseResults,
@@ -972,11 +980,12 @@ final class SearchViewModel: ObservableObject {
     }
 
     private func updateLibraryArtistResults(query: String) {
+        let releases = libraryManager.searchCatalog(query: .artists(matching: query), limit: .max)
+        libraryReleaseIDsByArtistCredit = Dictionary(grouping: releases) {
+            LibraryCatalogSearch.normalizedText($0.artistName)
+        }.mapValues { $0.map { $0.releaseID.lowercased() } }
         var seen = Set<String>()
-        libraryArtistRows = libraryManager.searchCatalog(
-            query: .artists(matching: query),
-            limit: librarySearchLimit
-        ).compactMap { release in
+        libraryArtistRows = releases.prefix(librarySearchLimit).compactMap { release in
             let name = release.artistName.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !name.isEmpty else { return nil }
             let key = name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
@@ -998,20 +1007,28 @@ final class SearchViewModel: ObservableObject {
     }
 
     private func publishMergedArtistResults() {
-        var seen = Set<String>()
-        let merged = (libraryArtistRows + musicBrainzArtistRows).filter { row in
-            let key = row.name.folding(
-                options: [.caseInsensitive, .diacriticInsensitive],
-                locale: .current
-            )
-            return seen.insert(key).inserted
+        let onlineByID = Dictionary(
+            musicBrainzArtistRows.map { ($0.id.lowercased(), $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        var seenMBIDs = Set<String>()
+        let libraryFirst = libraryArtistRows.compactMap { row -> SearchArtistRow? in
+            let credit = LibraryCatalogSearch.normalizedText(row.name)
+            guard let releaseIDs = libraryReleaseIDsByArtistCredit[credit],
+                  let id = libraryManager.cachedArtistForLibraryCredit(row, releaseIDs: releaseIDs)?.id.lowercased(),
+                  let online = onlineByID[id] else { return row }
+            return seenMBIDs.insert(id).inserted ? online : nil
         }
-        artistRows = merged
-        hasMoreResults = hasMoreMusicBrainzArtistResults
+        artistRows = libraryFirst + musicBrainzArtistRows.filter {
+            seenMBIDs.insert($0.id.lowercased()).inserted
+        }
+        hasMoreResults = (searchBehavior == .legacy || searchScope == .libraryAndMusicBrainz)
+            && hasMoreMusicBrainzArtistResults
     }
 
     private func resetArtistSearchMergeState() {
         libraryArtistRows = []
+        libraryReleaseIDsByArtistCredit = [:]
         musicBrainzArtistRows = []
         hasMoreMusicBrainzArtistResults = true
     }
@@ -1120,15 +1137,6 @@ final class SearchViewModel: ObservableObject {
         stablePlayableFirst(
             releases,
             isPlayable: { libraryManager.containsRelease($0.id) }
-        )
-    }
-
-    private func playableArtistsFirst(
-        _ artists: [SearchArtistRow]
-    ) -> [SearchArtistRow] {
-        stablePlayableFirst(
-            artists,
-            isPlayable: { libraryManager.containsArtist(named: $0.name) }
         )
     }
 

@@ -342,7 +342,7 @@ private struct RendererVolumeControl: View {
     @ObservedObject var controller: PlaybackController
     @State private var draftLevel = 0.5
     @State private var isAdjusting = false
-    @State private var volumeUpdateTask: Task<Void, Never>?
+    @State private var volumeUpdates = RendererVolumeUpdates()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -373,7 +373,7 @@ private struct RendererVolumeControl: View {
                     onEditingChanged: { editing in
                         isAdjusting = editing
                         if !editing {
-                            sendFinalVolumeUpdate()
+                            volumeUpdates.sendFinalUpdate(draftLevel, send: controller.setOutputVolume)
                         }
                     }
                 )
@@ -404,10 +404,11 @@ private struct RendererVolumeControl: View {
         }
         .onChange(of: draftLevel) {
             guard isAdjusting else { return }
-            scheduleLiveVolumeUpdate()
+            volumeUpdates.scheduleLiveUpdate(draftLevel, send: controller.setOutputVolume)
         }
         .onDisappear {
-            volumeUpdateTask?.cancel()
+            isAdjusting = false
+            volumeUpdates.cancel()
         }
     }
 
@@ -416,31 +417,52 @@ private struct RendererVolumeControl: View {
             draftLevel = level
         }
     }
+}
 
-    private func scheduleLiveVolumeUpdate() {
-        guard volumeUpdateTask == nil else { return }
-        volumeUpdateTask = Task {
+@MainActor
+final class RendererVolumeUpdates {
+    private var task: Task<Void, Never>?
+    private var pendingLiveLevel: Double?
+
+    func scheduleLiveUpdate(_ level: Double, send: @escaping @MainActor (Double) async -> Void) {
+        pendingLiveLevel = level
+        guard task == nil else { return }
+        task = Task {
             do {
                 try await Task.sleep(for: .milliseconds(100))
             } catch {
                 return
             }
-            guard !Task.isCancelled else { return }
-            let level = draftLevel
-            await controller.setOutputVolume(level)
-            guard !Task.isCancelled else { return }
-            volumeUpdateTask = nil
-            if isAdjusting, level != draftLevel {
-                scheduleLiveVolumeUpdate()
-            }
+            guard !Task.isCancelled, let level = pendingLiveLevel else { return }
+            pendingLiveLevel = nil
+            await send(level)
+            finishUpdate(sent: level, send: send)
         }
     }
 
-    private func sendFinalVolumeUpdate() {
-        volumeUpdateTask?.cancel()
-        let level = draftLevel
-        volumeUpdateTask = Task {
-            await controller.setOutputVolume(level)
+    func sendFinalUpdate(_ level: Double, send: @escaping @MainActor (Double) async -> Void) {
+        cancel()
+        task = Task {
+            guard !Task.isCancelled else { return }
+            await send(level)
+            finishUpdate(sent: level, send: send)
+        }
+    }
+
+    func cancel() {
+        task?.cancel()
+        task = nil
+        pendingLiveLevel = nil
+    }
+
+    private func finishUpdate(sent level: Double, send: @escaping @MainActor (Double) async -> Void) {
+        // A release or view disappearance can cancel a send while it is suspended.
+        guard !Task.isCancelled else { return }
+        task = nil
+        let nextLevel = pendingLiveLevel
+        pendingLiveLevel = nil
+        if let nextLevel, nextLevel != level {
+            scheduleLiveUpdate(nextLevel, send: send)
         }
     }
 }

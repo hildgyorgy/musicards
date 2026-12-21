@@ -191,12 +191,29 @@ final class LibraryManager: ObservableObject {
     }
 
     func artistForLibraryCredit(_ row: SearchArtistRow) async -> MBArtist? {
-        let releases = searchCatalog(query: .artists(matching: row.name), limit: Int.max)
-            .filter { LibraryCatalogSearch.normalizedText($0.artistName)
-                == LibraryCatalogSearch.normalizedText(row.name) }
-        let ids = releases.map { $0.releaseID.lowercased() }
+        let ids = releaseIDs(forLibraryCredit: row)
         await prepareReleaseMetadata(for: ids)
         guard !Task.isCancelled else { return nil }
+        return cachedArtistForLibraryCredit(row, releaseIDs: ids)
+    }
+
+    func hasCachedArtistCredit(id: String) -> Bool {
+        releaseMetadata.values.contains { release in
+            release.artistCredit?.contains {
+                $0.artist?.id.caseInsensitiveCompare(id) == .orderedSame
+            } == true && provider.containsRelease(release.id)
+        }
+    }
+
+    private func releaseIDs(forLibraryCredit row: SearchArtistRow) -> [String] {
+        searchCatalog(query: .artists(matching: row.name), limit: Int.max)
+            .filter { LibraryCatalogSearch.normalizedText($0.artistName)
+                == LibraryCatalogSearch.normalizedText(row.name) }
+            .map { $0.releaseID.lowercased() }
+    }
+
+    func cachedArtistForLibraryCredit(_ row: SearchArtistRow, releaseIDs ids: [String]) -> MBArtist? {
+        guard ids.allSatisfy({ releaseMetadata[$0]?.artistCredit?.isEmpty == false }) else { return nil }
         let artists = ids.flatMap { releaseMetadata[$0]?.artistCredit ?? [] }
             .compactMap(\.artist)
             .filter { MBIdentifiers.isMBID($0.id) }

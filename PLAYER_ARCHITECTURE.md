@@ -21,6 +21,11 @@ yield to a newer explicit seek. Only the latest valid operation may start output
 After preparation, start or a resume seek, only the request that still owns
 the current item may stop the engine for cleanup.
 
+Seeking requires the current track to be prepared or adopted and the active
+engine to support it. Pausing keeps the session ready to seek. Stop, track
+replacement and foreign renderer takeover disable seeking until the current
+session is prepared again. Queue metadata does not determine seek availability.
+
 ## Native decoder/render lifecycle
 
 - Platform engines share `AudioUnitPlaybackCore` and its operation coordinator.
@@ -35,6 +40,8 @@ the current item may stop the engine for cleanup.
   decoder, not a shared marker that mistakes another feeder for the same queue.
 - The C FLAC bridge requires every callback plus a live context before initial
   creation, rejects repeated initialization and retains context until destruction.
+- The libFLAC callback checks frame channels and bit depth against STREAMINFO
+  before queuing PCM. A format mismatch follows the decoder error path.
 - The realtime PCM callback must not allocate, log, block or enter Swift actors.
   A reset collision emits silence using the non-waiting access guard. Preserve
   feeder/reset serialization; never turn that guard into a realtime blocking lock.
@@ -42,6 +49,11 @@ the current item may stop the engine for cleanup.
   renderer with an inert hardware driver and controlled stalled/failing decoders.
 - System output follows OS routing. Sample-rate/decoded format display must not
   imply universal bit-perfect output or report unmeasured hardware bit depth.
+- After microphone permission is granted, Shazam pauses active system playback
+  through the controller. Capture temporarily prevents the system engine from
+  starting or reconfiguring its output. Explicit Play restores the playback
+  session and rebuilds RemoteIO as needed, retaining the decoder and PCM cursor.
+  The selected UPnP renderer keeps its independent transport state.
 
 ## Observation-only metering
 
@@ -103,6 +115,8 @@ legacy queue may feed it; passive observers may not compete with it.
 Known-track polling updates track, position, Pause/Resume and volume. A rejected
 Play counts as success only if the matching stream is actually confirmed playing
 without an error; matching includes server origin/path, not song ID alone.
+The volume slider coalesces live updates during a drag and sends the final level
+on release. A canceled update cannot clear a newer update's task.
 Late artwork patches matching display metadata and Now Playing's image cache,
 without re-preparing audio. Lazy card loads preserve unrelated browsing selection.
 

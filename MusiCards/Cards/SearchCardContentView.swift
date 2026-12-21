@@ -175,10 +175,15 @@ struct SearchCardContentView: View {
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                             }
+                            if let disambiguation = artist.disambiguation, !disambiguation.isEmpty {
+                                Text(disambiguation)
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
 
-                        if libraryManager.containsArtist(named: artist.name) {
+                        if artist.isLibraryCredit || libraryManager.hasCachedArtistCredit(id: artist.id) {
                             playableIndicator(label: "Artist available in music library")
                         }
                     }
@@ -318,7 +323,7 @@ struct SearchCardContentView: View {
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            if libraryManager.containsArtist(named: artist.name) {
+            if artist.isLibraryCredit || libraryManager.hasCachedArtistCredit(id: artist.id) {
                 playableIndicator(label: "Artist available in music library")
             }
         }

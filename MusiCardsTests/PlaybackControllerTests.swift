@@ -192,6 +192,56 @@ final class PlaybackControllerTests: XCTestCase {
     }
 
     @MainActor
+    func testMicrophoneCapturePausesSystemPlaybackAndExplicitPlayKeepsPosition() async {
+        let engine = PlaybackEngineSpy()
+        let controller = PlaybackController(engine: engine)
+        await controller.replaceQueue(with: [item(1)])
+        await controller.play()
+        engine.emit(.positionChanged(47))
+        let stopCount = engine.stopCount
+
+        await controller.withSystemAudioPausedForMicrophone {
+            XCTAssertEqual(engine.microphoneCaptureChanges, [true])
+            XCTAssertEqual(controller.status, .paused)
+            XCTAssertEqual(controller.position, 47)
+        }
+
+        XCTAssertEqual(engine.microphoneCaptureChanges, [true, false])
+        XCTAssertEqual(engine.playCount, 1)
+        XCTAssertEqual(controller.status, .paused)
+        await controller.play()
+        XCTAssertEqual(engine.pauseCount, 1)
+        XCTAssertEqual(engine.stopCount, stopCount)
+        XCTAssertEqual(engine.preparedIDs, ["item-1"])
+        XCTAssertTrue(engine.seekPositions.isEmpty)
+        XCTAssertEqual(controller.status, .playing)
+        XCTAssertEqual(controller.position, 47)
+    }
+
+    @MainActor
+    func testFailedMicrophoneCaptureReleasesSystemAudioWithoutPausingRenderer() async {
+        let engine = PlaybackEngineSpy()
+        engine.isSystemAudioActive = false
+        let controller = PlaybackController(engine: engine)
+        await controller.replaceQueue(with: [item(1)])
+        await controller.play()
+
+        do {
+            try await controller.withSystemAudioPausedForMicrophone {
+                XCTAssertEqual(controller.status, .playing)
+                throw CancellationError()
+            }
+            XCTFail("Expected capture failure")
+        } catch is CancellationError {
+            XCTAssertEqual(engine.microphoneCaptureChanges, [true, false])
+            XCTAssertEqual(engine.pauseCount, 0)
+            XCTAssertEqual(controller.status, .playing)
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+    }
+
+    @MainActor
     func testStopThenPlayPreparesARecoverableFreshSession() async {
         let engine = PlaybackEngineSpy()
         let controller = PlaybackController(engine: engine)
@@ -330,6 +380,7 @@ final class PlaybackControllerTests: XCTestCase {
         let engine = PlaybackEngineSpy()
         let controller = PlaybackController(engine: engine)
         await controller.replaceQueue(with: [item(1, duration: 120)])
+        await controller.play()
 
         await controller.seek(to: 999)
 
@@ -338,25 +389,17 @@ final class PlaybackControllerTests: XCTestCase {
     }
 
     @MainActor
-    func testRemoteFLACSeekIsRejectedWithoutPoisoningReplayOrQueueNavigation() async throws {
+    func testSeekRequiresPreparationForLocalFLACAndRemoteFLACAndALAC() async throws {
         let engine = PlaybackEngineSpy()
         let flacReference = PlaybackAssetReference(
             source: .navidrome,
             providerItemID: "remote-flac",
-            displayName: "NAVIDROME",
-            seekCapability: .remoteMedia(
-                suffix: "flac",
-                contentType: "audio/flac"
-            )
+            displayName: "NAVIDROME"
         )
         let alacReference = PlaybackAssetReference(
             source: .navidrome,
             providerItemID: "remote-alac",
-            displayName: "NAVIDROME",
-            seekCapability: .remoteMedia(
-                suffix: "m4a",
-                contentType: "audio/mp4"
-            )
+            displayName: "NAVIDROME"
         )
         let flacAsset = try remoteAsset(
             id: "remote-flac",
@@ -368,6 +411,10 @@ final class PlaybackControllerTests: XCTestCase {
             suffix: "m4a",
             contentType: "audio/mp4"
         )
+        defer {
+            flacAsset.source.cancel()
+            alacAsset.source.cancel()
+        }
         let resolver = PlaybackAssetResolverSpy(
             sources: [
                 flacReference: .remoteAudio(flacAsset.asset),
@@ -389,32 +436,48 @@ final class PlaybackControllerTests: XCTestCase {
             source: .libraryAsset(alacReference)
         )
 
-        await controller.replaceQueue(with: [flacItem, alacItem])
+        let queue = [item(3), flacItem, alacItem]
+        engine.beforePrepareReturns = { [weak controller] in
+            guard let controller else { return XCTFail("Expected a controller") }
+            XCTAssertEqual(controller.status, .loading)
+            XCTAssertFalse(controller.canSeek)
+            await controller.seek(to: 10)
+        }
+        await controller.replaceQueue(with: queue)
+        for index in queue.indices {
+            await controller.selectItem(at: index)
+            XCTAssertFalse(controller.canSeek)
+            await controller.seek(to: 15)
+
+            await controller.play()
+            XCTAssertEqual(controller.status, .playing)
+            XCTAssertTrue(controller.canSeek)
+            await controller.seek(to: 20)
+
+            await controller.pause()
+            XCTAssertTrue(controller.canSeek)
+            await controller.seek(to: 30)
+
+            await controller.stop()
+            XCTAssertFalse(controller.canSeek)
+            await controller.seek(to: 40)
+        }
+        XCTAssertEqual(engine.preparedIDs, queue.map(\.id))
+        XCTAssertEqual(engine.seekPositions, [20, 30, 20, 30, 20, 30])
+    }
+
+    @MainActor
+    func testPreparedSessionRespectsEngineSeekCapability() async {
+        let engine = PlaybackEngineSpy()
+        engine.canSeek = false
+        let controller = PlaybackController(engine: engine)
+        await controller.replaceQueue(with: [item(1)])
         await controller.play()
+
         XCTAssertEqual(controller.status, .playing)
         XCTAssertFalse(controller.canSeek)
-
-        await controller.seek(to: 60)
+        await controller.seek(to: 20)
         XCTAssertTrue(engine.seekPositions.isEmpty)
-        XCTAssertEqual(controller.status, .playing)
-
-        await controller.stop()
-        await controller.play()
-        XCTAssertEqual(engine.preparedIDs, ["flac-item", "flac-item"])
-        XCTAssertEqual(controller.status, .playing)
-
-        await controller.selectNext(autoplay: true)
-        XCTAssertEqual(controller.currentItem?.id, "alac-item")
-        XCTAssertTrue(controller.canSeek)
-        await controller.seek(to: 60)
-        XCTAssertEqual(engine.seekPositions, [60])
-
-        await controller.selectPrevious(autoplay: true)
-        XCTAssertEqual(controller.currentItem?.id, "flac-item")
-        XCTAssertEqual(controller.status, .playing)
-
-        flacAsset.source.cancel()
-        alacAsset.source.cancel()
     }
 
     @MainActor
@@ -681,7 +744,9 @@ final class PlaybackControllerTests: XCTestCase {
 @MainActor
 private final class PlaybackEngineSpy: PlaybackEngine, PlaybackVolumeControlling {
     var eventHandler: ((PlaybackEngineEvent) -> Void)?
-    var canSeek = false
+    var canSeek = true
+    var isSystemAudioActive = true
+    var microphoneCaptureChanges: [Bool] = []
     var preparedIDs: [String] = []
     var preparedSources: [PlaybackSource] = []
     var beforePrepareReturns: (@MainActor () async -> Void)?
@@ -702,10 +767,13 @@ private final class PlaybackEngineSpy: PlaybackEngine, PlaybackVolumeControlling
         signalMeteringRequests.append(enabled)
     }
 
+    func setMicrophoneCaptureActive(_ active: Bool) {
+        microphoneCaptureChanges.append(active)
+    }
+
     func prepare(_ item: PlaybackQueueItem) async throws {
         preparedIDs.append(item.id)
         preparedSources.append(item.source)
-        canSeek = item.source.seekCapability.isSupported
         eventHandler?(.prepared(
             duration: item.track.duration,
             audioFormat: item.track.audioFormat

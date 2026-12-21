@@ -904,9 +904,9 @@ struct MusicBrainzService {
         limit: Int = 25,
         offset: Int = 0
     ) async throws -> [MBRecordingSearchResult] {
-        var queryParts: [String] = ["recording:(\(trackTitle))"]
+        var queryParts = ["recording:(\(Self.luceneEscapedText(trackTitle)))"]
         if let artist = artistName, !artist.isEmpty {
-            queryParts.append("artist:(\(artist))")
+            queryParts.append("artist:(\(Self.luceneEscapedText(artist)))")
         }
         let query = queryParts.joined(separator: " AND ")
 

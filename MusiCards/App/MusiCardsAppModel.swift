@@ -845,41 +845,16 @@ final class MusiCardsAppModel: ObservableObject {
 
     func selectArtist(_ row: SearchArtistRow) {
         libraryArtistResolutionTask?.cancel()
-        if row.id.hasPrefix("library-artist-") {
+        if row.isLibraryCredit {
             let query = searchViewModel.searchQuery
             let generation = artistSelectionGeneration
             libraryArtistResolutionTask = Task { [weak self] in
-                guard let self else { return }
-                if let artist = await libraryManager.artistForLibraryCredit(row) {
-                    guard !Task.isCancelled,
-                          generation == artistSelectionGeneration,
-                          query == searchViewModel.searchQuery else { return }
-                    selectArtist(id: artist.id, name: artist.name, lifeSpan: nil)
-                    return
-                }
-                guard !Task.isCancelled else { return }
-                // Preserve exact-name resolution for older/single-artist rows
-                // when release metadata is temporarily unavailable.
-                do {
-                    let matches = try await musicBrainzService.searchArtists(
-                        query: row.name, limit: 5, offset: 0
-                    )
-                    guard !Task.isCancelled,
-                          generation == artistSelectionGeneration,
-                          query == searchViewModel.searchQuery,
-                          let match = Self.exactArtistMatch(
-                              named: row.name,
-                              in: matches
-                          ) else { return }
-                    selectArtist(
-                        id: match.id,
-                        name: match.name,
-                        lifeSpan: MBTextFormatter.lifeSpanTextOrEmpty(from: match.lifeSpan).nilIfEmpty
-                    )
-                } catch {
-                    // The search card remains available; a later explicit
-                    // MusicBrainz search can still resolve the artist.
-                }
+                guard let self,
+                      let artist = await libraryManager.artistForLibraryCredit(row),
+                      !Task.isCancelled,
+                      generation == artistSelectionGeneration,
+                      query == searchViewModel.searchQuery else { return }
+                selectArtist(id: artist.id, name: artist.name, lifeSpan: nil)
             }
             return
         }
@@ -888,29 +863,6 @@ final class MusiCardsAppModel: ObservableObject {
             name: row.name,
             lifeSpan: row.lifeSpan.nilIfEmpty
         )
-    }
-
-    nonisolated static func exactArtistMatch(
-        named artistName: String,
-        in matches: [MBArtistSearchResult]
-    ) -> MBArtistSearchResult? {
-        let expectedName = normalizedArtistName(artistName)
-        guard !expectedName.isEmpty else { return nil }
-        return matches.first {
-            normalizedArtistName($0.name) == expectedName
-        }
-    }
-
-    nonisolated private static func normalizedArtistName(
-        _ artistName: String
-    ) -> String {
-        artistName
-            .split(whereSeparator: { $0.isWhitespace })
-            .joined(separator: " ")
-            .folding(
-                options: [.caseInsensitive, .diacriticInsensitive],
-                locale: Locale(identifier: "en_US_POSIX")
-            )
     }
 
     func selectArtist(id: String) {
@@ -1382,7 +1334,10 @@ final class MusiCardsAppModel: ObservableObject {
 
         Task {
             do {
-                let match = try await shazamService.recognize()
+                try await shazamService.requestMicrophonePermission()
+                let match = try await playbackController.withSystemAudioPausedForMicrophone {
+                    try await shazamService.recognize()
+                }
 
                 Self.shazamLogger.debug(
                     "Shazam match artist=\(match.artist, privacy: .private) title=\(match.title, privacy: .private)"
@@ -1418,6 +1373,8 @@ final class MusiCardsAppModel: ObservableObject {
             switch shazamError {
             case .microphonePermissionDenied:
                 return "Microphone access denied"
+            case .microphoneUnavailable:
+                return "Microphone unavailable"
             case .noMatch:
                 return "No match"
             case .missingTitleOrArtist:

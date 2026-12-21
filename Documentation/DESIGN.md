@@ -18,6 +18,10 @@ work headings and standalone track titles share the next alignment. Movement
 titles sit one step farther in, so a standalone work represented by one track
 needs only one row for its number, title and duration.
 Creator, performer and technical credits are structured views of actual relations.
+Artist search shows MusicBrainz disambiguation alongside names and life dates.
+Discography sections prefer specific secondary types over the album/single/EP
+type. Soundtrack takes precedence over Compilation when both apply; supported
+categories keep their live variants, and unrecognized combinations go in Other.
 Metadata labels are quieter than titles; a long technical string should not win
 visual hierarchy. System fonts, restrained tracking and secondary colors support
 this. Help uses semibold inline control/option names and code styling for filenames.

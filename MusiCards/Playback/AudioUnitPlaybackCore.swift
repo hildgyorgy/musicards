@@ -159,7 +159,6 @@ final class AudioUnitPlaybackCore {
     private var reportedUnderrunCount: UInt64 = 0
     private var minimumBufferedFrames: UInt64?
     private var nextQualityReportAt: UInt64 = 0
-    private var currentSeekCapability: PlaybackSeekCapability = .supported
     private let operations = AudioPlaybackOperationCoordinator()
     private let outputDriver: any AudioUnitOutputDriving
     private var signalMeteringEnabled = false
@@ -171,7 +170,7 @@ final class AudioUnitPlaybackCore {
     }
 
     var canSeek: Bool {
-        currentSeekCapability.isSupported
+        decodedPCM != nil
     }
 
     func setSignalMeteringEnabled(_ enabled: Bool) {
@@ -195,7 +194,6 @@ final class AudioUnitPlaybackCore {
         }
         disposeOutputUnit()
         disposeDecoder()
-        currentSeekCapability = .supported
         return generation
     }
 
@@ -268,13 +266,10 @@ final class AudioUnitPlaybackCore {
 
     func completePreparation(
         decodedPCM: DecodedPCM,
-        seekCapability: PlaybackSeekCapability,
         audioFormatHint: PlaybackAudioFormat?
     ) {
         self.decodedPCM = decodedPCM
         MCPPCMRendererSetSignalMeteringEnabled(decodedPCM.renderer, signalMeteringEnabled)
-        currentSeekCapability = decodedPCM.seekCapabilityOverride
-            ?? seekCapability
         reportedUnderrunCount = 0
         #if DEBUG
         if decodedPCM.isRemote {
@@ -320,7 +315,6 @@ final class AudioUnitPlaybackCore {
         guard generation == preparationGeneration else { return }
         disposeOutputUnit()
         disposeDecoder()
-        currentSeekCapability = .supported
     }
 
     func stopPlayback() async {
@@ -340,14 +334,6 @@ final class AudioUnitPlaybackCore {
         }
         guard let decodedPCM else {
             throw NativePlaybackEngineError("No decoded track is ready")
-        }
-        guard currentSeekCapability.isSupported else {
-            #if DEBUG
-            RemotePlaybackDiagnostics.logger.notice(
-                "Remote seek rejected by engine before decoder mutation"
-            )
-            #endif
-            throw PlaybackSeekError.unsupported
         }
         let generation = preparationGeneration
 
@@ -377,8 +363,7 @@ final class AudioUnitPlaybackCore {
                 preparationGeneration &+= 1
                 disposeOutputUnit()
                 disposeDecoder()
-                currentSeekCapability = .supported
-            }
+                    }
             throw error
         }
         guard isCurrent(decodedPCM, generation: generation) else {

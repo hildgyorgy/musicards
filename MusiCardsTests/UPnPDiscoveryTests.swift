@@ -1,8 +1,62 @@
+import Darwin
 import Foundation
 import XCTest
 @testable import MusiCards
 
 final class UPnPDiscoveryTests: XCTestCase {
+    func testCancellingSSDPDiscoveryInterruptsTheSocketWait() async throws {
+        // A loopback socket with no reply keeps the SSDP receive window open.
+        let socket = Darwin.socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
+        guard socket >= 0 else { return XCTFail("Loopback UDP socket unavailable") }
+        defer { close(socket) }
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr = in_addr(s_addr: INADDR_LOOPBACK.bigEndian)
+        let bound = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.bind(socket, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        guard bound == 0 else { return XCTFail("Could not bind the loopback test socket") }
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let named = withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                getsockname(socket, $0, &length)
+            }
+        }
+        guard named == 0 else { return XCTFail("Could not read the loopback test port") }
+
+        let service = SSDPDiscoveryService(multicastPort: UInt16(bigEndian: address.sin_port))
+        let discovery = Task {
+            try await service.discover(timeout: 15, mode: .unicast(hosts: ["127.0.0.1"]))
+        }
+        let didSend = await withCheckedContinuation { continuation in
+            DispatchQueue.global().async {
+                // Wait for both rounds of three search requests before cancelling.
+                var descriptor = pollfd(fd: socket, events: Int16(POLLIN), revents: 0)
+                var buffer = [UInt8](repeating: 0, count: 512)
+                for _ in 0..<6 {
+                    guard poll(&descriptor, 1, 2_000) == 1,
+                          recv(socket, &buffer, buffer.count, MSG_DONTWAIT) > 0 else {
+                        continuation.resume(returning: false)
+                        return
+                    }
+                }
+                continuation.resume(returning: true)
+            }
+        }
+        let cancelledAt = ContinuousClock.now
+        discovery.cancel()
+        XCTAssertTrue(didSend, "Discovery must reach its receive window")
+        do {
+            _ = try await discovery.value
+            XCTFail("Discovery should throw CancellationError")
+        } catch is CancellationError {
+            XCTAssertLessThan(cancelledAt.duration(to: .now), .seconds(2))
+        }
+    }
+
     func testDeviceServicesCannotEscapeDiscoveredHost() throws {
         let deviceURL = URL(string: "http://192.168.1.50/device.xml")!
         func description(base: String = "", control: String) -> Data {
