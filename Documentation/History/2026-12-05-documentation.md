@@ -14,7 +14,7 @@ implied by reorganizing prose.
 | Old implementation milestones and versions | Git history; current release identity in handoff |
 | Roadmap with already completed tasks and local-audio-first priority | Existing roadmap path, now separating agreed direction, deferred proposals and investigations |
 | Sync cleanup brief saying ViewModel/tests were missing | Existing Sync guide path, checked against current ViewModel, engine and 69 tests |
-| Old UPnP task brief / AVM experiment | Retained with explicit historical notices; current behavior in Integrations/playback contracts |
+| [Old UPnP task brief](UPnP-renderer-implementation-brief.md) / AVM experiment | Retained with explicit historical notices; current behavior in Integrations/playback contracts |
 
 No duplicate archive of every old progress paragraph was added. The original
 committed documents remain recoverable, for example:

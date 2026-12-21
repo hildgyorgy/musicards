@@ -40,6 +40,7 @@
 		F59B714B2F8539C60086AB37 /* MusicBrainzService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F59B714A2F8539C60086AB37 /* MusicBrainzService.swift */; };
 		F59B714D2F853B7C0086AB37 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = F59B714C2F853B7C0086AB37 /* Models.swift */; };
 		F59B714F2F8540170086AB37 /* MusiCardsAppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F59B714E2F8540150086AB37 /* MusiCardsAppModel.swift */; };
+		F6CA00000000000000000001 /* AppleMusicReleaseLookup.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6CA00000000000000000002 /* AppleMusicReleaseLookup.swift */; };
 		F59CE9382FBFBACF00649EA1 /* WikipediaSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F59CE9362FBFBACE00649EA1 /* WikipediaSheetView.swift */; };
 		F59F29102F90DBF900A50F8C /* MBTextFormatter.swift in Sources */ = {isa = PBXBuildFile; fileRef = F59F290F2F90DBF700A50F8C /* MBTextFormatter.swift */; };
 		F5A1B2C42FC0000000000002 /* LibraryConnectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5A1B2C32FC0000000000001 /* LibraryConnectionView.swift */; };
@@ -106,6 +107,7 @@
 		F59B714A2F8539C60086AB37 /* MusicBrainzService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicBrainzService.swift; sourceTree = "<group>"; };
 		F59B714C2F853B7C0086AB37 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		F59B714E2F8540150086AB37 /* MusiCardsAppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusiCardsAppModel.swift; sourceTree = "<group>"; };
+		F6CA00000000000000000002 /* AppleMusicReleaseLookup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleMusicReleaseLookup.swift; sourceTree = "<group>"; };
 		F59CE9362FBFBACE00649EA1 /* WikipediaSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WikipediaSheetView.swift; sourceTree = "<group>"; };
 		F59F290F2F90DBF700A50F8C /* MBTextFormatter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MBTextFormatter.swift; sourceTree = "<group>"; };
 		F59F29112F923B1E00A50F8C /* MusiCards.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = MusiCards.icon; sourceTree = "<group>"; };
@@ -117,7 +119,7 @@
 		F5E5111B2FC4F38800E797D6 /* AppStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStyle.swift; sourceTree = "<group>"; };
 		F5E5213F2F8292AD00D2CEAE /* MusiCards.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MusiCards.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		F5E62CD32F86ABA600E4B5AF /* ReleaseHeaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReleaseHeaderView.swift; sourceTree = "<group>"; };
-		F5E81AE92F982C6B008F35BB /* MusiCards Release Viewer-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "MusiCards Release Viewer-Info.plist"; sourceTree = "<group>"; };
+		F5E81AE92F982C6B008F35BB /* MusiCards-macOS-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "MusiCards-macOS-Info.plist"; sourceTree = "<group>"; };
 		F5ECDD492F857809006161E3 /* TracksCardContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TracksCardContentView.swift; sourceTree = "<group>"; };
 		F5ECDD4B2F8583D2006161E3 /* ReleaseCardContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReleaseCardContentView.swift; sourceTree = "<group>"; };
 		F5ECDD4D2F85A989006161E3 /* SearchCardHeaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchCardHeaderView.swift; sourceTree = "<group>"; };
@@ -193,7 +195,7 @@
 			isa = PBXGroup;
 			children = (
 				F54FE6322F9C104D00646913 /* PrivacyInfo.xcprivacy */,
-				F5E81AE92F982C6B008F35BB /* MusiCards Release Viewer-Info.plist */,
+				F5E81AE92F982C6B008F35BB /* MusiCards-macOS-Info.plist */,
 				F5A09F5E2FBC746A00E5404B /* MusiCardsMac */,
 				F5ECDD572F85CF3D006161E3 /* Resources */,
 				F5ECDD512F85CE95006161E3 /* App */,
@@ -249,6 +251,7 @@
 				F53A32052F840607005A436B /* ContentView.swift */,
 				F6C500023130000000000002 /* MusiCardsCarPlaySceneDelegate.swift */,
 				F59B714E2F8540150086AB37 /* MusiCardsAppModel.swift */,
+				F6CA00000000000000000002 /* AppleMusicReleaseLookup.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -409,7 +412,7 @@
 					};
 				};
 			};
-			buildConfigurationList = F5E5213A2F8292AD00D2CEAE /* Build configuration list for PBXProject "MusiCards Release Viewer" */;
+			buildConfigurationList = F5E5213A2F8292AD00D2CEAE /* Build configuration list for PBXProject "MusiCards" */;
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
@@ -475,6 +478,7 @@
 				F6C500013130000000000001 /* MusiCardsCarPlaySceneDelegate.swift in Sources */,
 				F51B14C93034752D00697B18 /* LibrarySource.swift in Sources */,
 				F59B714F2F8540170086AB37 /* MusiCardsAppModel.swift in Sources */,
+				F6CA00000000000000000001 /* AppleMusicReleaseLookup.swift in Sources */,
 				F6A10002312C000000000002 /* RecentContentCache.swift in Sources */,
 				F5ECDD4A2F85780C006161E3 /* TracksCardContentView.swift in Sources */,
 				F51CEEB22F8ACE2D00E70ACD /* CoverArtCache.swift in Sources */,
@@ -559,7 +563,7 @@
 			};
 			name = Release;
 		};
-		F5E521482F8292AE00D2CEAE /* Debug configuration for PBXProject "MusiCards Release Viewer" */ = {
+		F5E521482F8292AE00D2CEAE /* Debug configuration for PBXProject "MusiCards" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
@@ -626,7 +630,7 @@
 			};
 			name = Debug;
 		};
-		F5E521492F8292AE00D2CEAE /* Release configuration for PBXProject "MusiCards Release Viewer" */ = {
+		F5E521492F8292AE00D2CEAE /* Release configuration for PBXProject "MusiCards" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
@@ -708,8 +712,8 @@
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SELECTED_FILES = readwrite;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = "MusiCards/MusiCards Release Viewer-Info.plist";
-				"INFOPLIST_FILE[sdk=iphone*]" = "MusiCards/MusiCards Release Viewer-iOS-Info.plist";
+				INFOPLIST_FILE = "MusiCards/MusiCards-macOS-Info.plist";
+				"INFOPLIST_FILE[sdk=iphone*]" = "MusiCards/MusiCards-iOS-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = MusiCards;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
@@ -769,8 +773,8 @@
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SELECTED_FILES = readwrite;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = "MusiCards/MusiCards Release Viewer-Info.plist";
-				"INFOPLIST_FILE[sdk=iphone*]" = "MusiCards/MusiCards Release Viewer-iOS-Info.plist";
+				INFOPLIST_FILE = "MusiCards/MusiCards-macOS-Info.plist";
+				"INFOPLIST_FILE[sdk=iphone*]" = "MusiCards/MusiCards-iOS-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = MusiCards;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
@@ -817,11 +821,11 @@
 			);
 			defaultConfigurationName = Release;
 		};
-		F5E5213A2F8292AD00D2CEAE /* Build configuration list for PBXProject "MusiCards Release Viewer" */ = {
+		F5E5213A2F8292AD00D2CEAE /* Build configuration list for PBXProject "MusiCards" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				F5E521482F8292AE00D2CEAE /* Debug configuration for PBXProject "MusiCards Release Viewer" */,
-				F5E521492F8292AE00D2CEAE /* Release configuration for PBXProject "MusiCards Release Viewer" */,
+				F5E521482F8292AE00D2CEAE /* Debug configuration for PBXProject "MusiCards" */,
+				F5E521492F8292AE00D2CEAE /* Release configuration for PBXProject "MusiCards" */,
 			);
 			defaultConfigurationName = Release;
 		};

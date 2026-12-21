@@ -605,30 +605,7 @@ final class SyncViewModel {
                 syncCompletedSummary = progressTracker.completedSummary
                 syncCompletedFileCount = syncTotalFileCount
                 syncProgress = syncTotalFileCount > 0 ? 1 : nil
-                syncPhase = .verifying
-                progressTitle = "Verifying…"
-                progressLines.append("— Verification —")
-
-                let output = try await engine.preview { lines in
-                    lineBuffer.append(lines)
-                }
-
-                consumeProgressLines(
-                    lineBuffer.drain(),
-                    tracksFileProgress: false
-                )
-                let verificationPreview = engine.parsePreview(output)
-                hasChecked = true
-                if verificationPreview.hasChanges {
-                    syncPhase = .completedWithRemainingChanges
-                    progressTitle = "Verification found remaining changes"
-                    progressLines.append(
-                        "Verification found items that still differ from the source."
-                    )
-                } else {
-                    syncPhase = .completed
-                    progressTitle = "Synchronization completed"
-                }
+                try await verifyDestination(using: engine, lineBuffer: lineBuffer)
             } catch SyncEngine.SyncEngineError.cancelled {
                 consumeProgressLines(
                     lineBuffer.drain(),
@@ -668,6 +645,36 @@ final class SyncViewModel {
                     progressTitle = "Synchronization failed"
                 }
             }
+        }
+    }
+
+    private func verifyDestination(
+        using engine: SyncEngine,
+        lineBuffer: RsyncLineBuffer
+    ) async throws {
+        syncPhase = .verifying
+        progressTitle = "Verifying…"
+        progressLines.append("— Verification —")
+
+        let output = try await engine.preview { lines in
+            lineBuffer.append(lines)
+        }
+
+        consumeProgressLines(
+            lineBuffer.drain(),
+            tracksFileProgress: false
+        )
+        let verificationPreview = engine.parsePreview(output)
+        hasChecked = true
+        if verificationPreview.hasChanges {
+            syncPhase = .completedWithRemainingChanges
+            progressTitle = "Verification found remaining changes"
+            progressLines.append(
+                "Verification found items that still differ from the source."
+            )
+        } else {
+            syncPhase = .completed
+            progressTitle = "Synchronization completed"
         }
     }
 

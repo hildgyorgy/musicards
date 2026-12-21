@@ -10,7 +10,7 @@ import OSLog
 
 enum PlaybackQualityDiagnostics {
     nonisolated static let logger = Logger(
-        subsystem: "com.hildgyorgy.MusiCards",
+        subsystem: "hu.hildgyorgy.musicards",
         category: "PlaybackQuality"
     )
 }

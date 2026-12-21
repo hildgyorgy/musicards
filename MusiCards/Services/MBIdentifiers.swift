@@ -1,6 +1,6 @@
 //
 //  MBIdentifiers.swift
-//  MusiCards Release Viewer
+//  MusiCards
 //
 //  Created by Hild György on 2026. 05. 22..
 //

@@ -12,7 +12,7 @@ import VisionKit
 
 struct BarcodeScannerView: UIViewControllerRepresentable {
     nonisolated private static let logger = Logger(
-        subsystem: "com.hildgyorgy.MusiCards",
+        subsystem: "hu.hildgyorgy.musicards",
         category: "BarcodeScanner"
     )
 

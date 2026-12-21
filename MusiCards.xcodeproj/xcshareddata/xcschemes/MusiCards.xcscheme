@@ -18,7 +18,7 @@
                BlueprintIdentifier = "F5E5213E2F8292AD00D2CEAE"
                BuildableName = "MusiCards.app"
                BlueprintName = "MusiCards"
-               ReferencedContainer = "container:MusiCards Release Viewer.xcodeproj">
+               ReferencedContainer = "container:MusiCards.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
          <BuildActionEntry
@@ -32,7 +32,7 @@
                BlueprintIdentifier = "F5C70004302D000100000004"
                BuildableName = "MusiCardsTests.xctest"
                BlueprintName = "MusiCardsTests"
-               ReferencedContainer = "container:MusiCards Release Viewer.xcodeproj">
+               ReferencedContainer = "container:MusiCards.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
@@ -52,7 +52,7 @@
                BlueprintIdentifier = "F5C70004302D000100000004"
                BuildableName = "MusiCardsTests.xctest"
                BlueprintName = "MusiCardsTests"
-               ReferencedContainer = "container:MusiCards Release Viewer.xcodeproj">
+               ReferencedContainer = "container:MusiCards.xcodeproj">
             </BuildableReference>
          </TestableReference>
       </Testables>
@@ -75,7 +75,7 @@
             BlueprintIdentifier = "F5E5213E2F8292AD00D2CEAE"
             BuildableName = "MusiCards.app"
             BlueprintName = "MusiCards"
-            ReferencedContainer = "container:MusiCards Release Viewer.xcodeproj">
+            ReferencedContainer = "container:MusiCards.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </LaunchAction>
@@ -92,7 +92,7 @@
             BlueprintIdentifier = "F5E5213E2F8292AD00D2CEAE"
             BuildableName = "MusiCards.app"
             BlueprintName = "MusiCards"
-            ReferencedContainer = "container:MusiCards Release Viewer.xcodeproj">
+            ReferencedContainer = "container:MusiCards.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </ProfileAction>

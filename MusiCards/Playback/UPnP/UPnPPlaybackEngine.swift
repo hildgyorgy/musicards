@@ -107,7 +107,7 @@ final class UPnPPlaybackEngine: PlaybackEngine {
     var eventHandler: ((PlaybackEngineEvent) -> Void)?
     var canSeek: Bool { renderer?.capabilities.supportsSeek != false }
 
-    private static let logger = Logger(subsystem: "com.hildgyorgy.MusiCards", category: "UPnPPlayback")
+    private static let logger = Logger(subsystem: "hu.hildgyorgy.musicards", category: "UPnPPlayback")
     private let pollInterval: Duration
     private let streamURLProvider: NavidromeRendererStreamURLProvider
     private let clientFactory: ClientFactory

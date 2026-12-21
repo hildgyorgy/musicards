@@ -12,7 +12,7 @@ import OSLog
 @MainActor
 final class ClassicalMetadataStore: ObservableObject {
     nonisolated private static let logger = Logger(
-        subsystem: "com.hildgyorgy.MusiCards",
+        subsystem: "hu.hildgyorgy.musicards",
         category: "ClassicalMetadata"
     )
 

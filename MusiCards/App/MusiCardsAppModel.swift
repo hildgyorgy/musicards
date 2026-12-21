@@ -16,9 +16,6 @@ import UIKit
 #if canImport(AppKit)
 import AppKit
 #endif
-#if os(iOS)
-import MediaPlayer
-#endif
 
 @MainActor
 private final class CarPlayRouteState {
@@ -29,11 +26,11 @@ private final class CarPlayRouteState {
 @MainActor
 final class MusiCardsAppModel: ObservableObject {
     nonisolated private static let shazamLogger = Logger(
-        subsystem: "com.hildgyorgy.MusiCards",
+        subsystem: "hu.hildgyorgy.musicards",
         category: "Shazam"
     )
     nonisolated private static let rendererAdoptionLogger = Logger(
-        subsystem: "com.hildgyorgy.MusiCards",
+        subsystem: "hu.hildgyorgy.musicards",
         category: "RendererAdoption"
     )
 
@@ -97,7 +94,6 @@ final class MusiCardsAppModel: ObservableObject {
     private var localPlaybackNowPlayingCoordinator:
         PlatformNowPlayingCoordinator?
     private var playbackItemObservation: AnyCancellable?
-    private var searchModeObservation: AnyCancellable?
     private var rendererOutputObservation: AnyCancellable?
     private var endpointObservation: AnyCancellable?
     private let networkMonitor = NWPathMonitor()
@@ -119,10 +115,7 @@ final class MusiCardsAppModel: ObservableObject {
 
 #if os(iOS)
     private let shazamService = ShazamRecognitionService()
-    private var nowPlayingReleaseGroupID: String?
-    private var nowPlayingReleaseGroupTitle: String?
-    private var nowPlayingArtistName: String?
-    private var nowPlayingObserver: NSObjectProtocol?
+    private lazy var appleMusicLookup = AppleMusicReleaseLookup(service: musicBrainzService)
     #endif
 
     private let releaseGroupsPageSize: Int = 25
@@ -273,15 +266,6 @@ final class MusiCardsAppModel: ObservableObject {
                 guard !carPlayRoute.isActive else { return }
                 playbackController?.setExternalOutputDisplayName(name)
             }
-        self.searchModeObservation = self.searchViewModel.objectWillChange
-            .sink { [weak self] in
-                // SearchViewModel publishes before its @Published value is
-                // installed; yield once so the deck reads the new mode.
-                Task { @MainActor [weak self] in
-                    await Task.yield()
-                    self?.objectWillChange.send()
-                }
-            }
         self.localPlaybackNowPlayingCoordinator =
             PlatformNowPlayingCoordinator(controller: self.playbackController)
         var previousEndpoint: URL?
@@ -368,7 +352,7 @@ final class MusiCardsAppModel: ObservableObject {
             await self?.refreshRecentReleaseMetadataFromCache()
         }
 #if os(iOS)
-        startNowPlayingUpdates()
+        appleMusicLookup.start { [weak self] in self?.nowPlayingRelease = $0?.release }
         #endif
         #if os(macOS)
         localLibrary.startAutomaticRefresh()
@@ -1450,14 +1434,14 @@ final class MusiCardsAppModel: ObservableObject {
 #if os(iOS)
     func openNowPlayingVersions() {
         guard
-            let groupID = nowPlayingReleaseGroupID,
-            let release = nowPlayingRelease
+            let match = appleMusicLookup.match,
+            let groupID = match.releaseGroupID
         else { return }
 
         searchViewModel.loadReleaseGroupResults(
             releaseGroupID: groupID,
-            releaseTitle: nowPlayingReleaseGroupTitle ?? release.title,
-            artistName: nowPlayingArtistName ?? release.artistLine
+            releaseTitle: match.releaseGroupTitle,
+            artistName: match.artist
         )
 
         withAnimation(AppStyle.animation) {
@@ -1468,112 +1452,6 @@ final class MusiCardsAppModel: ObservableObject {
         }
     }
 
-    private func startNowPlayingUpdates() {
-        guard nowPlayingObserver == nil else { return }
-
-        let status = MPMediaLibrary.authorizationStatus()
-
-        if status == .authorized {
-            Task {
-                await refreshNowPlayingRelease()
-            }
-        } else if status == .notDetermined {
-            MPMediaLibrary.requestAuthorization { [weak self] newStatus in
-                guard newStatus == .authorized else { return }
-
-                Task { @MainActor in
-                    await self?.refreshNowPlayingRelease()
-                }
-            }
-        }
-
-        let player = MPMusicPlayerController.systemMusicPlayer
-        player.beginGeneratingPlaybackNotifications()
-
-        nowPlayingObserver = NotificationCenter.default.addObserver(
-            forName: .MPMusicPlayerControllerNowPlayingItemDidChange,
-            object: player,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor in
-                await self?.refreshNowPlayingRelease()
-            }
-        }
-    }
-
-    private func refreshNowPlayingRelease() async {
-        let item = MPMusicPlayerController.systemMusicPlayer.nowPlayingItem
-
-        guard let album = item?.albumTitle,
-              !album.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        else {
-            nowPlayingRelease = nil
-            nowPlayingReleaseGroupID = nil
-            nowPlayingReleaseGroupTitle = nil
-            nowPlayingArtistName = nil
-            return
-        }
-
-        let artist =
-            item?.albumArtist?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-            ? item?.albumArtist
-            : item?.artist
-
-        guard let artist,
-              !artist.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        else {
-            nowPlayingRelease = nil
-            nowPlayingReleaseGroupID = nil
-            nowPlayingReleaseGroupTitle = nil
-            nowPlayingArtistName = nil
-            return
-        }
-
-        do {
-            let query = "\(artist), \(album)"
-
-            let results = try await musicBrainzService.searchReleases(
-                query: query,
-                limit: 5,
-                offset: 0
-            )
-
-            guard let best = results.first else {
-                nowPlayingRelease = nil
-                nowPlayingReleaseGroupID = nil
-                nowPlayingReleaseGroupTitle = nil
-                nowPlayingArtistName = nil
-                return
-            }
-
-            let hasCoverArt = await CoverArtCache.shared.image(for: best.id, size: .thumbnail) != nil
-            let detailedRelease = try? await musicBrainzService.loadRelease(id: best.id)
-
-            nowPlayingRelease = SearchReleaseRow(
-                id: best.id,
-                title: best.title,
-                artistLine: best.artistCredit?.compactMap { $0.name }.joined(separator: ", ") ?? "",
-                metaLine: MBTextFormatter.releaseMetaLine(
-                    year: MBTextFormatter.year(from: best.date),
-                    country: best.country,
-                    label: best.labelInfo?.compactMap { $0.label?.name }.first,
-                    format: best.media?.compactMap { $0.format }.first
-                ),
-                disambiguation: best.disambiguation ?? "",
-                hasCoverArt: hasCoverArt
-            )
-
-            nowPlayingReleaseGroupID = detailedRelease?.releaseGroup?.id
-            nowPlayingReleaseGroupTitle = detailedRelease?.releaseGroup?.title ?? best.title
-            nowPlayingArtistName = artist
-
-        } catch {
-            nowPlayingRelease = nil
-            nowPlayingReleaseGroupID = nil
-            nowPlayingReleaseGroupTitle = nil
-            nowPlayingArtistName = nil
-        }
-    }
 #endif
 }
 

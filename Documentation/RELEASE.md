@@ -1,14 +1,14 @@
 # Build, verification and release
 
-Configuration checked: 2026-12-12. Current development versions and latest results
+Configuration checked: 2026-12-21. Current development versions and latest results
 are owned by [the handoff](codex_handoff.md); Store availability is separate.
 
 ## Workspace and targets
 
 | Scheme | Project | Platforms | Bundle ID |
 | --- | --- | --- | --- |
-| MusiCards | `MusiCards Release Viewer.xcodeproj` | iOS/iPadOS 26.0+, macOS 26.0+ | `hu.hildgyorgy.musicards` |
-| MusiCards Sync | `MusiCardsSync.xcodeproj` | macOS 26.0+ | `hu.hildgyorgy.MusiCards-Sync` |
+| MusiCards | `MusiCards.xcodeproj` | iOS/iPadOS 26.0+, macOS 26.0+ | `hu.hildgyorgy.musicards` |
+| MusiCards Sync | `MusiCards Sync.xcodeproj` | macOS 26.0+ | `hu.hildgyorgy.MusiCards-Sync` |
 
 Open `MusiCards.xcworkspace` for both. Main tests are `MusiCardsTests`; Sync tests
 are `MusiCards SyncTests`, both macOS-hosted. App targets use Swift 6, approachable
@@ -17,7 +17,7 @@ App-target deployment settings override higher project-level defaults. The main 
 sets `ARCHS[sdk=macosx*] = arm64`; Sync excludes x86_64. Preserve Apple-silicon-only
 distribution.
 
-The installed toolchain inspected for this guide is Xcode 27.2 (27B52). Source
+The installed toolchain inspected for this guide is Xcode 27.3 (27C47). Source
 uses availability-gated iOS 27.1 fold APIs; an older SDK is not guaranteed to
 compile it merely because runtime deployment is 26.0. Use the known toolchain
 or validate another explicitly. Do not raise deployment targets speculatively.
@@ -81,9 +81,9 @@ Sync macOS tests with signing disabled. It stops on failure. It does not run iOS
 unit tests, physical playback, archives or Store validation.
 
 The [GitHub Actions verification workflow](../.github/workflows/verify.yml) runs
-the same script for pull requests and manual dispatch. It uses GitHub's arm64
-`xcode-27` runner and selects Xcode 27.2 explicitly; the runner image currently
-lists that toolchain, but a successful hosted run has not yet been observed.
+the same script for pushes to `main`, pull requests and manual dispatch. It uses
+GitHub's arm64 `xcode-27` runner and selects Xcode 27.3 explicitly. A hosted run
+with this configuration has not been observed.
 It caches Xcode's Swift package downloads keyed by the committed workspace
 `Package.resolved`. No signing or distribution credentials are used. Private-repo
 macOS runner usage can consume paid GitHub Actions capacity; check the account's

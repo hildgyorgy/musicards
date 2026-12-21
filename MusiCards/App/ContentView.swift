@@ -45,7 +45,7 @@ struct ContentView: View {
             DeckCard(
                 id: .search,
                 slotIndex: MusiCardID.search.slotIndex,
-                cardLabel: appModel.searchViewModel.mode.cardLabel,
+                cardLabel: searchViewModel.mode.cardLabel,
                 title: "",
                 subtitle: ""
             ),
@@ -84,6 +84,12 @@ struct ContentView: View {
     }
 
     @ObservedObject var appModel: MusiCardsAppModel
+    @ObservedObject private var searchViewModel: SearchViewModel
+
+    init(appModel: MusiCardsAppModel) {
+        self.appModel = appModel
+        self.searchViewModel = appModel.searchViewModel
+    }
     @State private var isShowingAbout = false
     @State private var isShowingLibraryConnection = false
     @State private var isFolderImporterPresented = false

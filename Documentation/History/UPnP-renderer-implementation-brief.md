@@ -2,8 +2,8 @@
 
 > Historical implementation brief, retained for rationale. Current native UPnP,
 > DIDL_S albums and live following are implemented; instructions below are not a
-> new task. Start with [the current handoff](codex_handoff.md),
-> [Integrations](INTEGRATIONS.md) and [playback contracts](../PLAYER_ARCHITECTURE.md).
+> new task. Start with [the current handoff](../codex_handoff.md),
+> [Integrations](../INTEGRATIONS.md) and [playback contracts](../../PLAYER_ARCHITECTURE.md).
 
 **Task brief for implementation.** This document is a complete architectural
 analysis and implementation plan, written after reading the actual MusiCards

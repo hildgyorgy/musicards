@@ -469,7 +469,9 @@ enum LocalAudioFileDecoder {
         }
         let sourceFormat: AudioStreamBasicDescription
         do {
-            sourceFormat = try readSourceFormat(from: file)
+            sourceFormat = try ExtAudioFileFormat.readSourceFormat(
+                from: file, errorMessage: "Could not read the source audio format"
+            )
         } catch {
             ExtAudioFileDispose(file)
             if didAccess { url.stopAccessingSecurityScopedResource() }
@@ -489,13 +491,16 @@ enum LocalAudioFileDecoder {
         let bytesPerFrame = channelCount * UInt32(MemoryLayout<Float>.size)
         let frameCount: UInt64
         do {
-            try setClientFormat(
+            try ExtAudioFileFormat.setClientFormat(
                 on: file,
                 sampleRate: sourceFormat.mSampleRate,
                 channelCount: channelCount,
-                bytesPerFrame: bytesPerFrame
+                bytesPerFrame: bytesPerFrame,
+                errorMessage: "Could not configure PCM decoding"
             )
-            frameCount = try readFrameCount(from: file)
+            frameCount = try ExtAudioFileFormat.readFrameCount(
+                from: file, errorMessage: "The selected audio file has no readable PCM frames"
+            )
         } catch {
             ExtAudioFileDispose(file)
             if didAccess { url.stopAccessingSecurityScopedResource() }
@@ -541,77 +546,6 @@ enum LocalAudioFileDecoder {
         } catch {
             throw error
         }
-    }
-
-    nonisolated private static func readSourceFormat(
-        from file: ExtAudioFileRef
-    ) throws -> AudioStreamBasicDescription {
-        var format = AudioStreamBasicDescription()
-        var size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
-        let status = ExtAudioFileGetProperty(
-            file,
-            kExtAudioFileProperty_FileDataFormat,
-            &size,
-            &format
-        )
-        guard status == noErr else {
-            throw NativePlaybackEngineError(
-                "Could not read the source audio format",
-                status: status
-            )
-        }
-        return format
-    }
-
-    nonisolated private static func setClientFormat(
-        on file: ExtAudioFileRef,
-        sampleRate: Double,
-        channelCount: UInt32,
-        bytesPerFrame: UInt32
-    ) throws {
-        var format = AudioStreamBasicDescription(
-            mSampleRate: sampleRate,
-            mFormatID: kAudioFormatLinearPCM,
-            mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
-            mBytesPerPacket: bytesPerFrame,
-            mFramesPerPacket: 1,
-            mBytesPerFrame: bytesPerFrame,
-            mChannelsPerFrame: channelCount,
-            mBitsPerChannel: 32,
-            mReserved: 0
-        )
-        let status = ExtAudioFileSetProperty(
-            file,
-            kExtAudioFileProperty_ClientDataFormat,
-            UInt32(MemoryLayout<AudioStreamBasicDescription>.size),
-            &format
-        )
-        guard status == noErr else {
-            throw NativePlaybackEngineError(
-                "Could not configure PCM decoding",
-                status: status
-            )
-        }
-    }
-
-    nonisolated private static func readFrameCount(
-        from file: ExtAudioFileRef
-    ) throws -> UInt64 {
-        var frameCount: Int64 = 0
-        var size = UInt32(MemoryLayout<Int64>.size)
-        let status = ExtAudioFileGetProperty(
-            file,
-            kExtAudioFileProperty_FileLengthFrames,
-            &size,
-            &frameCount
-        )
-        guard status == noErr, frameCount > 0 else {
-            throw NativePlaybackEngineError(
-                "The selected audio file has no readable PCM frames",
-                status: status
-            )
-        }
-        return UInt64(frameCount)
     }
 }
 #endif

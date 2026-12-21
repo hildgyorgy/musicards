@@ -9,7 +9,7 @@ nonisolated enum NavidromeEndpointState: Equatable, Sendable {
 @MainActor
 final class NavidromeConnectionStore: ObservableObject {
     nonisolated private static let logger = Logger(
-        subsystem: "com.hildgyorgy.MusiCards",
+        subsystem: "hu.hildgyorgy.musicards",
         category: "NavidromeConnection"
     )
 
@@ -423,36 +423,11 @@ final class NavidromeConnectionStore: ObservableObject {
                 connectionProfileID: selectedProfileID
             )
 
-            try credentialStore.save(password: connectionPassword, for: profile.id)
-            defaults.set(
-                try JSONEncoder().encode(connection),
-                forKey: storageKey
+            try activateVerifiedConnection(
+                connection,
+                password: connectionPassword,
+                allAddressesVerified: verifiedEndpoints.count == configuredAddresses.count
             )
-            defaults.removeObject(forKey: rendererStorageKey)
-
-            invalidateReachability()
-            savedProfile = profile
-            activeConnectionProfileID = selectedProfileID
-            draftCredentialReference = profile.id
-            identity = verifiedIdentity
-            homeBaseURL = verifiedHomeURL
-            remoteBaseURL = verifiedRemoteURL
-            serverName = profile.name
-            homeServerURL = verifiedHomeURL?.absoluteString ?? ""
-            remoteServerURL = verifiedRemoteURL?.absoluteString ?? ""
-            username = profile.username
-            password = ""
-            hasStoredPassword = true
-            endpointState = activeURL == verifiedHomeURL ? .local : .remote
-            lastReachabilityCheck = Date()
-            statusMessage = verifiedEndpoints.count == configuredAddresses.count
-                ? "Navidrome connection verified and saved."
-                : "Navidrome connection saved. The other address could not be verified from this network."
-            connectionActivationRevision &+= 1
-            catalogConnectionRevision += 1
-            if let previousProfileID, previousProfileID != profile.id {
-                try? credentialStore.deletePassword(for: previousProfileID)
-            }
         } catch {
             guard pendingVerificationID == verificationID,
                   !Task.isCancelled else { return }
@@ -460,6 +435,48 @@ final class NavidromeConnectionStore: ObservableObject {
                 "Navidrome connection could not be saved error=\(error.localizedDescription, privacy: .private)"
             )
             errorMessage = error.localizedDescription
+        }
+    }
+
+    private func activateVerifiedConnection(
+        _ connection: PersistedConnection,
+        password connectionPassword: String,
+        allAddressesVerified: Bool
+    ) throws {
+        let previousProfileID = savedProfile?.id
+        let profile = connection.profile
+        let activeURL = profile.baseURL
+        let verifiedHomeURL = connection.homeBaseURL
+        let verifiedRemoteURL = connection.remoteBaseURL
+        try credentialStore.save(password: connectionPassword, for: profile.id)
+        defaults.set(
+            try JSONEncoder().encode(connection),
+            forKey: storageKey
+        )
+        defaults.removeObject(forKey: rendererStorageKey)
+
+        invalidateReachability()
+        savedProfile = profile
+        activeConnectionProfileID = connection.connectionProfileID
+        draftCredentialReference = profile.id
+        identity = connection.identity
+        homeBaseURL = verifiedHomeURL
+        remoteBaseURL = verifiedRemoteURL
+        serverName = profile.name
+        homeServerURL = verifiedHomeURL?.absoluteString ?? ""
+        remoteServerURL = verifiedRemoteURL?.absoluteString ?? ""
+        username = profile.username
+        password = ""
+        hasStoredPassword = true
+        endpointState = activeURL == verifiedHomeURL ? .local : .remote
+        lastReachabilityCheck = Date()
+        statusMessage = allAddressesVerified
+            ? "Navidrome connection verified and saved."
+            : "Navidrome connection saved. The other address could not be verified from this network."
+        connectionActivationRevision &+= 1
+        catalogConnectionRevision += 1
+        if let previousProfileID, previousProfileID != profile.id {
+            try? credentialStore.deletePassword(for: previousProfileID)
         }
     }
 

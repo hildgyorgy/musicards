@@ -115,7 +115,7 @@ nonisolated enum AVTransportClientError: LocalizedError, Equatable, Sendable {
 
 nonisolated struct AVTransportClient: Sendable {
     private static let logger = Logger(
-        subsystem: "com.hildgyorgy.MusiCards",
+        subsystem: "hu.hildgyorgy.musicards",
         category: "AVTransport"
     )
     private let service: UPnPServiceDescriptor
@@ -221,21 +221,8 @@ nonisolated struct AVTransportClient: Sendable {
         action: String,
         arguments: [(String, String)] = []
     ) async throws -> [String: String] {
-        var request = URLRequest(url: service.controlURL)
-        request.httpMethod = "POST"
-        request.timeoutInterval = 8
-        request.setValue(
-            "text/xml; charset=\"utf-8\"",
-            forHTTPHeaderField: "Content-Type"
-        )
-        request.setValue(
-            "\"\(service.serviceType)#\(action)\"",
-            forHTTPHeaderField: "SOAPAction"
-        )
-        request.httpBody = Self.envelope(
-            serviceType: service.serviceType,
-            action: action,
-            arguments: [("InstanceID", "0")] + arguments
+        let request = UPnPSOAPRequest.make(
+            service: service, action: action, arguments: [("InstanceID", "0")] + arguments
         )
 
         let result: (Data, HTTPURLResponse)
@@ -267,35 +254,6 @@ nonisolated struct AVTransportClient: Sendable {
             throw AVTransportClientError.httpStatus(response.statusCode)
         }
         return try UPnPSOAPResponseParser.parse(data)
-    }
-
-    private static func envelope(
-        serviceType: String,
-        action: String,
-        arguments: [(String, String)]
-    ) -> Data {
-        let argumentXML = arguments.map { name, value in
-            "<\(name)>\(xmlEscaped(value))</\(name)>"
-        }.joined()
-        return Data(
-            """
-            <?xml version="1.0" encoding="utf-8"?>
-            <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
-              <s:Body>
-                <u:\(action) xmlns:u="\(xmlEscaped(serviceType))">\(argumentXML)</u:\(action)>
-              </s:Body>
-            </s:Envelope>
-            """.utf8
-        )
-    }
-
-    private static func xmlEscaped(_ value: String) -> String {
-        value
-            .replacingOccurrences(of: "&", with: "&amp;")
-            .replacingOccurrences(of: "<", with: "&lt;")
-            .replacingOccurrences(of: ">", with: "&gt;")
-            .replacingOccurrences(of: "\"", with: "&quot;")
-            .replacingOccurrences(of: "'", with: "&apos;")
     }
 
     private static func timeInterval(_ value: String?) -> TimeInterval? {

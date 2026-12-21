@@ -2,9 +2,9 @@
 <Workspace
    version = "1.0">
    <FileRef
-      location = "group:MusiCards Release Viewer.xcodeproj">
+      location = "group:MusiCards.xcodeproj">
    </FileRef>
    <FileRef
-      location = "group:MusiCardsSync.xcodeproj">
+      location = "group:MusiCards Sync.xcodeproj">
    </FileRef>
 </Workspace>

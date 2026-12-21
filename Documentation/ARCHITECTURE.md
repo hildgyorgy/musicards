@@ -77,6 +77,9 @@ changes. Do not introduce a second cache/provider to bypass these boundaries.
   through the shared playback controller. Album selection leaves phone browsing
   independent, and CarPlay playback uses system output.
   Optional camera/Shazam/Apple Music recognition follows platform availability.
+  `AppleMusicReleaseLookup` owns iOS system music notifications and the release
+  lookup. It discards superseded responses before publishing the Search card's
+  Apple Music result. The deck observes `SearchViewModel` directly for its label.
 - Main-app folder access is sandbox/bookmark based. Sync is intentionally a
   separate, non-sandboxed macOS utility; do not copy its permissions to MusiCards.
 - Signing, deployment targets and usage descriptions are in [Release](RELEASE.md).

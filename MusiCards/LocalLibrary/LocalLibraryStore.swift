@@ -11,7 +11,7 @@ import SwiftData
 @MainActor
 final class LocalLibraryStore: ObservableObject {
     nonisolated private static let logger = Logger(
-        subsystem: "com.hildgyorgy.MusiCards",
+        subsystem: "hu.hildgyorgy.musicards",
         category: "LocalLibrary"
     )
 

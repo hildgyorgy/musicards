@@ -46,9 +46,18 @@ statements rather than appending another contradictory checkpoint.
 
 ## Most recent application work and evidence
 
+- The Apple Music release lookup owns its notification and request lifetimes.
+  A regression covers a late result after the Apple Music item changes. The deck
+  observes Search directly for the card label. The audio-format and SOAP request
+  builders are shared, and Sync verification and Navidrome activation have
+  separate entry points within their existing workflows.
+- Both Xcode projects and the main app's Info.plists now use MusiCards names.
+  The workspace still exposes both app schemes. The GitHub workflow selects
+  Xcode 27.3 and also runs on pushes to `main`. Hosted execution is pending.
 - On 2026-12-21, `./Tools/verify.sh` passed on Xcode 27.3 (27C47). MusiCards
-  passed 309 macOS tests, Sync passed 69 macOS tests, and the unsigned generic
-  iOS build succeeded. The 10 offline UPnP diagnostic tests and `git fsck` passed.
+  passed 310 macOS tests, Sync passed 69 macOS tests, and the unsigned generic
+  iOS build succeeded. The earlier checkout audit also passed the 10 offline
+  UPnP diagnostic tests and `git fsck`.
 - The checkout audit found about 28 MiB in `.git`, including a historical copy
   of `musicards.zip`. The archive was removed from Git history, reducing local
   Git storage to about 15 MiB. The project's 892 MiB Xcode DerivedData cache

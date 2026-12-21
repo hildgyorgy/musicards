@@ -17,7 +17,7 @@ protocol TrackDetailServing {
 @MainActor
 final class TrackDetailStore: ObservableObject {
     nonisolated private static let logger = Logger(
-        subsystem: "com.hildgyorgy.MusiCards",
+        subsystem: "hu.hildgyorgy.musicards",
         category: "TrackDetails"
     )
 
