@@ -82,8 +82,9 @@ unit tests, physical playback, archives or Store validation.
 
 The [GitHub Actions verification workflow](../.github/workflows/verify.yml) runs
 the same script for pushes to `main`, pull requests and manual dispatch. It uses
-GitHub's arm64 `xcode-27` runner and selects Xcode 27.3 explicitly. A hosted run
-with this configuration has not been observed.
+GitHub's arm64 `xcode-27` runner and selects Xcode 27.3 explicitly. The first
+push-triggered run passed on 2026-12-21 at `b9bdbe8`. See the
+[verification run](https://github.com/hildgyorgy/musicards/actions/runs/50793142818).
 It caches Xcode's Swift package downloads keyed by the committed workspace
 `Package.resolved`. No signing or distribution credentials are used. Private-repo
 macOS runner usage can consume paid GitHub Actions capacity; check the account's

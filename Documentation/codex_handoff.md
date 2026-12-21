@@ -6,9 +6,9 @@ statements rather than appending another contradictory checkpoint.
 
 ## Checkout and release identity
 
-- The repository audit covered `959cf0c` on `main`. Debug signing is automatic, and
-  the owner confirmed an iPad Run. macOS Release is automatic again. iOS Release
-  uses manual signing with the `MusiCards App Store` profile and
+- The latest verified commit on GitHub `main` is `b9bdbe8`. Debug signing is
+  automatic, and the owner confirmed an iPad Run. macOS Release uses automatic
+  signing. iOS Release uses manual signing with the `MusiCards App Store` profile and
   `iPhone Distribution` identity setting.
 - On 2026-12-12, a local macOS Release archive (2.5/14) succeeded with automatic
   development signing. The archived app is arm64 and passed strict signature
@@ -51,17 +51,19 @@ statements rather than appending another contradictory checkpoint.
   observes Search directly for the card label. The audio-format and SOAP request
   builders are shared, and Sync verification and Navidrome activation have
   separate entry points within their existing workflows.
-- Both Xcode projects and the main app's Info.plists now use MusiCards names.
-  The workspace still exposes both app schemes. The GitHub workflow selects
-  Xcode 27.3 and also runs on pushes to `main`. Hosted execution is pending.
-- On 2026-12-21, `./Tools/verify.sh` passed on Xcode 27.3 (27C47). MusiCards
-  passed 310 macOS tests, Sync passed 69 macOS tests, and the unsigned generic
-  iOS build succeeded. The earlier checkout audit also passed the 10 offline
-  UPnP diagnostic tests and `git fsck`.
+- The workspace contains `MusiCards.xcodeproj` and `MusiCards Sync.xcodeproj`.
+  The main app uses platform-specific MusiCards Info.plists and logs under
+  `hu.hildgyorgy.musicards`.
+- On 2026-12-21, `./Tools/verify.sh` passed locally and in the first
+  [GitHub Actions run triggered by a push to `main`](https://github.com/hildgyorgy/musicards/actions/runs/50793142818).
+  The hosted run checked `b9bdbe8` with Xcode 27.3 and passed 310 MusiCards
+  macOS tests, 69 Sync macOS tests and the unsigned generic iOS build.
+  The 10 offline UPnP diagnostic tests passed locally.
 - The checkout audit found about 28 MiB in `.git`, including a historical copy
-  of `musicards.zip`. The archive was removed from Git history, reducing local
-  Git storage to about 15 MiB. The project's 892 MiB Xcode DerivedData cache
-  was also removed.
+  of `musicards.zip`. The archive was removed from the local and published
+  `main` history. A fresh clone verified the archive was absent and used about
+  15 MiB for Git objects. The project's 892 MiB Xcode DerivedData cache was
+  also removed during cleanup.
 - Release streaming links now resolve from Digital Media editions in the same
   release group for physical editions, independently per service. Borrowed
   buttons are blue without source text; Discogs appears first. Own streaming and
@@ -135,11 +137,8 @@ statements rather than appending another contradictory checkpoint.
   remain unverified here.
 - The owner chose MIT for the original app/Sync source code; the root `LICENSE`
   and README now record it. Third-party components keep their own terms.
-  CI workflow prepared locally for pull requests and manual runs using the
-  `xcode-27` arm64 runner with Xcode 27.2 and `./Tools/verify.sh`. No GitHub-hosted
-  run has been observed. The README records setup and third-party notices.
-  Historical docs use example LAN hosts/addresses instead of personal ones;
-  Git history was not rewritten.
+  The README records setup and third-party notices. Historical docs use
+  example LAN hosts and addresses.
 - 2026-12-05: UPnP engine queue authority is now explicit: controller-managed,
   renderer playlist, or passive. Current/staged tracks are paired with stream
   URLs; observation, Play verification and observed playback stay orthogonal.
