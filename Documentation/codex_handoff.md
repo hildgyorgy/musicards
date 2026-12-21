@@ -1,12 +1,12 @@
 # MusiCards — current handoff
 
-Updated: **2026-12-16**. Read [AGENTS.md](../AGENTS.md) and [README.md](../README.md)
+Updated: **2026-12-21**. Read [AGENTS.md](../AGENTS.md) and [README.md](../README.md)
 first. This file is the current snapshot, not a development diary. Replace stale
 statements rather than appending another contradictory checkpoint.
 
 ## Checkout and release identity
 
-- The checkout is based on `038dfac` on `main`. Debug signing is automatic, and
+- The repository audit covered `959cf0c` on `main`. Debug signing is automatic, and
   the owner confirmed an iPad Run. macOS Release is automatic again. iOS Release
   uses manual signing with the `MusiCards App Store` profile and
   `iPhone Distribution` identity setting.
@@ -46,15 +46,19 @@ statements rather than appending another contradictory checkpoint.
 
 ## Most recent application work and evidence
 
+- On 2026-12-21, `./Tools/verify.sh` passed on Xcode 27.3 (27C47). MusiCards
+  passed 309 macOS tests, Sync passed 69 macOS tests, and the unsigned generic
+  iOS build succeeded. The 10 offline UPnP diagnostic tests and `git fsck` passed.
+- The checkout used about 40 MiB on disk, including 28 MiB in `.git`. The deleted
+  `musicards.zip` accounts for 12.2 MiB of packed history. On a temporary copy,
+  ordinary Git garbage collection saved 0.36 MiB. The project's local Xcode
+  DerivedData used about 892 MiB after verification.
 - Release streaming links now resolve from Digital Media editions in the same
   release group for physical editions, independently per service. Borrowed
   buttons are blue without source text; Discogs appears first. Own streaming and
-  Discogs buttons keep their existing color and release identity. The unsigned generic
-  iOS and macOS builds passed again after the button layout change. The macOS
-  test target compiled, but the Xcode macOS test runner produced no test output
-  after build and was interrupted twice;
-  the new regression and full suite have not been observed passing. Physical
-  navigation with the example Kurt Elling releases remains to be checked.
+  Discogs buttons keep their existing color and release identity. The regression
+  for newest edition per service passed in the full suite. Physical navigation
+  with the example Kurt Elling releases remains to be checked.
 - SOURCE now labels the profile action Save profile / Save changes and explains
   how to save a verified connection after Connect. A targeted macOS regression
   confirms Connect → name → Save works without changing the active connection;
