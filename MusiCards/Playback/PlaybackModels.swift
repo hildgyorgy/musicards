@@ -86,6 +86,11 @@ struct PlaybackAssetReference: Equatable, Hashable, Sendable {
 @MainActor
 protocol RemoteAudioByteSourceProviding: AnyObject, Sendable {
     func makeByteSource() throws -> HTTPRandomAccessByteSource
+    func refreshedAsset(reportedSize: Int64) async throws -> RemotePlaybackAsset?
+}
+
+extension RemoteAudioByteSourceProviding {
+    func refreshedAsset(reportedSize: Int64) async throws -> RemotePlaybackAsset? { nil }
 }
 
 struct RemotePlaybackAsset: Equatable, Sendable {

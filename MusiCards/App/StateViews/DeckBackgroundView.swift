@@ -32,6 +32,9 @@ struct DeckBackgroundView: View {
     @State private var isHoveringLogo = false
     @State private var isFolderImporterPresented = false
     @State private var isLibraryActionsPresented = false
+    #if os(macOS)
+    @State private var isIndexReportPresented = false
+    #endif
     @State private var folderImportAction: FolderImportAction?
 
     init(
@@ -133,6 +136,15 @@ struct DeckBackgroundView: View {
                         .accessibilityHint("Select a music folder to create or update library.json")
                         .padding(.top, 4)
 
+                        if let summary = localLibrary.indexGenerationSummary, summary.skippedFileCount > 0 {
+                            Button("View skipped audio files (\(summary.skippedFileCount))") {
+                                isIndexReportPresented = true
+                            }
+                            .buttonStyle(.plain)
+                            .font(.caption)
+                            .foregroundStyle(.blue)
+                        }
+
                         if localLibrary.isScanning,
                            libraryManager.source != .local {
                             ProgressView(
@@ -164,12 +176,43 @@ struct DeckBackgroundView: View {
             Spacer(minLength: 16)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .sheet(isPresented: $isIndexReportPresented) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Skipped audio files")
+                    .font(.headline)
+                if let summary = localLibrary.indexGenerationSummary {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 8) {
+                            skippedIndexFiles(summary.unreadableFilePaths, heading: "Unreadable audio metadata")
+                            skippedIndexFiles(summary.missingReleaseMBIDFilePaths, heading: "Missing Release MBID")
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                Button("Done") { isIndexReportPresented = false }
+                    .keyboardShortcut(.defaultAction)
+            }
+            .padding(20)
+            .frame(width: 440, height: 300)
+        }
         .fileImporter(
             isPresented: $isFolderImporterPresented,
             allowedContentTypes: [.folder],
             allowsMultipleSelection: false,
             onCompletion: handleFolderImport
         )
+    }
+
+    @ViewBuilder
+    private func skippedIndexFiles(_ paths: [String], heading: String) -> some View {
+        if !paths.isEmpty {
+            Text(heading).font(.subheadline.weight(.semibold))
+            ForEach(paths, id: \.self) { path in
+                Text(path)
+                    .font(.callout.monospaced())
+                    .textSelection(.enabled)
+            }
+        }
     }
     #endif
 

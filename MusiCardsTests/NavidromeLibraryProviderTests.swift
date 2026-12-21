@@ -508,6 +508,32 @@ final class NavidromeLibraryProviderTests: XCTestCase {
         XCTAssertEqual(asset.suffix, "m4a")
     }
 
+    @MainActor
+    func testSizeRecoveryFetchesTheExactSongAndUsesFreshStreamMetadata() async throws {
+        let cached = song(id: "song-1", musicBrainzID: uniqueRecordingID, suffix: "m4a", size: 2_000)
+        let updated = song(
+            id: "song-1", musicBrainzID: uniqueRecordingID, suffix: "flac", contentType: "audio/flac", size: 2_500
+        )
+        let client = CatalogClientStub(details: [
+            "album-1": album(id: "album-1", musicBrainzID: listReleaseID, songs: [updated])
+        ])
+        let asset = NavidromeRemoteAudioByteSourceProvider.playbackAsset(
+            for: cached, size: 2_000, connection: CatalogConnectionStub(), client: client
+        )
+
+        let refreshed = try await asset.byteSourceProvider.refreshedAsset(reportedSize: 2_500)
+        let replacement = try XCTUnwrap(refreshed)
+        XCTAssertEqual(replacement.providerItemID, cached.id)
+        XCTAssertEqual(replacement.suffix, "flac")
+        XCTAssertEqual(replacement.contentType, "audio/flac")
+        XCTAssertEqual(try replacement.byteSourceProvider.makeByteSource().length, 2_500)
+        let songIDs = await client.requestedSongIDs()
+        XCTAssertEqual(songIDs, [cached.id])
+
+        let unconfirmed = try await asset.byteSourceProvider.refreshedAsset(reportedSize: 2_800)
+        XCTAssertNil(unconfirmed)
+    }
+
     private func album(
         id: String,
         name: String? = nil,
@@ -575,15 +601,12 @@ final class NavidromeLibraryProviderTests: XCTestCase {
 
 @MainActor
 private final class CatalogConnectionStub: NavidromeCatalogConnectionProviding {
+    private let profile = NavidromeServerProfile(
+        name: "Test", baseURL: URL(string: "https://music.example.com")!, username: "listener"
+    )
+
     func catalogCredentials() throws -> NavidromeCatalogCredentials {
-        NavidromeCatalogCredentials(
-            profile: NavidromeServerProfile(
-                name: "Test",
-                baseURL: URL(string: "https://music.example.com")!,
-                username: "listener"
-            ),
-            password: "password"
-        )
+        NavidromeCatalogCredentials(profile: profile, password: "password")
     }
 }
 
@@ -594,6 +617,7 @@ private actor CatalogClientStub: OpenSubsonicCatalogClientProtocol {
     private let delayNanoseconds: UInt64
     private var offsets = [Int]()
     private var detailIDs = [String]()
+    private var songIDs = [String]()
 
     init(
         pages: [Int: [OpenSubsonicAlbum]] = [:],
@@ -636,6 +660,7 @@ private actor CatalogClientStub: OpenSubsonicCatalogClientProtocol {
         password: String,
         id: String
     ) async throws -> OpenSubsonicSong {
+        songIDs.append(id)
         guard let song = details.values
             .lazy
             .flatMap(\.songs)
@@ -651,6 +676,10 @@ private actor CatalogClientStub: OpenSubsonicCatalogClientProtocol {
 
     func requestedDetailIDs() -> [String] {
         detailIDs
+    }
+
+    func requestedSongIDs() -> [String] {
+        songIDs
     }
 
     func setError(_ error: Error?) {

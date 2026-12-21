@@ -146,6 +146,8 @@ final class SyncViewModel {
         if summary.skippedFolderCount > 0 {
             parts.append("\(summary.skippedFolderCount) folders skipped")
         }
+        if let warning = summary.unreadableFileWarning { parts.append(warning) }
+        if let warning = summary.missingReleaseMBIDFileWarning { parts.append(warning) }
         return parts.joined(separator: " · ")
     }
 
@@ -475,9 +477,7 @@ final class SyncViewModel {
                     "\(summary.indexedAlbumCount) releases · " +
                     "\(summary.indexedTrackCount) tracks"
                 )
-                if let warning = summary.warningMessage {
-                    progressLines.append(warning)
-                }
+                appendIndexWarnings(summary)
                 progressTitle = result
             } catch is CancellationError {
                 progressLines.append("Index creation was stopped by the user.")
@@ -548,19 +548,17 @@ final class SyncViewModel {
                 syncPhase = .generatingIndex
                 progressLines.append("— Scanning music library —")
                 let indexSummary = try await updateSourceLibraryIndex()
+                try Task.checkCancellation()
                 libraryIndexSyncSummary.indexGenerated = true
                 libraryIndexSyncSummary.musicBrainzReadyAlbumCount =
                     indexSummary.indexedAlbumCount
-                libraryIndexSyncSummary.totalAlbumCount =
-                    indexSummary.indexedAlbumCount + indexSummary.skippedFolderCount
+                libraryIndexSyncSummary.totalAlbumCount = indexSummary.totalAlbumCount
                 progressLines.append(
                     "Library index generated · " +
                     "\(indexSummary.indexedAlbumCount) releases · " +
                     "\(indexSummary.indexedTrackCount) tracks"
                 )
-                if let warning = indexSummary.warningMessage {
-                    progressLines.append(warning)
-                }
+                appendIndexWarnings(indexSummary)
 
                 syncPhase = .invalidatingIndex
                 progressTitle = "Invalidating previous library index…"
@@ -978,6 +976,12 @@ final class SyncViewModel {
         ) { [weak self] message in
             self?.progressTitle = message
         }
+    }
+
+    private func appendIndexWarnings(_ summary: LocalLibraryManifestGenerationSummary) {
+        if let warning = summary.warningMessage { progressLines.append(warning) }
+        progressLines.append(contentsOf: summary.unreadableFilePaths.map { "Skipped audio file: \($0)" })
+        progressLines.append(contentsOf: summary.missingReleaseMBIDFilePaths.map { "Skipped audio file (missing Release MBID): \($0)" })
     }
 
     @discardableResult

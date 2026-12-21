@@ -4,6 +4,104 @@ import XCTest
 @testable import MusiCards
 
 final class HTTPRandomAccessByteSourceTests: XCTestCase {
+    func testTransientFailuresRetryOneSharedChunkAndReturnItsBytes() async throws {
+        let loader = RangeLoaderStub(length: 1_024, outcomes: [.networkError(.networkConnectionLost), .status(503)])
+        let backoff = RangeBackoffProbe()
+        let source = try makeSource(loader: loader, retrySleeper: { await backoff.record($0) })
+
+        async let first = detachedRead(source, offset: 0, count: 16)
+        async let second = detachedRead(source, offset: 40, count: 16)
+        let (firstBytes, secondBytes) = try await (first, second)
+
+        XCTAssertEqual(firstBytes, expectedData(offset: 0, count: 16))
+        XCTAssertEqual(secondBytes, expectedData(offset: 40, count: 16))
+        let requestCount = await loader.requestCount()
+        XCTAssertEqual(requestCount, 3)
+        let delays = await backoff.delays
+        XCTAssertEqual(delays, [.milliseconds(250), .milliseconds(750)])
+        XCTAssertEqual(source.statistics.rangeRequestCount, 3)
+        let diagnostics = source.takeQualityDiagnostics()
+        XCTAssertEqual(diagnostics.completedCount, 1)
+        XCTAssertEqual(diagnostics.failureCount, 0)
+    }
+
+    func testPersistentTransientFailureStopsAfterThreeAttemptsWithPlaybackMessage() async throws {
+        let loader = RangeLoaderStub(length: 1_024, outcomes: [
+            .networkError(.timedOut), .status(502), .status(504)
+        ])
+        let source = try makeSource(loader: loader, retrySleeper: { _ in })
+
+        do {
+            _ = try await detachedRead(source, offset: 0, count: 16)
+            XCTFail("Expected retries to be exhausted")
+        } catch {
+            XCTAssertEqual(error as? HTTPRandomAccessByteSourceError, .connectionRetriesExhausted)
+            XCTAssertTrue(PlaybackFailure(error).message.contains("Check your connection"))
+        }
+        let requestCount = await loader.requestCount()
+        XCTAssertEqual(requestCount, 3)
+        XCTAssertEqual(source.takeQualityDiagnostics().failureCount, 1)
+    }
+
+    func testUnauthorizedRangeIsNotRetried() async throws {
+        let loader = RangeLoaderStub(length: 1_024, outcomes: [.status(401)])
+        let source = try makeSource(loader: loader, retrySleeper: { _ in })
+        do {
+            _ = try await detachedRead(source, offset: 0, count: 16)
+            XCTFail("Expected authorization error")
+        } catch {
+            XCTAssertEqual(error as? HTTPRandomAccessByteSourceError, .unexpectedStatus(401))
+        }
+        let requestCount = await loader.requestCount()
+        XCTAssertEqual(requestCount, 1)
+    }
+
+    func testCancellationDuringRetryBackoffStopsTheRetryAndWakesTheReader() async throws {
+        let loader = RangeLoaderStub(length: 1_024, outcomes: [.status(503)])
+        let backoff = RangeBackoffProbe()
+        let source = try makeSource(loader: loader, retrySleeper: { duration in
+            await backoff.record(duration)
+            do {
+                try await Task.sleep(for: .seconds(20))
+            } catch is CancellationError {
+                await backoff.recordCancellation()
+                throw CancellationError()
+            }
+        })
+        let reader = Task { try await detachedRead(source, offset: 0, count: 16) }
+        await waitUntil { await backoff.delays.count == 1 }
+        source.cancel()
+
+        do {
+            _ = try await reader.value
+            XCTFail("Expected the reader to be cancelled")
+        } catch {
+            XCTAssertEqual(error as? HTTPRandomAccessByteSourceError, .cancelled)
+        }
+        await waitUntil { await backoff.wasCancelled }
+        let requestCount = await loader.requestCount()
+        XCTAssertEqual(requestCount, 1)
+    }
+
+    func testRetryCannotExceedTemporarySeekBudget() async throws {
+        let loader = RangeLoaderStub(length: 1_024, outcomes: [.networkError(.networkConnectionLost)])
+        let source = try makeSource(loader: loader, retrySleeper: { _ in })
+        source.beginTemporaryNetworkBudget(additionalBytes: 256)
+
+        do {
+            _ = try await detachedRead(source, offset: 0, count: 16)
+            XCTFail("Expected the retry to respect the seek budget")
+        } catch {
+            XCTAssertEqual(error as? HTTPRandomAccessByteSourceError, .networkLimitExceeded)
+        }
+        let requestCount = await loader.requestCount()
+        XCTAssertEqual(requestCount, 1)
+
+        source.endTemporaryNetworkBudget()
+        let bytes = try await detachedRead(source, offset: 0, count: 16)
+        XCTAssertEqual(bytes, expectedData(offset: 0, count: 16))
+    }
+
     func testNearbyReadsReuseCachedChunks() async throws {
         let loader = RangeLoaderStub(length: 1_024)
         let source = try makeSource(loader: loader)
@@ -153,11 +251,66 @@ final class HTTPRandomAccessByteSourceTests: XCTestCase {
         let quality = source.takeQualityDiagnostics()
         XCTAssertEqual(quality.completedCount, 1)
         XCTAssertEqual(quality.failureCount, 1)
+        let requestCount = await loader.requestCount()
+        XCTAssertEqual(requestCount, 1)
+    }
+
+    func testDistinguishesNavidromeAPIErrorsFromIgnoredRange() async throws {
+        let json = Data(#"{"subsonic-response":{"status":"failed","error":{"code":70,"message":"server detail"}}}"#.utf8)
+        try await assertRangeError(
+            HTTPRangeLoadResult(statusCode: 200, contentRange: nil, data: json, exceededLimit: false),
+            expected: .navidromeAPIError(code: 70)
+        )
+        try await assertRangeError(
+            HTTPRangeLoadResult(statusCode: 200, contentRange: nil, data: Data(json.prefix(17)),
+                                exceededLimit: true, mimeType: "application/json"),
+            expected: .navidromeAPIError(code: nil)
+        )
+        try await assertRangeError(
+            HTTPRangeLoadResult(statusCode: 200, contentRange: nil, data: Data(repeating: 0, count: 257),
+                                exceededLimit: true, mimeType: "audio/flac"),
+            expected: .rangeUnsupported
+        )
+    }
+
+    func testDetectsChangedLengthFromPartialAndUnsatisfiedRanges() async throws {
+        for (total, end) in [(2_048, 255), (128, 127)] {
+            try await assertRangeError(
+                HTTPRangeLoadResult(statusCode: 206, contentRange: "bytes 0-\(end)/\(total)",
+                                    data: Data(repeating: 0, count: end + 1), exceededLimit: false),
+                expected: .fileSizeMismatch(actual: Int64(total))
+            )
+        }
+        try await assertRangeError(
+            HTTPRangeLoadResult(statusCode: 416, contentRange: "bytes */128", data: Data(), exceededLimit: false),
+            offset: 256, expected: .fileSizeMismatch(actual: 128)
+        )
+        try await assertRangeError(
+            HTTPRangeLoadResult(statusCode: 416, contentRange: "bytes */1024", data: Data(), exceededLimit: false),
+            offset: 256, expected: .unexpectedStatus(416)
+        )
+    }
+
+    private func assertRangeError(
+        _ result: HTTPRangeLoadResult, offset: Int64 = 0, expected: HTTPRandomAccessByteSourceError
+    ) async throws {
+        let source = try HTTPRandomAccessByteSource(
+            baseRequest: URLRequest(url: URL(string: "https://example.invalid/rest/stream")!),
+            length: 1_024, loader: FixedRangeResult(result), chunkSize: 256
+        )
+        do {
+            _ = try await detachedRead(source, offset: offset, count: 1)
+            XCTFail("Expected \(expected)")
+        } catch {
+            XCTAssertEqual(error as? HTTPRandomAccessByteSourceError, expected)
+        }
+        XCTAssertEqual(source.statistics.rangeRequestCount, 1)
     }
 
     private func makeSource(
         loader: RangeLoaderStub,
-        maximumNetworkByteCount: Int64 = .max
+        maximumNetworkByteCount: Int64 = .max,
+        retrySleeper: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) throws -> HTTPRandomAccessByteSource {
         try HTTPRandomAccessByteSource(
             baseRequest: URLRequest(
@@ -167,7 +320,8 @@ final class HTTPRandomAccessByteSourceTests: XCTestCase {
             loader: loader,
             chunkSize: 256,
             maximumCachedChunkCount: 2,
-            maximumNetworkByteCount: maximumNetworkByteCount
+            maximumNetworkByteCount: maximumNetworkByteCount,
+            retrySleeper: retrySleeper
         )
     }
 
@@ -186,6 +340,14 @@ final class HTTPRandomAccessByteSourceTests: XCTestCase {
     }
 }
 
+private nonisolated struct FixedRangeResult: HTTPRangeLoading {
+    let result: HTTPRangeLoadResult
+
+    init(_ result: HTTPRangeLoadResult) { self.result = result }
+
+    func load(request: URLRequest, start: Int64, end: Int64) async throws -> HTTPRangeLoadResult { result }
+}
+
 private func detachedRead(
     _ source: HTTPRandomAccessByteSource,
     offset: Int64,
@@ -197,19 +359,27 @@ private func detachedRead(
 }
 
 private actor RangeLoaderStub: HTTPRangeLoading {
+    enum Outcome: Sendable {
+        case networkError(URLError.Code)
+        case status(Int)
+    }
+
     private let length: Int64
     private let delayNanoseconds: UInt64
     private let contentRangeOffset: Int64
+    private var outcomes: [Outcome]
     private var requests = [(Int64, Int64)]()
 
     init(
         length: Int64,
         delayNanoseconds: UInt64 = 0,
-        contentRangeOffset: Int64 = 0
+        contentRangeOffset: Int64 = 0,
+        outcomes: [Outcome] = []
     ) {
         self.length = length
         self.delayNanoseconds = delayNanoseconds
         self.contentRangeOffset = contentRangeOffset
+        self.outcomes = outcomes
     }
 
     func load(
@@ -220,6 +390,14 @@ private actor RangeLoaderStub: HTTPRangeLoading {
         requests.append((start, end))
         if delayNanoseconds > 0 {
             try await Task.sleep(nanoseconds: delayNanoseconds)
+        }
+        if !outcomes.isEmpty {
+            switch outcomes.removeFirst() {
+            case .networkError(let code):
+                throw URLError(code)
+            case .status(let status):
+                return HTTPRangeLoadResult(statusCode: status, contentRange: nil, data: Data(), exceededLimit: false)
+            }
         }
         let data = Data(
             (start...end).map { UInt8(Int($0) % 251) }
@@ -235,5 +413,13 @@ private actor RangeLoaderStub: HTTPRangeLoading {
     func requestCount() -> Int {
         requests.count
     }
+}
+
+private actor RangeBackoffProbe {
+    private(set) var delays: [Duration] = []
+    private(set) var wasCancelled = false
+
+    func record(_ delay: Duration) { delays.append(delay) }
+    func recordCancellation() { wasCancelled = true }
 }
 #endif

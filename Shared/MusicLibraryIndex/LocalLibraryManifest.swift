@@ -72,6 +72,11 @@ nonisolated struct LocalLibraryManifestTrack: Codable, Sendable {
 enum LocalLibraryManifestLoader {
     nonisolated static let fileName = "library.json"
 
+    private nonisolated struct AlbumIdentity: Hashable {
+        let folderPath: String
+        let releaseMBID: String
+    }
+
     nonisolated static func load(
         from rootURL: URL
     ) async throws -> LocalLibraryManifestSnapshot {
@@ -91,37 +96,51 @@ enum LocalLibraryManifestLoader {
         )
 
         var files: [ScannedAudioFile] = []
+        var fileIndicesByPath: [String: Int] = [:]
+        var albumIdentities = Set<AlbumIdentity>()
         for album in albums {
+            albumIdentities.insert(AlbumIdentity(
+                folderPath: album.folderPath == "." ? "" : album.folderPath,
+                releaseMBID: album.albumMBID.lowercased()
+            ))
             for track in album.tracks {
                 let relativePath = try validatedRelativePath(
                     folderPath: album.folderPath,
                     filename: track.filename
                 )
-                files.append(
-                    ScannedAudioFile(
-                        relativePath: relativePath,
-                        fileSize: track.fileSize ?? 0,
-                        modificationDate: modificationDate(track.modifiedAt),
-                        title: track.title ?? URL(fileURLWithPath: track.filename)
-                            .deletingPathExtension().lastPathComponent,
-                        artist: album.artistName ?? "",
-                        albumTitle: album.albumName ?? "",
-                        releaseMBID: album.albumMBID,
-                        recordingMBID: track.trackMBID,
-                        releaseTrackMBID: track.releaseTrackMBID,
-                        releaseYear: album.releaseYear,
-                        country: album.country,
-                        label: album.label,
-                        mediaFormat: album.mediaFormat,
-                        codec: track.codec ?? URL(fileURLWithPath: track.filename)
-                            .pathExtension.uppercased(),
-                        bitDepth: track.bitDepth,
-                        sampleRate: track.sampleRate ?? 0,
-                        bitrate: track.bitrate,
-                        channelCount: track.channels ?? 0,
-                        duration: nil
-                    )
+                let file = ScannedAudioFile(
+                    relativePath: relativePath,
+                    fileSize: track.fileSize ?? 0,
+                    modificationDate: modificationDate(track.modifiedAt),
+                    title: track.title ?? URL(fileURLWithPath: track.filename)
+                        .deletingPathExtension().lastPathComponent,
+                    artist: album.artistName ?? "",
+                    albumTitle: album.albumName ?? "",
+                    releaseMBID: album.albumMBID,
+                    recordingMBID: track.trackMBID,
+                    releaseTrackMBID: track.releaseTrackMBID,
+                    releaseYear: album.releaseYear,
+                    country: album.country,
+                    label: album.label,
+                    mediaFormat: album.mediaFormat,
+                    codec: track.codec ?? URL(fileURLWithPath: track.filename)
+                        .pathExtension.uppercased(),
+                    bitDepth: track.bitDepth,
+                    sampleRate: track.sampleRate ?? 0,
+                    bitrate: track.bitrate,
+                    channelCount: track.channels ?? 0,
+                    duration: nil
                 )
+                if let existing = fileIndicesByPath[relativePath] {
+                    guard files[existing] == file else {
+                        throw MusicLibraryIndexError(
+                            "library.json contains conflicting entries for the same audio file. Regenerate the library index and try again."
+                        )
+                    }
+                    continue
+                }
+                fileIndicesByPath[relativePath] = files.count
+                files.append(file)
             }
         }
         let totalAlbumCount = albums
@@ -129,7 +148,7 @@ enum LocalLibraryManifestLoader {
             .max()
         return LocalLibraryManifestSnapshot(
             files: files,
-            identifiedAlbumCount: albums.count,
+            identifiedAlbumCount: albumIdentities.count,
             totalAlbumCount: totalAlbumCount
         )
     }

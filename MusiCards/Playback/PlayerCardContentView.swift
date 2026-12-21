@@ -125,6 +125,14 @@ struct PlayerCardContentView: View {
                         .padding(.bottom, 6)
                 }
 
+                if case .failed(let failure) = controller.status {
+                    Text(failure.message)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .multilineTextAlignment(.center)
+                        .padding(.bottom, 6)
+                }
+
                 CollapsedPlayerBar(
                     controller: controller,
                     contentInset: 0,

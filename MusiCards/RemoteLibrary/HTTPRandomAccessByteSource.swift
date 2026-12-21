@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 nonisolated struct NavidromeHTTPContentRange: Equatable, Sendable {
     let start: Int64
@@ -31,6 +32,14 @@ nonisolated struct NavidromeHTTPContentRange: Equatable, Sendable {
         if let total, total <= end { return nil }
         return Self(start: start, end: end, total: total)
     }
+
+    static func unsatisfiedLength(_ value: String?) -> Int64? {
+        guard let value,
+              value.lowercased().hasPrefix("bytes */"),
+              let length = Int64(value.dropFirst("bytes */".count)),
+              length >= 0 else { return nil }
+        return length
+    }
 }
 
 nonisolated struct HTTPRangeLoadResult: Sendable {
@@ -38,6 +47,7 @@ nonisolated struct HTTPRangeLoadResult: Sendable {
     let contentRange: String?
     let data: Data
     let exceededLimit: Bool
+    var mimeType: String? = nil
 }
 
 nonisolated protocol HTTPRangeLoading: Sendable {
@@ -48,13 +58,21 @@ nonisolated protocol HTTPRangeLoading: Sendable {
     ) async throws -> HTTPRangeLoadResult
 }
 
-nonisolated final class URLSessionHTTPRangeLoader: HTTPRangeLoading,
-    @unchecked Sendable
-{
+nonisolated final class URLSessionHTTPRangeLoader: HTTPRangeLoading {
+    static let shared = URLSessionHTTPRangeLoader()
+
+    private let delegate = RangeSessionDelegate()
     private let session: URLSession
 
-    init(session: URLSession? = nil) {
-        self.session = session ?? URLSession(configuration: .ephemeral)
+    private init() {
+        let configuration = URLSessionConfiguration.ephemeral
+        // Share connections without carrying authentication or cached data
+        // from one song or Navidrome profile into another request.
+        configuration.httpShouldSetCookies = false
+        configuration.httpCookieStorage = nil
+        configuration.urlCredentialStorage = nil
+        configuration.urlCache = nil
+        session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
     }
 
     func load(
@@ -62,40 +80,121 @@ nonisolated final class URLSessionHTTPRangeLoader: HTTPRangeLoading,
         start: Int64,
         end: Int64
     ) async throws -> HTTPRangeLoadResult {
+        try Task.checkCancellation()
         var request = baseRequest
         request.setValue(
             "bytes=\(start)-\(end)",
             forHTTPHeaderField: "Range"
         )
         request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.timeoutInterval = min(request.timeoutInterval, 5)
 
-        let (bytes, response) = try await session.bytes(for: request, delegate: NavidromeRedirectPolicy())
-        defer { bytes.task.cancel() }
-        guard let response = response as? HTTPURLResponse else {
-            throw HTTPRandomAccessByteSourceError.invalidHTTPResponse
+        let task = session.dataTask(with: request)
+        let captureLimit = Int(end - start + 1) + 1
+        let result = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                delegate.register(task, captureLimit: captureLimit, continuation: continuation)
+                // Cancellation can arrive before the suspended task is registered.
+                if Task.isCancelled {
+                    task.cancel()
+                } else {
+                    task.resume()
+                }
+            }
+        } onCancel: { [delegate] in
+            delegate.cancelIfRegistered(task)
+        }
+        try Task.checkCancellation()
+        return result
+    }
+}
+
+private nonisolated final class RangeSessionDelegate: NSObject, URLSessionDataDelegate, Sendable {
+    private struct Read: Sendable {
+        let captureLimit: Int
+        let continuation: CheckedContinuation<HTTPRangeLoadResult, any Error>
+        var response: HTTPURLResponse?
+        var data = Data()
+
+        mutating func append(_ block: Data) -> Bool {
+            data.append(block.prefix(captureLimit - data.count))
+            return data.count == captureLimit
         }
 
-        let expectedCount = Int(end - start + 1)
-        let captureLimit = expectedCount + 1
-        var data = Data()
-        data.reserveCapacity(captureLimit)
-        for try await byte in bytes {
-            try Task.checkCancellation()
-            data.append(byte)
-            if data.count >= captureLimit {
-                bytes.task.cancel()
-                break
+        func complete(error: (any Error)? = nil) {
+            if let error {
+                continuation.resume(throwing: error)
+            } else if let response {
+                continuation.resume(returning: HTTPRangeLoadResult(
+                    statusCode: response.statusCode,
+                    contentRange: response.value(forHTTPHeaderField: "Content-Range"),
+                    data: data,
+                    exceededLimit: data.count == captureLimit,
+                    mimeType: response.mimeType
+                ))
+            } else {
+                continuation.resume(throwing: HTTPRandomAccessByteSourceError.invalidHTTPResponse)
             }
         }
+    }
 
-        return HTTPRangeLoadResult(
-            statusCode: response.statusCode,
-            contentRange: response.value(
-                forHTTPHeaderField: "Content-Range"
-            ),
-            data: data,
-            exceededLimit: data.count > expectedCount
-        )
+    private let reads = OSAllocatedUnfairLock(initialState: [Int: Read]())
+
+    func register(
+        _ task: URLSessionDataTask,
+        captureLimit: Int,
+        continuation: CheckedContinuation<HTTPRangeLoadResult, any Error>
+    ) {
+        reads.withLock { $0[task.taskIdentifier] = Read(captureLimit: captureLimit, continuation: continuation) }
+    }
+
+    func cancelIfRegistered(_ task: URLSessionDataTask) {
+        if reads.withLock({ $0[task.taskIdentifier] != nil }) {
+            task.cancel()
+        }
+    }
+
+    func urlSession(
+        _ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+        completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void
+    ) {
+        let id = dataTask.taskIdentifier
+        guard let response = response as? HTTPURLResponse else {
+            reads.withLock { $0.removeValue(forKey: id) }?.complete(
+                error: HTTPRandomAccessByteSourceError.invalidHTTPResponse
+            )
+            completionHandler(.cancel)
+            return
+        }
+        reads.withLock { $0[id]?.response = response }
+        completionHandler(.allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        let id = dataTask.taskIdentifier
+        let oversizedRead = reads.withLock { reads -> Read? in
+            // Keep one extra byte to distinguish oversized and exact-size responses.
+            guard reads[id]?.append(data) == true else { return nil }
+            return reads.removeValue(forKey: id)
+        }
+        if let oversizedRead {
+            dataTask.cancel()
+            oversizedRead.complete()
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+        reads.withLock { $0.removeValue(forKey: task.taskIdentifier) }?.complete(error: error)
+    }
+
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+        completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        completionHandler(NavidromeRedirectPolicy.allowsRedirect(
+            from: task.originalRequest?.url, to: request.url
+        ) ? request : nil)
     }
 }
 
@@ -136,8 +235,12 @@ nonisolated enum HTTPRandomAccessByteSourceError:
     case invalidRead
     case invalidHTTPResponse
     case unexpectedStatus(Int)
+    case navidromeAPIError(code: Int?)
+    case rangeUnsupported
+    case fileSizeMismatch(actual: Int64)
     case invalidContentRange(String?)
     case unexpectedByteCount(expected: Int, actual: Int)
+    case connectionRetriesExhausted
     case networkLimitExceeded
     case cancelled
 
@@ -151,10 +254,31 @@ nonisolated enum HTTPRandomAccessByteSourceError:
             "The remote media request did not return an HTTP response."
         case .unexpectedStatus(let status):
             "The remote server returned HTTP status \(status) for a byte range."
+        case .navidromeAPIError(let code):
+            switch code {
+            case 40:
+                "The Navidrome API rejected the account credentials. Check the connection in Source."
+            case 41, 42:
+                "The Navidrome API does not accept this connection’s authentication method."
+            case 50:
+                "The Navidrome API denied access to this track."
+            case 70:
+                "The Navidrome API could not find this track."
+            case .some(let code):
+                "The Navidrome API refused to stream this track (error \(code))."
+            case nil:
+                "The Navidrome API returned an error instead of audio."
+            }
+        case .rangeUnsupported:
+            "The Navidrome server or its proxy did not honor the HTTP Range request required for playback."
+        case .fileSizeMismatch:
+            "The audio file size on Navidrome differs from the song’s catalog entry. Press Play to retry. If the problem persists, rescan the track in Navidrome."
         case .invalidContentRange:
             "The remote server returned a mismatched Content-Range."
         case .unexpectedByteCount(let expected, let actual):
             "The remote byte range returned \(actual) bytes instead of \(expected)."
+        case .connectionRetriesExhausted:
+            "Could not read audio from Navidrome after several attempts. Check your connection and press Play to try again."
         case .networkLimitExceeded:
             "Remote seeking exceeded its bounded network-read limit."
         case .cancelled:
@@ -167,10 +291,12 @@ nonisolated enum HTTPRandomAccessByteSourceError:
 /// resource. Its synchronous read API is suitable for AudioFile callbacks;
 /// network work is performed by coalesced asynchronous chunk loads.
 nonisolated final class HTTPRandomAccessByteSource: @unchecked Sendable {
+    private static let retryDelays: [Duration] = [.milliseconds(250), .milliseconds(750)]
     let length: Int64
 
     private let baseRequest: URLRequest
     private let loader: any HTTPRangeLoading
+    private let retrySleeper: @Sendable (Duration) async throws -> Void
     private let chunkSize: Int64
     private let maximumCachedChunkCount: Int
     private let maximumNetworkByteCount: Int64
@@ -181,6 +307,7 @@ nonisolated final class HTTPRandomAccessByteSource: @unchecked Sendable {
     private var isCancelled = false
     private var rangeRequestCount = 0
     private var networkByteCount: Int64 = 0
+    private var networkBudgetBytesUsed: Int64 = 0
     private var reservedNetworkByteCount: Int64 = 0
     private var temporaryNetworkByteLimit: Int64?
     private var trace = [HTTPRangeAccessTrace]()
@@ -194,10 +321,11 @@ nonisolated final class HTTPRandomAccessByteSource: @unchecked Sendable {
     init(
         baseRequest: URLRequest,
         length: Int64,
-        loader: any HTTPRangeLoading = URLSessionHTTPRangeLoader(),
+        loader: any HTTPRangeLoading = URLSessionHTTPRangeLoader.shared,
         chunkSize: Int64 = 256 * 1_024,
         maximumCachedChunkCount: Int = 32,
-        maximumNetworkByteCount: Int64 = .max
+        maximumNetworkByteCount: Int64 = .max,
+        retrySleeper: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) throws {
         guard length > 0,
               chunkSize > 0,
@@ -208,6 +336,7 @@ nonisolated final class HTTPRandomAccessByteSource: @unchecked Sendable {
         self.baseRequest = baseRequest
         self.length = length
         self.loader = loader
+        self.retrySleeper = retrySleeper
         self.chunkSize = chunkSize
         self.maximumCachedChunkCount = maximumCachedChunkCount
         self.maximumNetworkByteCount = maximumNetworkByteCount
@@ -300,7 +429,7 @@ nonisolated final class HTTPRandomAccessByteSource: @unchecked Sendable {
 
     func beginTemporaryNetworkBudget(additionalBytes: Int64) {
         condition.withLock {
-            temporaryNetworkByteLimit = networkByteCount
+            temporaryNetworkByteLimit = networkBudgetBytesUsed
                 + reservedNetworkByteCount
                 + max(additionalBytes, 0)
         }
@@ -327,49 +456,22 @@ nonisolated final class HTTPRandomAccessByteSource: @unchecked Sendable {
         }
 
         let end = min(start + chunkSize, length) - 1
-        let requestedByteCount = end - start + 1
-        let projectedNetworkBytes = networkByteCount
-            + reservedNetworkByteCount
-            + requestedByteCount
-        guard projectedNetworkBytes <= maximumNetworkByteCount,
-              temporaryNetworkByteLimit.map({
-                  projectedNetworkBytes <= $0
-              }) ?? true else {
-            condition.unlock()
-            throw HTTPRandomAccessByteSourceError.networkLimitExceeded
-        }
         let load = ChunkLoad()
         let startedAt = DispatchTime.now().uptimeNanoseconds
         inFlightLoads[start] = load
-        reservedNetworkByteCount += requestedByteCount
         condition.unlock()
 
         load.start { [weak self] in
             guard let self else {
                 throw HTTPRandomAccessByteSourceError.cancelled
             }
-            return try await self.loader.load(
-                request: self.baseRequest,
-                start: start,
-                end: end
-            )
-        } completion: { [weak self, weak load] transportResult in
+            return try await self.loadWithRetries(start: start, end: end)
+        } completion: { [weak self, weak load] dataResult in
             guard let self, let load else { return }
-            let dataResult = transportResult.flatMap { result in
-                Result {
-                    try self.validatedData(
-                        result,
-                        requestedStart: start,
-                        requestedEnd: end
-                    )
-                }
-            }
             self.completeLoad(
                 start: start,
-                end: end,
                 load: load,
                 dataResult: dataResult,
-                transportResult: try? transportResult.get(),
                 durationMilliseconds: Double(
                     DispatchTime.now().uptimeNanoseconds - startedAt
                 ) / 1_000_000
@@ -378,27 +480,115 @@ nonisolated final class HTTPRandomAccessByteSource: @unchecked Sendable {
         return try load.wait()
     }
 
+    private func loadWithRetries(start: Int64, end: Int64) async throws -> Data {
+        var delays = Self.retryDelays.makeIterator()
+        while true {
+            try Task.checkCancellation()
+            do {
+                return try await loadAttempt(start: start, end: end)
+            } catch {
+                try Task.checkCancellation()
+                guard Self.isRetryable(error) else { throw error }
+                guard let delay = delays.next() else {
+                    throw HTTPRandomAccessByteSourceError.connectionRetriesExhausted
+                }
+                try await retrySleeper(delay)
+            }
+        }
+    }
+
+    private func loadAttempt(start: Int64, end: Int64) async throws -> Data {
+        let requestedBytes = end - start + 1
+        try condition.withLock {
+            guard !isCancelled else { throw HTTPRandomAccessByteSourceError.cancelled }
+            let limit = min(maximumNetworkByteCount, temporaryNetworkByteLimit ?? .max)
+            let remaining = limit - networkBudgetBytesUsed
+            guard reservedNetworkByteCount <= remaining,
+                  requestedBytes <= remaining - reservedNetworkByteCount else {
+                throw HTTPRandomAccessByteSourceError.networkLimitExceeded
+            }
+            reservedNetworkByteCount += requestedBytes
+        }
+
+        var response: HTTPRangeLoadResult?
+        defer { accountForAttempt(start: start, end: end, response: response) }
+        let result = try await loader.load(request: baseRequest, start: start, end: end)
+        response = result
+        try Task.checkCancellation()
+        return try validatedData(result, requestedStart: start, requestedEnd: end)
+    }
+
+    private static func isRetryable(_ error: Error) -> Bool {
+        if case .unexpectedStatus(let status) = error as? HTTPRandomAccessByteSourceError {
+            return status == 502 || status == 503 || status == 504
+        }
+        switch (error as? URLError)?.code {
+        case .timedOut, .networkConnectionLost, .notConnectedToInternet,
+             .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed:
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func accountForAttempt(start: Int64, end: Int64, response: HTTPRangeLoadResult?) {
+        condition.withLock {
+            let requestedBytes = end - start + 1
+            reservedNetworkByteCount -= requestedBytes
+            rangeRequestCount += 1
+            // A thrown transfer can have received partial data. Charge its
+            // reservation to the budget so retries cannot evade seek limits.
+            guard let response else {
+                networkBudgetBytesUsed += requestedBytes
+                return
+            }
+            let byteCount = response.data.count
+            networkBudgetBytesUsed += Int64(byteCount)
+            networkByteCount += Int64(byteCount)
+            if trace.count < 40 {
+                trace.append(HTTPRangeAccessTrace(
+                    start: start, end: end, statusCode: response.statusCode, byteCount: byteCount
+                ))
+            }
+        }
+    }
+
     private func validatedData(
         _ result: HTTPRangeLoadResult,
         requestedStart: Int64,
         requestedEnd: Int64
     ) throws -> Data {
-        guard result.statusCode == 206 else {
-            throw HTTPRandomAccessByteSourceError.unexpectedStatus(
-                result.statusCode
-            )
+        if result.statusCode == 200 || (400..<500).contains(result.statusCode),
+           let envelope = try? JSONDecoder().decode(OpenSubsonicSongEnvelope.self, from: result.data),
+           envelope.response.status == .failed {
+            throw HTTPRandomAccessByteSourceError.navidromeAPIError(code: envelope.response.error?.code)
         }
-        let contentRange = NavidromeHTTPContentRange.parse(
-            result.contentRange
-        )
-        guard contentRange?.start == requestedStart,
-              contentRange?.end == requestedEnd,
-              contentRange?.total == length else {
+        switch result.statusCode {
+        case 200:
+            if result.exceededLimit, result.mimeType?.lowercased() == "application/json" {
+                throw HTTPRandomAccessByteSourceError.navidromeAPIError(code: nil)
+            }
+            throw HTTPRandomAccessByteSourceError.rangeUnsupported
+        case 416:
+            if let total = NavidromeHTTPContentRange.unsatisfiedLength(result.contentRange),
+               total <= requestedStart, total != length {
+                throw HTTPRandomAccessByteSourceError.fileSizeMismatch(actual: total)
+            }
+            throw HTTPRandomAccessByteSourceError.unexpectedStatus(416)
+        case 206:
+            break
+        default:
+            throw HTTPRandomAccessByteSourceError.unexpectedStatus(result.statusCode)
+        }
+        guard let contentRange = NavidromeHTTPContentRange.parse(result.contentRange),
+              let total = contentRange.total,
+              contentRange.start == requestedStart,
+              contentRange.end == min(requestedEnd, total - 1) else {
             throw HTTPRandomAccessByteSourceError.invalidContentRange(
                 result.contentRange
             )
         }
-        let expectedCount = Int(requestedEnd - requestedStart + 1)
+        let expectedCount = Int(contentRange.end - requestedStart + 1)
         guard !result.exceededLimit,
               result.data.count == expectedCount else {
             throw HTTPRandomAccessByteSourceError.unexpectedByteCount(
@@ -406,15 +596,16 @@ nonisolated final class HTTPRandomAccessByteSource: @unchecked Sendable {
                 actual: result.data.count
             )
         }
+        guard total == length else {
+            throw HTTPRandomAccessByteSourceError.fileSizeMismatch(actual: total)
+        }
         return result.data
     }
 
     private func completeLoad(
         start: Int64,
-        end: Int64,
         load: ChunkLoad,
         dataResult: Result<Data, Error>,
-        transportResult: HTTPRangeLoadResult?,
         durationMilliseconds: Double
     ) {
         condition.lock()
@@ -435,24 +626,6 @@ nonisolated final class HTTPRandomAccessByteSource: @unchecked Sendable {
             qualityFailureCount += 1
         }
         inFlightLoads.removeValue(forKey: start)
-        reservedNetworkByteCount = max(
-            reservedNetworkByteCount - (end - start + 1),
-            0
-        )
-        if let transportResult {
-            rangeRequestCount += 1
-            networkByteCount += Int64(transportResult.data.count)
-            if trace.count < 40 {
-                trace.append(
-                    HTTPRangeAccessTrace(
-                        start: start,
-                        end: end,
-                        statusCode: transportResult.statusCode,
-                        byteCount: transportResult.data.count
-                    )
-                )
-            }
-        }
         if case .success(let data) = dataResult, !isCancelled {
             cachedChunks[start] = data
             touchCache(start)
@@ -488,7 +661,7 @@ nonisolated final class HTTPRandomAccessByteSource: @unchecked Sendable {
 
 private nonisolated final class ChunkLoad: @unchecked Sendable {
     typealias Completion = @Sendable (
-        Result<HTTPRangeLoadResult, Error>
+        Result<Data, Error>
     ) -> Void
 
     private let condition = NSCondition()
@@ -496,7 +669,7 @@ private nonisolated final class ChunkLoad: @unchecked Sendable {
     private var task: Task<Void, Never>?
 
     func start(
-        operation: @escaping @Sendable () async throws -> HTTPRangeLoadResult,
+        operation: @escaping @Sendable () async throws -> Data,
         completion: @escaping Completion
     ) {
         condition.lock()

@@ -85,6 +85,36 @@ final class LocalLibraryManifestTests: XCTestCase {
         XCTAssertThrowsError(try LocalLibraryManifestLoader.decode(data))
     }
 
+    func testImportCoalescesIdenticalAlbumAndTrackEntries() throws {
+        let track = #"{"filename":"song.flac","track_mbid":"recording","release_track_mbid":"occurrence"}"#
+        let otherTrack = #"{"filename":"second.flac","track_mbid":"recording","release_track_mbid":"other-occurrence"}"#
+        let album = """
+        {"album_mbid":"release","folder_path":"Album","library_album_count":8,
+         "tracks":[\(track),\(track),\(otherTrack)]}
+        """
+        let snapshot = try LocalLibraryManifestLoader.decode(Data("[\(album),\(album)]".utf8))
+
+        XCTAssertEqual(snapshot.identifiedAlbumCount, 1)
+        XCTAssertEqual(snapshot.totalAlbumCount, 8)
+        XCTAssertEqual(snapshot.files.map(\.relativePath), ["Album/song.flac", "Album/second.flac"])
+        XCTAssertEqual(snapshot.files.map(\.releaseTrackMBID), ["occurrence", "other-occurrence"])
+    }
+
+    func testImportRejectsConflictingEntriesForOnePath() {
+        let data = Data("""
+        [
+          {"album_mbid":"first-release","folder_path":".",
+           "tracks":[{"filename":"song.flac","track_mbid":"first-recording"}]},
+          {"album_mbid":"second-release","folder_path":"",
+           "tracks":[{"filename":"song.flac","track_mbid":"second-recording"}]}
+        ]
+        """.utf8)
+
+        XCTAssertThrowsError(try LocalLibraryManifestLoader.decode(data)) {
+            XCTAssertTrue($0.localizedDescription.contains("conflicting entries"))
+        }
+    }
+
     func testPythonAndSwiftIndexVersionsStayInSync() throws {
         let projectRoot = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()

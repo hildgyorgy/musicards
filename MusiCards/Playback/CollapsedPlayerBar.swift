@@ -97,15 +97,21 @@ struct CollapsedPlayerBar: View {
                 }
 
                 if !isPlaceholder && showsOutputStatus {
-                    Text("→ \(controller.outputDisplayName)")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .frame(height: metadataRowHeight)
-                        .accessibilityLabel(
-                            "Output: \(controller.outputDisplayName)"
-                        )
+                    Group {
+                        if case .failed(let failure) = controller.status {
+                            Text("Playback interrupted · Open Player")
+                                .foregroundStyle(.red)
+                                .accessibilityLabel(failure.message)
+                        } else {
+                            Text("→ \(controller.outputDisplayName)")
+                                .foregroundStyle(.secondary)
+                                .accessibilityLabel("Output: \(controller.outputDisplayName)")
+                        }
+                    }
+                    .font(.caption2)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(height: metadataRowHeight)
                 } else if !isPlaceholder && !showsOutputStatus && !reduceMotion && !usesSideSignalMeter,
                           controller.externalOutputDisplayName == nil,
                           let levels = controller.signalLevels {

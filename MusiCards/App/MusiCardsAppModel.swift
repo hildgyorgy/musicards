@@ -273,7 +273,7 @@ final class MusiCardsAppModel: ObservableObject {
         self.endpointObservation = navidromeConnection.$endpointState
             .removeDuplicates()
             .sink { [weak playbackController, weak navidromeConnection] state in
-                guard state == .local || state == .remote || state == .unavailable else { return }
+                guard state == .local || state == .remote || state.failure != nil else { return }
                 Task { @MainActor [weak playbackController, weak navidromeConnection] in
                     await Task.yield()
                     guard let playbackController, let navidromeConnection,

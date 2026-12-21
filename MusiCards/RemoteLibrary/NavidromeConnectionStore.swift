@@ -3,7 +3,13 @@ import Foundation
 import OSLog
 
 nonisolated enum NavidromeEndpointState: Equatable, Sendable {
-    case notConfigured, checking, local, remote, unavailable
+    case notConfigured, checking, local, remote
+    case unavailable(NavidromeConnectionStoreError)
+
+    var failure: NavidromeConnectionStoreError? {
+        guard case .unavailable(let error) = self else { return nil }
+        return error
+    }
 }
 
 @MainActor
@@ -105,7 +111,7 @@ final class NavidromeConnectionStore: ObservableObject {
 
     private let defaults: UserDefaults
     private let credentialStore: any NavidromeCredentialStoring
-    private let client: any NavidromeIdentifying
+    private let verificationClient: any NavidromeIdentifying
     private let reachabilityClient: any NavidromeIdentifying
     private let storageKey = "NavidromeServerConnection.v1"
     private let profilesStorageKey = "NavidromeConnectionProfiles.v1"
@@ -122,19 +128,20 @@ final class NavidromeConnectionStore: ObservableObject {
     init(
         defaults: UserDefaults = .standard,
         credentialStore: any NavidromeCredentialStoring = NavidromeCredentialStore(),
-        client: any NavidromeIdentifying = OpenSubsonicClient(),
+        client: (any NavidromeIdentifying)? = nil,
         reachabilityClient: (any NavidromeIdentifying)? = nil
     ) {
         self.defaults = defaults
         self.credentialStore = credentialStore
-        self.client = client
 
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 2.5
         configuration.timeoutIntervalForResource = 4
-        self.reachabilityClient = reachabilityClient ?? OpenSubsonicClient(
+        let probeClient = OpenSubsonicClient(
             session: URLSession(configuration: configuration)
         )
+        self.verificationClient = client ?? probeClient
+        self.reachabilityClient = reachabilityClient ?? probeClient
         loadSavedConnection()
         loadConnectionProfiles()
     }
@@ -363,58 +370,24 @@ final class NavidromeConnectionStore: ObservableObject {
                 throw NavidromeConnectionStoreError.passwordRequired
             }
 
-            let configuredAddresses = [verifiedHomeURL, verifiedRemoteURL]
-                .compactMap { $0 }
-            var verifiedEndpoints: [(URL, NavidromeServerIdentity)] = []
-            var firstVerificationError: Error?
-            for address in configuredAddresses {
-                let profile = makeProfile(
-                    id: profileID,
-                    name: name,
-                    baseURL: address,
-                    username: trimmedUsername
-                )
-                do {
-                    let endpointIdentity = try await client.identifyNavidrome(
-                        profile: profile,
-                        password: connectionPassword,
-                        allowsInsecureLocalHTTP: address.scheme?.lowercased() == "http"
-                    )
-                    try Task.checkCancellation()
-                    guard pendingVerificationID == verificationID else { return }
-                    verifiedEndpoints.append((address, endpointIdentity))
-                } catch {
-                    guard pendingVerificationID == verificationID,
-                          !Task.isCancelled else { return }
-                    if firstVerificationError == nil {
-                        firstVerificationError = error
-                    }
-                    Self.logger.notice(
-                        "Navidrome endpoint verification failed host=\(address.host ?? "unknown", privacy: .private) error=\(error.localizedDescription, privacy: .private)"
-                    )
-                }
+            let candidates = [verifiedHomeURL, verifiedRemoteURL].compactMap { $0 }.map { address in
+                makeProfile(id: profileID, name: name, baseURL: address, username: trimmedUsername)
             }
+            let results = await Self.probeInParallel(candidates, password: connectionPassword, client: verificationClient)
 
             try Task.checkCancellation()
             guard pendingVerificationID == verificationID else { return }
-            guard let firstVerifiedEndpoint = verifiedEndpoints.first else {
-                throw firstVerificationError
-                    ?? NavidromeConnectionStoreError.addressRequired
+            let verifiedEndpoints = zip(candidates, results).compactMap { profile, result in
+                (try? result.get()).map { (profile, $0) }
             }
-            guard verifiedEndpoints.dropFirst().allSatisfy({
-                $0.1 == firstVerifiedEndpoint.1
-            }) else {
+            guard let (profile, verifiedIdentity) = verifiedEndpoints.first else {
+                if case .failure(let error)? = results.first { throw error }
+                throw NavidromeConnectionStoreError.addressRequired
+            }
+            guard verifiedEndpoints.dropFirst().allSatisfy({ $0.1 == verifiedIdentity }) else {
                 throw NavidromeConnectionStoreError.addressesDoNotMatch
             }
 
-            let activeURL = firstVerifiedEndpoint.0
-            let verifiedIdentity = firstVerifiedEndpoint.1
-            let profile = makeProfile(
-                id: profileID,
-                name: name,
-                baseURL: activeURL,
-                username: trimmedUsername
-            )
             let connection = PersistedConnection(
                 profile: profile,
                 identity: verifiedIdentity,
@@ -426,15 +399,42 @@ final class NavidromeConnectionStore: ObservableObject {
             try activateVerifiedConnection(
                 connection,
                 password: connectionPassword,
-                allAddressesVerified: verifiedEndpoints.count == configuredAddresses.count
+                allAddressesVerified: verifiedEndpoints.count == candidates.count
             )
         } catch {
             guard pendingVerificationID == verificationID,
                   !Task.isCancelled else { return }
-            Self.logger.error(
-                "Navidrome connection could not be saved error=\(error.localizedDescription, privacy: .private)"
-            )
+            Self.logger.error("Navidrome connection could not be verified and saved")
             errorMessage = error.localizedDescription
+        }
+    }
+
+    private nonisolated static func probe(
+        _ profile: NavidromeServerProfile, password: String, client: any NavidromeIdentifying
+    ) async -> Result<NavidromeServerIdentity, Error> {
+        do {
+            try Task.checkCancellation()
+            return .success(try await client.identifyNavidrome(
+                profile: profile,
+                password: password,
+                allowsInsecureLocalHTTP: profile.baseURL.scheme?.lowercased() == "http"
+            ))
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    private nonisolated static func probeInParallel(
+        _ profiles: [NavidromeServerProfile], password: String, client: any NavidromeIdentifying
+    ) async -> [Result<NavidromeServerIdentity, Error>] {
+        await withTaskGroup(of: (Int, Result<NavidromeServerIdentity, Error>).self) { group in
+            for (index, profile) in profiles.enumerated() {
+                group.addTask { (index, await probe(profile, password: password, client: client)) }
+            }
+            // Return local then remote regardless of which request finishes first.
+            var results: [(Int, Result<NavidromeServerIdentity, Error>)] = []
+            for await result in group { results.append(result) }
+            return results.sorted { $0.0 < $1.0 }.map { $0.1 }
         }
     }
 
@@ -500,11 +500,9 @@ final class NavidromeConnectionStore: ObservableObject {
         guard let profile = savedProfile else {
             throw NavidromeConnectionStoreError.serverNotConfigured
         }
+        if let failure = endpointState.failure { throw failure }
         guard let password = try credentialStore.password(for: profile.id) else {
             throw NavidromeConnectionStoreError.passwordRequired
-        }
-        guard endpointState != .unavailable else {
-            throw NavidromeConnectionStoreError.serverUnavailable
         }
         return NavidromeCatalogCredentials(profile: profile, password: password)
     }
@@ -529,7 +527,7 @@ final class NavidromeConnectionStore: ObservableObject {
     /// Prefer HOME while it is reachable, otherwise use REMOTE. This is called
     /// when the app becomes active, so moving between home Wi-Fi and the road
     /// does not require changing the saved source.
-    func refreshReachableEndpoint(force: Bool = true) async {
+    func refreshReachableEndpoint(force: Bool = true, inParallel: Bool = false) async {
         if let reachabilityTask {
             await reachabilityTask.value
             return
@@ -545,7 +543,7 @@ final class NavidromeConnectionStore: ObservableObject {
         let generation = reachabilityGeneration
         let task = Task<Void, Never> { [weak self] in
             guard let self else { return }
-            await self.checkReachableEndpoint(generation: generation)
+            await self.checkReachableEndpoint(generation: generation, inParallel: inParallel)
         }
         reachabilityTask = task
         await task.value
@@ -563,7 +561,7 @@ final class NavidromeConnectionStore: ObservableObject {
             try Task.checkCancellation()
         } while endpointState == .checking && reachabilityTask != nil
         guard endpointState == .local || endpointState == .remote else {
-            throw NavidromeConnectionStoreError.serverUnavailable
+            throw endpointState.failure ?? NavidromeConnectionStoreError.serverUnavailable
         }
     }
 
@@ -575,13 +573,15 @@ final class NavidromeConnectionStore: ObservableObject {
         endpointState = savedProfile == nil ? .notConfigured : .checking
     }
 
-    private func checkReachableEndpoint(generation: UInt64) async {
-        guard let currentProfile = savedProfile,
-              let identity,
-              let connectionPassword = try? credentialStore.password(
-                  for: currentProfile.id
-              ) else {
-            endpointState = savedProfile == nil ? .notConfigured : .unavailable
+    private func checkReachableEndpoint(generation: UInt64, inParallel: Bool) async {
+        guard !Task.isCancelled, generation == reachabilityGeneration else { return }
+        guard let currentProfile = savedProfile, let identity else {
+            endpointState = .notConfigured
+            return
+        }
+        guard let connectionPassword = try? credentialStore.password(for: currentProfile.id) else {
+            endpointState = .unavailable(.passwordRequired)
+            lastReachabilityCheck = Date()
             return
         }
 
@@ -591,19 +591,25 @@ final class NavidromeConnectionStore: ObservableObject {
             endpointState = .checking
         }
 
-        for address in [homeBaseURL, remoteBaseURL].compactMap({ $0 }) {
-            let candidate = makeProfile(
+        let candidates = [homeBaseURL, remoteBaseURL].compactMap { $0 }.map { address in
+            makeProfile(
                 id: currentProfile.id,
                 name: currentProfile.name,
                 baseURL: address,
                 username: currentProfile.username
             )
+        }
+        let results = inParallel
+            ? await Self.probeInParallel(candidates, password: connectionPassword, client: reachabilityClient)
+            : nil
+        var failures: [NavidromeConnectionStoreError] = []
+        for (index, candidate) in candidates.enumerated() {
+            guard !Task.isCancelled, generation == reachabilityGeneration else { return }
             do {
-                _ = try await reachabilityClient.identifyNavidrome(
-                    profile: candidate,
-                    password: connectionPassword,
-                    allowsInsecureLocalHTTP: address.scheme?.lowercased() == "http"
-                )
+                let result = if let results { results[index] } else {
+                    await Self.probe(candidate, password: connectionPassword, client: reachabilityClient)
+                }
+                _ = try result.get()
                 guard !Task.isCancelled, generation == reachabilityGeneration,
                       savedProfile?.id == currentProfile.id else { return }
                 if candidate.baseURL != currentProfile.baseURL {
@@ -615,26 +621,42 @@ final class NavidromeConnectionStore: ObservableObject {
                     )
                     savedProfile = candidate
                 }
-                endpointState = address == homeBaseURL ? .local : .remote
+                endpointState = candidate.baseURL == homeBaseURL ? .local : .remote
                 lastReachabilityCheck = Date()
                 if candidate.baseURL != currentProfile.baseURL {
                     catalogConnectionRevision += 1
                 }
-                Self.logger.info(
-                    "Selected reachable Navidrome endpoint host=\(address.host ?? "unknown", privacy: .private)"
-                )
+                Self.logger.info("Selected reachable Navidrome endpoint")
                 return
             } catch {
-                guard !Task.isCancelled, generation == reachabilityGeneration else { return }
+                guard !Task.isCancelled, generation == reachabilityGeneration,
+                      savedProfile?.id == currentProfile.id else { return }
+                let failure = Self.reachabilityFailure(for: error)
+                failures.append(failure)
                 Self.logger.debug(
-                    "Navidrome endpoint is not reachable host=\(address.host ?? "unknown", privacy: .private) error=\(error.localizedDescription, privacy: .private)"
+                    "Navidrome reachability check failed: \(failure.localizedDescription, privacy: .public)"
                 )
-                continue
             }
         }
         guard !Task.isCancelled, generation == reachabilityGeneration else { return }
-        endpointState = .unavailable
+        // A responding endpoint gives a more useful diagnosis than an offline one.
+        let failure = [NavidromeConnectionStoreError.invalidCredentials, .unsupportedServer, .verificationFailed]
+            .first(where: failures.contains) ?? .serverUnavailable
+        endpointState = .unavailable(failure)
         lastReachabilityCheck = Date()
+    }
+
+    private static func reachabilityFailure(for error: Error) -> NavidromeConnectionStoreError {
+        if error is URLError { return .serverUnavailable }
+        switch error as? NavidromeConnectionError {
+        case .serverRejected(code: 40, message: _), .httpStatus(401):
+            return .invalidCredentials
+        case .notNavidrome, .openSubsonicRequired, .invalidResponse, .httpStatus(404),
+             .serverRejected(code: 20, message: _), .serverRejected(code: 30, message: _):
+            return .unsupportedServer
+        default:
+            return .verificationFailed
+        }
     }
 
     private func validatedHomeAddress(_ value: String) throws -> URL? {
@@ -792,6 +814,9 @@ nonisolated enum NavidromeConnectionStoreError: LocalizedError, Equatable, Senda
     case addressesDoNotMatch
     case localConnectionRequired
     case serverUnavailable
+    case invalidCredentials
+    case unsupportedServer
+    case verificationFailed
     case invalidSavedProfiles
 
     var errorDescription: String? {
@@ -809,7 +834,13 @@ nonisolated enum NavidromeConnectionStoreError: LocalizedError, Equatable, Senda
         case .localConnectionRequired:
             "UPnP playback requires an active local Navidrome connection. Choose System audio for remote playback."
         case .serverUnavailable:
-            "Neither Navidrome address is reachable. Check your network or VPN connection and try again."
+            "Could not reach Navidrome. Check your network or VPN connection and try again."
+        case .invalidCredentials:
+            "The saved Navidrome username or password was rejected. Update it in Source and reconnect."
+        case .unsupportedServer:
+            "This address did not identify a supported Navidrome server. Check the address and Navidrome version."
+        case .verificationFailed:
+            "Could not verify the Navidrome connection. Check the server address and your account’s access."
         }
     }
 }

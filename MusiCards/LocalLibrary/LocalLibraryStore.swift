@@ -20,6 +20,9 @@ final class LocalLibraryStore: ObservableObject {
     @Published private(set) var isScanning = false
     @Published private(set) var statusMessage: String?
     @Published private(set) var connectionErrorMessage: String?
+    #if os(macOS)
+    @Published private(set) var indexGenerationSummary: LocalLibraryManifestGenerationSummary?
+    #endif
     /// A readable label only; file access continues to use the original URL and bookmark.
     @Published private(set) var selectedFolderDisplayPath: String?
 
@@ -139,6 +142,7 @@ final class LocalLibraryStore: ObservableObject {
             let bookmark = try makeBookmark(for: url)
             isScanning = true
             connectionErrorMessage = nil
+            indexGenerationSummary = nil
             statusMessage = "Preparing music library…"
             Task {
                 await createIndexAndConnect(
@@ -422,6 +426,7 @@ final class LocalLibraryStore: ObservableObject {
             ) { [weak self] message in
                 self?.statusMessage = message
             }
+            indexGenerationSummary = generation
             var message = generation.indexWasUpdated
                 ? "Library index updated"
                 : "Library index is up to date"
@@ -450,13 +455,25 @@ final class LocalLibraryStore: ObservableObject {
         to rootID: String,
         replacing existingFiles: [LocalAudioFileRecord]
     ) {
-        let existingByPath = Dictionary(
-            uniqueKeysWithValues: existingFiles.map { ($0.relativePath, $0) }
-        )
+        var existingByPath: [String: LocalAudioFileRecord] = [:]
         let importedPaths = Set(scannedFiles.map(\.relativePath))
 
-        for record in existingFiles where !importedPaths.contains(record.relativePath) {
-            context.delete(record)
+        for record in existingFiles {
+            let path = record.relativePath
+            guard importedPaths.contains(path) else {
+                context.delete(record)
+                continue
+            }
+            if let duplicate = existingByPath[path] {
+                if record.id == LocalAudioFileRecord.makeID(rootID: rootID, relativePath: path) {
+                    context.delete(duplicate)
+                    existingByPath[path] = record
+                } else {
+                    context.delete(record)
+                }
+            } else {
+                existingByPath[path] = record
+            }
         }
         for scanned in scannedFiles {
             if let record = existingByPath[scanned.relativePath] {

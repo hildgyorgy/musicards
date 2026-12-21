@@ -7,7 +7,7 @@ import time
 
 
 SUPPORTED_EXTENSIONS = (".flac", ".m4a")
-INDEX_VERSION = 2
+INDEX_VERSION = 3
 
 
 def parse_arguments():
@@ -344,21 +344,34 @@ def load_existing_library(output_path):
             library = json.load(input_file)
         if not isinstance(library, list):
             raise ValueError("the top-level JSON value is not an array")
-        return {
-            album.get("folder_path"): album
-            for album in library
-            if isinstance(album, dict) and album.get("folder_path")
-        }
+        by_folder = {}
+        for album in library:
+            if isinstance(album, dict) and isinstance(album.get("folder_path"), str):
+                by_folder.setdefault(album["folder_path"], []).append(album)
+        return by_folder
     except Exception as error:
         print(f"⚠️ Existing index cannot be reused; rebuilding it ({error})")
         return {}
 
 
-def album_is_unchanged(album, folder_path, audio_files):
-    if album.get("index_version") != INDEX_VERSION:
-        return False
-    tracks = album.get("tracks")
-    if not isinstance(tracks, list) or len(tracks) != len(audio_files):
+def folder_is_unchanged(albums, folder_path, audio_files):
+    tracks = []
+    seen_releases = set()
+    for album in albums:
+        release_id = album.get("album_mbid")
+        album_tracks = album.get("tracks")
+        if (
+            album.get("index_version") != INDEX_VERSION
+            or not isinstance(release_id, str)
+            or not release_id.strip()
+            or release_id.lower() in seen_releases
+            or not isinstance(album_tracks, list)
+            or not album_tracks
+        ):
+            return False
+        seen_releases.add(release_id.lower())
+        tracks.extend(album_tracks)
+    if len(tracks) != len(audio_files):
         return False
     tracks_by_name = {
         track.get("filename"): track
@@ -372,7 +385,10 @@ def album_is_unchanged(album, folder_path, audio_files):
         track = tracks_by_name[filename]
         if "file_size" not in track or "modified_ns" not in track:
             return False
-        file_stat = os.stat(os.path.join(folder_path, filename))
+        try:
+            file_stat = os.stat(os.path.join(folder_path, filename))
+        except OSError:
+            return False
         if (
             track["file_size"] != file_stat.st_size
             or track["modified_ns"] != file_stat.st_mtime_ns
@@ -399,47 +415,41 @@ def main():
         )
         if not audio_files:
             continue
-        total_album_count += 1
-
         # JSON paths always use forward slashes so the web player and native
         # apps can resolve the same index on Windows, macOS and Linux.
         relative_path = os.path.relpath(root, music_dir).replace(os.sep, "/")
-        existing_album = existing_library.get(relative_path)
-        if existing_album and album_is_unchanged(existing_album, root, audio_files):
-            library.append(existing_album)
+        existing_albums = existing_library.get(relative_path, [])
+        if existing_albums and folder_is_unchanged(existing_albums, root, audio_files):
+            library.extend(sorted(existing_albums, key=lambda album: album["album_mbid"]))
+            total_album_count += len(existing_albums)
             print(
                 "♻️ Unchanged: "
-                f"{existing_album.get('artist_name') or '?'} - "
-                f"{existing_album.get('album_name') or os.path.basename(root)} "
-                f"({len(audio_files)} tracks)"
+                f"{relative_path} ({len(existing_albums)} releases, {len(audio_files)} tracks)"
             )
             continue
 
-        tracks = []
-        album_meta = None
+        releases = {}
 
         for audio_file in audio_files:
             file_path = os.path.join(root, audio_file)
             try:
                 metadata = read_metadata(file_path)
+                file_stat = os.stat(file_path)
             except Exception as error:
                 print(f"⚠️ Could not read, skipped: {file_path} ({error})")
                 continue
 
-            if album_meta is None:
-                album_meta = metadata
-            elif (
-                album_meta["album_mbid"]
-                and metadata["album_mbid"]
-                and album_meta["album_mbid"] != metadata["album_mbid"]
-            ):
+            release_id = (metadata["album_mbid"] or "").strip().lower()
+            if not release_id:
+                skipped_missing_release_mbid += 1
+                relative_file = os.path.relpath(file_path, music_dir).replace(os.sep, "/")
                 print(
-                    "⚠️ Skipped (Release MBID differs from its folder): "
-                    f"{file_path}"
+                    "⚠️ Skipped (Release MBID is missing): "
+                    f"{relative_file}"
                 )
                 continue
 
-            file_stat = os.stat(file_path)
+            _, tracks = releases.setdefault(release_id, (metadata, []))
             tracks.append({
                 "filename": metadata["filename"],
                 "title": metadata["title"],
@@ -458,34 +468,29 @@ def main():
                 ).isoformat().replace("+00:00", "Z"),
             })
 
-        if album_meta is None:
-            continue
-        if not album_meta["album_mbid"]:
-            print(f"⚠️ Skipped (Release MBID is missing): {root}")
-            skipped_missing_release_mbid += 1
-            continue
+        total_album_count += max(1, len(releases))
+        for release_id, (album_meta, tracks) in sorted(releases.items()):
+            album_name = album_meta["album_name"] or os.path.basename(root)
+            artist_name = album_meta["artist_name"] or os.path.basename(os.path.dirname(root))
 
-        album_name = album_meta["album_name"] or os.path.basename(root)
-        artist_name = album_meta["artist_name"] or os.path.basename(os.path.dirname(root))
+            if not album_meta["album_name"]:
+                print(f"⚠️ Album tag is missing; using the folder name: {root}")
+            if not album_meta["artist_name"]:
+                print(f"⚠️ Album Artist tag is missing; using the parent folder name: {root}")
 
-        if not album_meta["album_name"]:
-            print(f"⚠️ Album tag is missing; using the folder name: {root}")
-        if not album_meta["artist_name"]:
-            print(f"⚠️ Album Artist tag is missing; using the parent folder name: {root}")
-
-        library.append({
-            "index_version": INDEX_VERSION,
-            "album_name": album_name,
-            "artist_name": artist_name,
-            "album_mbid": album_meta["album_mbid"],
-            "release_year": album_meta["release_year"],
-            "country": album_meta["country"],
-            "label": album_meta["label"],
-            "media_format": album_meta["media_format"],
-            "folder_path": relative_path,
-            "tracks": tracks,
-        })
-        print(f"✅ Indexed: {artist_name} - {album_name} ({len(tracks)} tracks)")
+            library.append({
+                "index_version": INDEX_VERSION,
+                "album_name": album_name,
+                "artist_name": artist_name,
+                "album_mbid": release_id,
+                "release_year": album_meta["release_year"],
+                "country": album_meta["country"],
+                "label": album_meta["label"],
+                "media_format": album_meta["media_format"],
+                "folder_path": relative_path,
+                "tracks": tracks,
+            })
+            print(f"✅ Indexed: {artist_name} - {album_name} ({len(tracks)} tracks)")
 
     # Store the denominator of the MusicBrainz compatibility report alongside
     # every album. Older readers ignore the optional field; current MusiCards
@@ -509,7 +514,7 @@ def main():
     elapsed_seconds = time.perf_counter() - started_at
     print(f"\n🎉 SUCCESS! The library index has been created: {output_path}")
     if skipped_missing_release_mbid:
-        noun = "folder" if skipped_missing_release_mbid == 1 else "folders"
+        noun = "file" if skipped_missing_release_mbid == 1 else "files"
         print(
             f"⚠️ {skipped_missing_release_mbid} {noun} skipped "
             "because Release MBID is missing."

@@ -155,6 +155,7 @@ final class AudioUnitPlaybackCore {
     private(set) var preparationGeneration: UInt64 = 0
 
     private var preparingRemoteByteSource: HTTPRandomAccessByteSource?
+    private var remoteMetadataRefresh: Task<RemotePlaybackAsset?, Error>?
     private var progressTask: Task<Void, Never>?
     private var reportedUnderrunCount: UInt64 = 0
     private var minimumBufferedFrames: UInt64?
@@ -187,6 +188,7 @@ final class AudioUnitPlaybackCore {
         operations.reset()
         preparationGeneration &+= 1
         let generation = preparationGeneration
+        cancelRemotePreparation()
         beforeStopping()
         await stopPlayback()
         guard generation == preparationGeneration else {
@@ -214,43 +216,16 @@ final class AudioUnitPlaybackCore {
                 "Remote prepare started codecHint=\(asset.suffix ?? "unknown", privacy: .public)"
             )
             #endif
-            let byteSource = try asset.byteSourceProvider.makeByteSource()
-            preparingRemoteByteSource = byteSource
             do {
-                decodedPCM = try await Task.detached(
-                    priority: .userInitiated
-                ) {
-                    let isFLAC = asset.suffix?.lowercased() == "flac"
-                        || asset.contentType?.lowercased()
-                            .hasPrefix("audio/flac") == true
-                        || asset.contentType?.lowercased()
-                            .hasPrefix("audio/x-flac") == true
-#if DEBUG
-                    RemotePlaybackDiagnostics.logger.notice(
-                        "Remote decoder selection codec=\(isFLAC ? "FLAC" : "ALAC", privacy: .public) backend=\(isFLAC ? "libFLAC" : "ExtAudioFile", privacy: .public) seek=supported"
-                    )
-#endif
-                    if isFLAC {
-                        return try LibFLACRemoteAudioDecoder.decode(
-                            asset: asset,
-                            byteSource: byteSource
-                        )
-                    } else {
-                        return try RemoteAudioFileDecoder.decode(
-                            asset: asset,
-                            byteSource: byteSource
-                        )
-                    }
-                }.value
-            } catch {
-                if preparingRemoteByteSource === byteSource {
-                    preparingRemoteByteSource = nil
+                decodedPCM = try await decodeRemote(asset, generation: generation)
+            } catch HTTPRandomAccessByteSourceError.fileSizeMismatch(let reportedSize) {
+                try checkPreparation(generation)
+                guard let refreshed = try await refreshRemoteAsset(
+                    asset, reportedSize: reportedSize, generation: generation
+                ) else {
+                    throw HTTPRandomAccessByteSourceError.fileSizeMismatch(actual: reportedSize)
                 }
-                byteSource.cancel()
-                throw error
-            }
-            if preparingRemoteByteSource === byteSource {
-                preparingRemoteByteSource = nil
+                decodedPCM = try await decodeRemote(refreshed, generation: generation)
             }
 
         case .libraryAsset:
@@ -262,6 +237,78 @@ final class AudioUnitPlaybackCore {
             throw CancellationError()
         }
         return decodedPCM
+    }
+
+    private func checkPreparation(_ generation: UInt64) throws {
+        guard generation == preparationGeneration else { throw CancellationError() }
+        try Task.checkCancellation()
+    }
+
+    private func decodeRemote(_ asset: RemotePlaybackAsset, generation: UInt64) async throws -> DecodedPCM {
+        try checkPreparation(generation)
+        let byteSource = try asset.byteSourceProvider.makeByteSource()
+        preparingRemoteByteSource = byteSource
+        defer {
+            if preparingRemoteByteSource === byteSource { preparingRemoteByteSource = nil }
+        }
+        do {
+            return try await withTaskCancellationHandler {
+                try await Task.detached(priority: .userInitiated) {
+                    let isFLAC = asset.suffix?.lowercased() == "flac"
+                        || asset.contentType?.lowercased().hasPrefix("audio/flac") == true
+                        || asset.contentType?.lowercased().hasPrefix("audio/x-flac") == true
+                    #if DEBUG
+                    RemotePlaybackDiagnostics.logger.notice(
+                        "Remote decoder selection codec=\(isFLAC ? "FLAC" : "ALAC", privacy: .public) backend=\(isFLAC ? "libFLAC" : "ExtAudioFile", privacy: .public) seek=supported"
+                    )
+                    #endif
+                    if isFLAC {
+                        return try LibFLACRemoteAudioDecoder.decode(asset: asset, byteSource: byteSource)
+                    }
+                    return try RemoteAudioFileDecoder.decode(asset: asset, byteSource: byteSource)
+                }.value
+            } onCancel: {
+                byteSource.cancel()
+            }
+        } catch {
+            byteSource.cancel()
+            try checkPreparation(generation)
+            throw error
+        }
+    }
+
+    private func refreshRemoteAsset(
+        _ asset: RemotePlaybackAsset, reportedSize: Int64, generation: UInt64
+    ) async throws -> RemotePlaybackAsset? {
+        let task = Task {
+            try await asset.byteSourceProvider.refreshedAsset(reportedSize: reportedSize)
+        }
+        remoteMetadataRefresh = task
+        defer {
+            if generation == preparationGeneration { remoteMetadataRefresh = nil }
+        }
+        let result = await withTaskCancellationHandler {
+            await task.result
+        } onCancel: {
+            task.cancel()
+        }
+        try checkPreparation(generation)
+        switch result {
+        case .success(let refreshed):
+            return refreshed
+        case .failure(let error as HTTPRandomAccessByteSourceError):
+            if case .navidromeAPIError = error { throw error }
+            return nil
+        case .failure:
+            return nil
+        }
+    }
+
+    private func cancelRemotePreparation() {
+        preparingRemoteByteSource?.cancel()
+        preparingRemoteByteSource = nil
+        remoteMetadataRefresh?.cancel()
+        remoteMetadataRefresh = nil
     }
 
     func completePreparation(
@@ -308,8 +355,7 @@ final class AudioUnitPlaybackCore {
         operations.reset()
         preparationGeneration &+= 1
         let generation = preparationGeneration
-        preparingRemoteByteSource?.cancel()
-        preparingRemoteByteSource = nil
+        cancelRemotePreparation()
         beforeStopping()
         await stopPlayback()
         guard generation == preparationGeneration else { return }
@@ -441,7 +487,7 @@ final class AudioUnitPlaybackCore {
         progressTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 100_000_000)
-                guard let self, let decodedPCM = self.decodedPCM else {
+                guard !Task.isCancelled, let self, let decodedPCM = self.decodedPCM else {
                     return
                 }
 

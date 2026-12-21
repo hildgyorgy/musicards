@@ -9,18 +9,40 @@ import Foundation
 nonisolated struct LocalLibraryManifestGenerationSummary: Sendable {
     let indexedAlbumCount: Int
     let indexedTrackCount: Int
-    let skippedFolderCount: Int
+    let missingReleaseMBIDFolderCount: Int
+    let unreadableFolderCount: Int
+    let unreadableFilePaths: [String]
+    let missingReleaseMBIDFilePaths: [String]
     let indexWasUpdated: Bool
 
+    var skippedFolderCount: Int { missingReleaseMBIDFolderCount + unreadableFolderCount }
+    var totalAlbumCount: Int { indexedAlbumCount + skippedFolderCount }
+    var skippedFileCount: Int { unreadableFilePaths.count + missingReleaseMBIDFilePaths.count }
+
+    var unreadableFileWarning: String? {
+        let count = unreadableFilePaths.count
+        guard count > 0 else { return nil }
+        return "\(count) unreadable audio \(count == 1 ? "file" : "files") skipped"
+    }
+
     var warningMessage: String? {
-        guard skippedFolderCount > 0 else { return nil }
-        let noun = skippedFolderCount == 1 ? "folder" : "folders"
-        return "\(skippedFolderCount) \(noun) skipped · missing Release MBID"
+        var warnings: [String] = []
+        if let missingReleaseMBIDFileWarning { warnings.append(missingReleaseMBIDFileWarning) }
+        if let unreadableFileWarning { warnings.append(unreadableFileWarning) }
+        return warnings.isEmpty ? nil : warnings.joined(separator: " · ")
+    }
+
+    var missingReleaseMBIDFileWarning: String? {
+        let count = missingReleaseMBIDFilePaths.count
+        guard count > 0 else { return nil }
+        return "\(count) audio \(count == 1 ? "file" : "files") skipped: missing Release MBID"
     }
 }
 
 enum LocalLibraryManifestGenerator {
-    nonisolated static let currentIndexVersion = 2
+    // Older indexes can attribute an untagged file to another track's release.
+    // This revision invalidates that cache while retaining the same JSON fields.
+    nonisolated static let currentIndexVersion = 3
 
     nonisolated static func generate(
         in rootURL: URL,
@@ -32,43 +54,55 @@ enum LocalLibraryManifestGenerator {
         }.value
 
         let existingAlbums = loadExistingManifest(from: rootURL)
-        let existingByFolder = Dictionary(
-            uniqueKeysWithValues: existingAlbums.map { ($0.folderPath, $0) }
-        )
+        let existingByFolder = Dictionary(grouping: existingAlbums, by: \.folderPath)
         let groupedCandidates = Dictionary(grouping: candidates, by: folderPath)
         let folders = groupedCandidates.keys.sorted()
         var albums: [LocalLibraryManifestAlbum] = []
-        var skippedFolderCount = 0
+        var missingReleaseMBIDFolderCount = 0
+        var unreadableFolderCount = 0
+        var unreadableFilePaths: [String] = []
+        var missingReleaseMBIDFilePaths: [String] = []
 
         for (index, folder) in folders.enumerated() {
             try Task.checkCancellation()
             let folderCandidates = (groupedCandidates[folder] ?? [])
                 .sorted { $0.relativePath < $1.relativePath }
-            await progress("Indexing album \(index + 1) / \(folders.count)…")
+            await progress("Indexing folder \(index + 1) / \(folders.count)…")
 
-            if let existing = existingByFolder[folder],
-               isUnchanged(existing, candidates: folderCandidates) {
-                albums.append(existing)
+            if let cached = existingByFolder[folder], isUnchanged(cached, candidates: folderCandidates) {
+                albums.append(contentsOf: cached.sorted { $0.albumMBID < $1.albumMBID })
                 continue
             }
 
-            if let album = try await scanAlbum(
-                folderPath: folder,
-                candidates: folderCandidates
-            ) {
-                albums.append(album)
-            } else {
-                skippedFolderCount += 1
+            let scan = try await scanFiles(folderCandidates, maximumConcurrent: 4)
+            unreadableFilePaths.append(contentsOf: scan.unreadablePaths)
+            var filesByRelease: [String: [ScannedAudioFile]] = [:]
+            for file in scan.files {
+                let releaseMBID = file.releaseMBID?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                if let releaseMBID, !releaseMBID.isEmpty {
+                    filesByRelease[releaseMBID, default: []].append(file)
+                } else {
+                    missingReleaseMBIDFilePaths.append(file.relativePath)
+                }
+            }
+            if scan.files.isEmpty {
+                unreadableFolderCount += 1
+            } else if filesByRelease.isEmpty {
+                missingReleaseMBIDFolderCount += 1
+            }
+            for releaseMBID in filesByRelease.keys.sorted() {
+                guard let files = filesByRelease[releaseMBID], let first = files.first else { continue }
+                albums.append(makeAlbum(folderPath: folder, releaseMBID: releaseMBID, first: first, files: files))
             }
         }
 
         // Keep the compatibility report inside library.json so every client
         // can present the same identified/total album count without rescanning.
-        for index in albums.indices {
-            albums[index].libraryAlbumCount = folders.count
-        }
+        let totalAlbumCount = albums.count + missingReleaseMBIDFolderCount + unreadableFolderCount
+        for index in albums.indices { albums[index].libraryAlbumCount = totalAlbumCount }
 
         await progress("Writing library.json…")
+        try Task.checkCancellation()
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
         let data = try encoder.encode(albums)
@@ -83,7 +117,10 @@ enum LocalLibraryManifestGenerator {
         return LocalLibraryManifestGenerationSummary(
             indexedAlbumCount: albums.count,
             indexedTrackCount: albums.reduce(0) { $0 + $1.tracks.count },
-            skippedFolderCount: skippedFolderCount,
+            missingReleaseMBIDFolderCount: missingReleaseMBIDFolderCount,
+            unreadableFolderCount: unreadableFolderCount,
+            unreadableFilePaths: unreadableFilePaths,
+            missingReleaseMBIDFilePaths: missingReleaseMBIDFilePaths,
             indexWasUpdated: indexWasUpdated
         )
     }
@@ -110,14 +147,19 @@ enum LocalLibraryManifestGenerator {
     }
 
     private nonisolated static func isUnchanged(
-        _ album: LocalLibraryManifestAlbum,
+        _ albums: [LocalLibraryManifestAlbum],
         candidates: [LocalAudioFileCandidate]
     ) -> Bool {
-        guard album.indexVersion == currentIndexVersion else { return false }
-        guard album.tracks.count == candidates.count else { return false }
+        guard albums.allSatisfy({
+            $0.indexVersion == currentIndexVersion && !$0.albumMBID.isEmpty && !$0.tracks.isEmpty
+        }), Set(albums.map { $0.albumMBID.lowercased() }).count == albums.count else { return false }
+        let tracks = albums.flatMap(\.tracks)
+        guard tracks.count == candidates.count else { return false }
         let tracksByFilename = Dictionary(
-            uniqueKeysWithValues: album.tracks.map { ($0.filename, $0) }
+            tracks.map { ($0.filename, $0) },
+            uniquingKeysWith: { first, _ in first }
         )
+        guard tracksByFilename.count == tracks.count else { return false }
 
         for candidate in candidates {
             let filename = (candidate.relativePath as NSString).lastPathComponent
@@ -136,23 +178,12 @@ enum LocalLibraryManifestGenerator {
         return true
     }
 
-    private nonisolated static func scanAlbum(
+    private nonisolated static func makeAlbum(
         folderPath: String,
-        candidates: [LocalAudioFileCandidate]
-    ) async throws -> LocalLibraryManifestAlbum? {
-        let scannedFiles = try await scanFiles(candidates, maximumConcurrent: 4)
-        guard let albumMetadata = scannedFiles.first,
-              let albumMBID = albumMetadata.releaseMBID,
-              !albumMBID.isEmpty else {
-            return nil
-        }
-
-        let matchingFiles = scannedFiles.filter { file in
-            guard let releaseMBID = file.releaseMBID, !releaseMBID.isEmpty else {
-                return true
-            }
-            return releaseMBID.caseInsensitiveCompare(albumMBID) == .orderedSame
-        }
+        releaseMBID: String,
+        first albumMetadata: ScannedAudioFile,
+        files: [ScannedAudioFile]
+    ) -> LocalLibraryManifestAlbum {
         let fallbackFolderName = folderPath == "."
             ? "Music"
             : (folderPath as NSString).lastPathComponent
@@ -170,13 +201,13 @@ enum LocalLibraryManifestGenerator {
             artistName: albumMetadata.artist.isEmpty
                 ? fallbackArtist
                 : albumMetadata.artist,
-            albumMBID: albumMBID,
+            albumMBID: releaseMBID,
             releaseYear: albumMetadata.releaseYear,
             country: albumMetadata.country,
             label: albumMetadata.label,
             mediaFormat: albumMetadata.mediaFormat,
             folderPath: folderPath,
-            tracks: matchingFiles.map { file in
+            tracks: files.map { file in
                 LocalLibraryManifestTrack(
                     filename: (file.relativePath as NSString).lastPathComponent,
                     title: file.title,
@@ -195,17 +226,20 @@ enum LocalLibraryManifestGenerator {
         )
     }
 
+    private nonisolated enum FileScan: Sendable {
+        case read(ScannedAudioFile)
+        case unreadable(String)
+    }
+
     private nonisolated static func scanFiles(
         _ candidates: [LocalAudioFileCandidate],
         maximumConcurrent: Int
-    ) async throws -> [ScannedAudioFile] {
-        guard !candidates.isEmpty else { return [] }
+    ) async throws -> (files: [ScannedAudioFile], unreadablePaths: [String]) {
         return try await withThrowingTaskGroup(
-            of: (Int, ScannedAudioFile).self,
-            returning: [ScannedAudioFile].self
+            of: (Int, FileScan).self
         ) { group in
             var nextIndex = 0
-            var results = Array<ScannedAudioFile?>(
+            var results = Array<FileScan?>(
                 repeating: nil,
                 count: candidates.count
             )
@@ -216,16 +250,34 @@ enum LocalLibraryManifestGenerator {
                 let candidate = candidates[index]
                 nextIndex += 1
                 group.addTask {
-                    (index, try await LocalLibraryScanner.readMetadata(from: candidate))
+                    do {
+                        try Task.checkCancellation()
+                        let file = try await LocalLibraryScanner.readMetadata(from: candidate)
+                        return (index, .read(file))
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    } catch {
+                        try Task.checkCancellation()
+                        return (index, .unreadable(candidate.relativePath))
+                    }
                 }
             }
 
             for _ in 0..<min(maximumConcurrent, candidates.count) { addNext() }
-            while let (index, file) = try await group.next() {
-                results[index] = file
+            while let (index, result) = try await group.next() {
+                try Task.checkCancellation()
+                results[index] = result
                 addNext()
             }
-            return results.compactMap { $0 }
+            var files: [ScannedAudioFile] = []
+            var unreadablePaths: [String] = []
+            for result in results.compactMap({ $0 }) {
+                switch result {
+                case .read(let file): files.append(file)
+                case .unreadable(let path): unreadablePaths.append(path)
+                }
+            }
+            return (files, unreadablePaths)
         }
     }
 

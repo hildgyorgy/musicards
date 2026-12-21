@@ -84,6 +84,31 @@ final class LibFLACRemoteAudioDecoderTests: XCTestCase {
         XCTAssertGreaterThan(samples.reduce(0) { $0 + abs($1) }, 0)
     }
 
+    func testRemoteFLACContinuesDecodingAfterTransientRangeFailure() async throws {
+        let fixture = try loadFixture(named: "remote-stereo-16")
+        let loader = DataRangeLoader(data: fixture)
+        let source = try loadSource(fixture, loader: loader)
+
+        try await Task.detached {
+            let backend = try LibFLACPCMDecoderBackend(
+                byteSource: source,
+                startedAt: DispatchTime.now().uptimeNanoseconds
+            )
+            defer { backend.cancel() }
+            await loader.failNextRequest()
+            // Read beyond the bytes libFLAC may already have buffered with metadata.
+            let frameCapacity: UInt32 = 65_536
+            var samples = [Float](repeating: 0, count: 2 * Int(frameCapacity))
+            let frames = try samples.withUnsafeMutableBytes {
+                try backend.read(into: $0.baseAddress!, frameCapacity: frameCapacity)
+            }
+            XCTAssertEqual(frames, frameCapacity)
+            XCTAssertGreaterThan(samples.reduce(0) { $0 + abs($1) }, 0)
+        }.value
+        let failures = await loader.failureCount
+        XCTAssertEqual(failures, 1)
+    }
+
     func test24BitMetadataAndFloatConversion() throws {
         let fixture = try loadFixture(named: "remote-stereo-24")
         let source = try makeSource(fixture)
@@ -185,13 +210,13 @@ final class LibFLACRemoteAudioDecoderTests: XCTestCase {
         try loadSource(data)
     }
 
-    private func loadSource(_ data: Data) throws -> HTTPRandomAccessByteSource {
+    private func loadSource(_ data: Data, loader: DataRangeLoader? = nil) throws -> HTTPRandomAccessByteSource {
         try HTTPRandomAccessByteSource(
             baseRequest: URLRequest(
                 url: URL(string: "https://example.invalid/libflac-test")!
             ),
             length: Int64(data.count),
-            loader: DataRangeLoader(data: data),
+            loader: loader ?? DataRangeLoader(data: data),
             chunkSize: 256,
             maximumCachedChunkCount: 8
         )
@@ -228,16 +253,25 @@ private final class TestByteSourceProvider:
 
 private actor DataRangeLoader: HTTPRangeLoading {
     let data: Data
+    private var shouldFail = false
+    private(set) var failureCount = 0
 
     init(data: Data) {
         self.data = data
     }
+
+    func failNextRequest() { shouldFail = true }
 
     func load(
         request: URLRequest,
         start: Int64,
         end: Int64
     ) async throws -> HTTPRangeLoadResult {
+        if shouldFail {
+            shouldFail = false
+            failureCount += 1
+            throw URLError(.networkConnectionLost)
+        }
         let range = Int(start)..<(Int(end) + 1)
         return HTTPRangeLoadResult(
             statusCode: 206,

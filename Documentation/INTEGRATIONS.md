@@ -49,8 +49,20 @@ SOURCE holds local and/or remote addresses (at least one), an account, and saved
 editor profiles. Local reachability is preferred; remote is the fallback for
 system playback. HTTP is accepted only for validated local hosts/ranges; remote
 endpoints require HTTPS. Tailscale is one user's deployment option, not required.
-Connection state is explicit: not configured, checking, local, remote, unavailable.
-Credentials persist in Keychain; API/media authentication uses salted tokens.
+Connect and Reconnect probe configured addresses concurrently, using an ephemeral
+session with a 2.5-second inactivity timeout and a four-second resource timeout
+per request. Results are evaluated in local-first order. Activating a connection
+still requires the two successful responses to report matching server identities.
+Automatic reachability checks try the local address first and use the remote
+address as needed.
+Connection state tracks configuration, checking, local and remote availability.
+When no configured route verifies successfully, SOURCE distinguishes network
+failure, rejected credentials and an address that does not identify a supported
+Navidrome server.
+A verified fallback remains usable. A specific server response takes precedence
+over an unreachable address when selecting the failure to display. Playback
+connection checks report the same diagnosis. Credentials persist in Keychain.
+API/media authentication uses salted tokens.
 
 Authenticated API and range requests permit redirects only within the same scheme,
 host and effective port, without embedded credentials. Never relax this to support
@@ -61,6 +73,27 @@ protocol design; neither LAN discovery nor DNS is cryptographic device identity.
 catalog access and audio byte access are separate. The native decoder supports
 seeking in prepared remote FLAC sessions. UPnP seeking uses the selected
 renderer’s advertised Seek action.
+
+Native Navidrome range reads retry transient URL transport failures and HTTP
+502/503/504 twice, with 250 ms and 750 ms delays and a five-second request
+inactivity timeout. Readers share one retry sequence per chunk. Stopping or
+replacing playback cancels pending requests and delays. Attempts count toward the
+range budget, and a response still needs a matching Content-Range before PCM can
+use it. The Player reports exhausted retries and allows an explicit Play retry.
+Range requests share a dedicated ephemeral session across songs. Its HTTP cache,
+cookie storage and credential storage are disabled. The session delegate checks
+redirects against each task's original URL. It receives response bodies in blocks
+and buffers at most the requested length plus one byte. Reaching that extra byte
+terminates the oversized response. Source cancellation affects only that
+source's tasks.
+
+The Player distinguishes a failed Subsonic JSON response, an HTTP 200 response
+that ignored Range, and a file length that disagrees with the catalog. A size
+mismatch during native preparation triggers one `getSong` lookup by Navidrome
+song ID. If the lookup confirms the stream length, preparation restarts once
+with a new byte source and decoder using the refreshed size and format. Stop and
+replacement cancel the lookup. A mismatch after preparation is reported by the
+active session and the next explicit Play can perform the same recovery.
 
 ## UPnP / DLNA renderer
 

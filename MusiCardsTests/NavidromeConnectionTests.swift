@@ -1,5 +1,7 @@
 import Combine
 import Foundation
+import Network
+import os
 import XCTest
 @testable import MusiCards
 
@@ -357,9 +359,9 @@ final class NavidromeConnectionTests: XCTestCase {
         XCTAssertTrue(store.canUseRenderer)
         XCTAssertEqual(try store.rendererCredentials().profile.baseURL.host, "server.local")
 
-        await identifier.setResult(.failure(NavidromeConnectionError.invalidResponse), for: "server.local")
+        await identifier.setResult(.failure(URLError(.cannotConnectToHost)), for: "server.local")
         await store.networkDidChange()
-        XCTAssertEqual(store.endpointState, .unavailable)
+        XCTAssertEqual(store.endpointState, .unavailable(.serverUnavailable))
         XCTAssertNil(store.activeEndpointURL)
         XCTAssertFalse(store.canUseRenderer)
         XCTAssertThrowsError(try store.rendererCredentials())
@@ -369,6 +371,62 @@ final class NavidromeConnectionTests: XCTestCase {
         } catch {
             XCTAssertEqual(error as? NavidromeConnectionStoreError, .serverUnavailable)
         }
+    }
+
+    @MainActor
+    func testReachabilityDistinguishesLoginRejectionFromUnsupportedServer() async throws {
+        let host = "music.example.com"
+        let identifier = NavidromeIdentifierStub(resultsByHost: [host: .success(endpointIdentity)])
+        let store = try await savedStore(remote: "https://music.example.com", identifier: identifier)
+        let failures: [(NavidromeConnectionError, NavidromeConnectionStoreError)] = [
+            (.serverRejected(code: 40, message: "private server detail"), .invalidCredentials),
+            (.httpStatus(401), .invalidCredentials),
+            (.openSubsonicRequired, .unsupportedServer),
+            (.notNavidrome(serverType: "another-server"), .unsupportedServer),
+            (.invalidResponse, .unsupportedServer),
+            (.httpStatus(403), .verificationFailed)
+        ]
+        for (error, expected) in failures {
+            await identifier.setResult(.failure(error), for: host)
+            await store.refreshReachableEndpoint()
+            XCTAssertEqual(store.endpointState, .unavailable(expected))
+            XCTAssertNil(store.activeEndpointURL)
+            XCTAssertThrowsError(try store.catalogCredentials()) {
+                XCTAssertEqual($0 as? NavidromeConnectionStoreError, expected)
+            }
+            do {
+                try await store.requirePlaybackConnection()
+                XCTFail("An unsuccessful check must block playback")
+            } catch {
+                XCTAssertEqual(error as? NavidromeConnectionStoreError, expected)
+            }
+        }
+        await identifier.setResult(.success(endpointIdentity), for: host)
+        await store.refreshReachableEndpoint()
+        XCTAssertEqual(store.endpointState, .remote)
+        XCTAssertNil(store.endpointState.failure)
+        try await store.requirePlaybackConnection()
+    }
+
+    @MainActor
+    func testReachabilityKeepsLoginDiagnosisWhenAlternateAddressIsOffline() async throws {
+        let identifier = NavidromeIdentifierStub(resultsByHost: [
+            "server.local": .success(endpointIdentity), "music.example.com": .success(endpointIdentity)
+        ])
+        let store = try await savedStore(
+            home: "http://server.local:4533", remote: "https://music.example.com", identifier: identifier
+        )
+        await identifier.setResult(.failure(URLError(.timedOut)), for: "server.local")
+        await identifier.setResult(
+            .failure(NavidromeConnectionError.serverRejected(code: 40, message: nil)), for: "music.example.com"
+        )
+        await store.networkDidChange()
+        XCTAssertEqual(store.endpointState, .unavailable(.invalidCredentials))
+
+        await identifier.setResult(.failure(NavidromeConnectionError.openSubsonicRequired), for: "server.local")
+        await identifier.setResult(.success(endpointIdentity), for: "music.example.com")
+        await store.refreshReachableEndpoint(inParallel: true)
+        XCTAssertEqual(store.endpointState, .remote)
     }
 
     @MainActor
@@ -552,6 +610,108 @@ final class NavidromeConnectionTests: XCTestCase {
         XCTAssertEqual(store.remoteBaseURL?.host, "music.example.com")
         XCTAssertEqual(store.identity, identity)
         XCTAssertTrue(store.statusMessage?.contains("other address") == true)
+    }
+
+    @MainActor
+    func testConnectStartsBothProbesAndPrefersLocalWhenRemoteFinishesFirst() async throws {
+        let suite = "NavidromeParallelConnectTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let local = expectation(description: "Local probe started")
+        let remote = expectation(description: "Remote probe started")
+        let identifier = ParallelNavidromeIdentifier { host in
+            if host == "server.local" { local.fulfill() }
+            if host == "music.example.com" { remote.fulfill() }
+        }
+        let store = NavidromeConnectionStore(
+            defaults: defaults, credentialStore: NavidromeCredentialStoreStub(), client: identifier
+        )
+        store.homeServerURL = "http://server.local:4533"
+        store.remoteServerURL = "https://music.example.com"
+        store.username = "listener"
+        store.password = "password"
+
+        let connect = try XCTUnwrap(store.beginVerification())
+        await fulfillment(of: [local, remote], timeout: 2)
+        await identifier.complete(host: "music.example.com", identity: endpointIdentity)
+        XCTAssertNil(store.savedProfile)
+        XCTAssertTrue(store.isConnecting)
+        await identifier.complete(host: "server.local", identity: endpointIdentity)
+        await connect.value
+
+        XCTAssertEqual(store.endpointState, .local)
+        XCTAssertTrue(store.canUseRenderer)
+        XCTAssertNil(store.errorMessage)
+    }
+
+    @MainActor
+    func testConnectRejectsDifferentVerifiedServerIdentities() async throws {
+        let suite = "NavidromeIdentityTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let identifier = NavidromeIdentifierStub(resultsByHost: [
+            "server.local": .success(endpointIdentity),
+            "music.example.com": .success(NavidromeServerIdentity(serverVersion: "0.60.0", protocolVersion: "1.16.1"))
+        ])
+        let store = NavidromeConnectionStore(
+            defaults: defaults, credentialStore: NavidromeCredentialStoreStub(), client: identifier
+        )
+        store.homeServerURL = "http://server.local:4533"
+        store.remoteServerURL = "https://music.example.com"
+        store.username = "listener"
+        store.password = "password"
+        await store.verifyAndSave()
+
+        XCTAssertNil(store.savedProfile)
+        XCTAssertEqual(store.errorMessage, NavidromeConnectionStoreError.addressesDoNotMatch.errorDescription)
+    }
+
+    @MainActor
+    func testDefaultConnectTimesOutWhenEndpointStalls() async throws {
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        let listener = try NWListener(using: parameters)
+        let ready = expectation(description: "Stalling server ready")
+        let request = expectation(description: "Stalling server received a request")
+        let connections = OSAllocatedUnfairLock(initialState: [NWConnection]())
+        listener.stateUpdateHandler = { state in
+            if case .ready = state { ready.fulfill() }
+        }
+        listener.newConnectionHandler = { connection in
+            connections.withLock { $0.append(connection) }
+            connection.start(queue: .global())
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 4096) { data, _, _, _ in
+                if data?.isEmpty == false { request.fulfill() }
+                // Leave the connection open without answering.
+            }
+        }
+        listener.start(queue: .global())
+        defer {
+            listener.cancel()
+            connections.withLock { $0.forEach { $0.cancel() } }
+        }
+        await fulfillment(of: [ready], timeout: 3)
+        let port = try XCTUnwrap(listener.port)
+        let suite = "NavidromeConnectTimeoutTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = NavidromeConnectionStore(defaults: defaults, credentialStore: NavidromeCredentialStoreStub())
+        store.homeServerURL = "http://127.0.0.1:\(port.rawValue)"
+        store.username = "listener"
+        store.password = "password"
+
+        let finished = expectation(description: "Connect finished within the short timeout")
+        let connect = try XCTUnwrap(store.beginVerification())
+        defer { store.cancelPendingVerification() }
+        let watcher = Task {
+            await connect.value
+            finished.fulfill()
+        }
+        defer { watcher.cancel() }
+        await fulfillment(of: [request, finished], timeout: 7)
+        XCTAssertFalse(store.isConnecting)
+        XCTAssertNil(store.savedProfile)
+        XCTAssertNotNil(store.errorMessage)
     }
 
     private func pingRequest(
@@ -1106,6 +1266,33 @@ private actor PausedNavidromeIdentifier: NavidromeIdentifying {
     func complete(with identity: NavidromeServerIdentity) {
         pendingRequest?.resume(returning: identity)
         pendingRequest = nil
+    }
+}
+
+private actor ParallelNavidromeIdentifier: NavidromeIdentifying {
+    private let onRequest: @Sendable (String) -> Void
+    private var waiting = [String: CheckedContinuation<NavidromeServerIdentity, Never>]()
+    private var completed = [String: NavidromeServerIdentity]()
+
+    init(onRequest: @escaping @Sendable (String) -> Void) {
+        self.onRequest = onRequest
+    }
+
+    func identifyNavidrome(
+        profile: NavidromeServerProfile, password: String, allowsInsecureLocalHTTP: Bool
+    ) async throws -> NavidromeServerIdentity {
+        let host = profile.baseURL.host ?? ""
+        onRequest(host)
+        if let identity = completed.removeValue(forKey: host) { return identity }
+        return await withCheckedContinuation { waiting[host] = $0 }
+    }
+
+    func complete(host: String, identity: NavidromeServerIdentity) {
+        if let request = waiting.removeValue(forKey: host) {
+            request.resume(returning: identity)
+        } else {
+            completed[host] = identity
+        }
     }
 }
 

@@ -46,12 +46,40 @@ statements rather than appending another contradictory checkpoint.
 
 ## Most recent application work and evidence
 
+- Navidrome reachability distinguishes network failures, rejected credentials
+  and unsupported server responses in SOURCE and playback connection checks.
+  Tests cover fallback, mixed failures and recovery on recheck. Local
+  `./Tools/verify.sh` passed with Xcode 27.3 (342 MusiCards macOS tests, unsigned
+  generic iOS build, 74 Sync macOS tests).
+- Native Navidrome playback distinguishes API errors, ignored Range requests
+  and mismatched file sizes. A mismatch during preparation triggers one
+  `getSong` lookup and, if confirmed, a fresh decoder. Tests cover response
+  classification, successful recovery, repeated mismatch and Stop during the
+  lookup.
+- Native Navidrome Range requests buffer URLSession data blocks within a
+  per-request limit on a shared ephemeral session. Loopback tests cover the
+  oversize cutoff, independent cancellation, cross-origin rejection and
+  connection reuse. In an optimized macOS loopback benchmark, median process
+  CPU time fell from 445 ms to 29 ms across five runs per version (64 sequential
+  256 KiB responses per run, after four warm-up requests).
+- Native Navidrome range reads retry transient failures within the existing
+  byte budgets. Stop cancels the shared retry; the Player shows the terminal
+  error. A FLAC fixture confirms decoding continues after an injected network
+  failure. Physical network interruption during playback remains unverified.
+- The native and Python index generators group tracks within a folder by Release
+  MBID and report files without that tag. Cache revision 3 rebuilds old grouping
+  while retaining the manifest fields. The Python CLI passed a temporary-library
+  migration and cache reuse check.
+- Native index generation skips files whose audio metadata cannot be read.
+  MusiCards and Sync report their relative paths. Cancellation before writing
+  preserves the previous manifest.
+- Native index regeneration rescans duplicate cached releases or filenames.
+  Manifest import collapses identical file entries and rejects conflicting ones
+  before replacing library records.
 - My Library discography includes owned groups verified by the selected
   artist’s MBID in the edition credits, even if the group is absent from the
   artist browse response. Release Versions promotes the exact owned edition.
-  Local `./Tools/verify.sh` passed with Xcode 27.3 (323 MusiCards macOS tests,
-  unsigned generic iOS build, 69 Sync macOS tests). The original Grieg library
-  example remains to be checked in the UI.
+  The original Grieg library example remains to be checked in the UI.
 - Classical composer credits retry on return to a release or via Tracks’ Retry
   composer credits button. Composer headers and expanded track credits share
   in-flight and successful Work MBID lookups.

@@ -49,9 +49,10 @@ nonisolated enum RemoteAudioFileDecoder {
             &extendedFile
         )
         guard wrapStatus == noErr, let extendedFile else {
+            let callbackError = callbackContext.takeError()
             resource.cancel()
             resource.disposeAfterExtAudioFile()
-            throw NativePlaybackEngineError(
+            throw callbackError ?? NativePlaybackEngineError(
                 "Could not create the remote PCM decoder",
                 status: wrapStatus
             )
@@ -148,12 +149,13 @@ nonisolated enum RemoteAudioFileDecoder {
             #endif
             return decodedPCM
         } catch {
+            let callbackError = callbackContext.takeError()
             if !ownershipTransferredToDecodedPCM {
                 ExtAudioFileDispose(extendedFile)
                 resource.cancel()
                 resource.disposeAfterExtAudioFile()
             }
-            throw error
+            throw callbackError ?? error
         }
     }
 

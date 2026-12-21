@@ -14,7 +14,7 @@ nonisolated struct LocalAudioFileCandidate: Sendable {
     let modificationDate: Date
 }
 
-nonisolated struct ScannedAudioFile: Sendable {
+nonisolated struct ScannedAudioFile: Equatable, Sendable {
     let relativePath: String
     let fileSize: Int64
     let modificationDate: Date

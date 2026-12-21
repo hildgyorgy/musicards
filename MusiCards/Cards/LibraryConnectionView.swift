@@ -367,7 +367,7 @@ struct LibraryConnectionView: View {
                 Button {
                     focusedNavidromeField = nil
                     if isSavedNavidromeConnectionCurrent {
-                        Task { await navidromeConnection.refreshReachableEndpoint() }
+                        Task { await navidromeConnection.refreshReachableEndpoint(inParallel: true) }
                     } else {
                         navidromeConnection.beginVerification()
                     }
@@ -379,7 +379,7 @@ struct LibraryConnectionView: View {
                 .buttonBorderShape(.capsule)
                 .tint(.blue)
                 .disabled(navidromeConnection.isConnecting
-                    || (isSavedNavidromeConnectionCurrent && navidromeConnection.endpointState != .unavailable))
+                    || (isSavedNavidromeConnectionCurrent && navidromeConnection.endpointState.failure == nil))
 
                 Button(role: .destructive) {
                     focusedNavidromeField = nil
@@ -396,6 +396,12 @@ struct LibraryConnectionView: View {
             }
             .listRowBackground(Color.clear)
             .listRowInsets(sourceControlInsets)
+        } footer: {
+            if let message = navidromeConnection.endpointState.failure?.errorDescription {
+                Text(message)
+                    .font(.subheadline)
+                    .foregroundStyle(.red)
+            }
         }
 
         Section {
@@ -450,13 +456,14 @@ struct LibraryConnectionView: View {
             .listRowInsets(sourceControlInsets)
         } footer: {
             VStack(alignment: .leading, spacing: 12) {
-                if navidromeIsConnected && navidromeConnection.selectedConnectionProfileID == nil {
+                if navidromeConnection.activeEndpointURL != nil && navidromeConnection.selectedConnectionProfileID == nil {
                     Text("Connected. Name this connection and tap Save profile to keep it in your list.")
                 }
                 if let errorMessage = navidromeConnection.errorMessage {
                     Text(errorMessage)
                         .foregroundStyle(.red)
-                } else if let statusMessage = navidromeConnection.statusMessage,
+                } else if navidromeConnection.activeEndpointURL != nil,
+                          let statusMessage = navidromeConnection.statusMessage,
                           statusMessage.contains("other address") {
                     Text(statusMessage)
                 }

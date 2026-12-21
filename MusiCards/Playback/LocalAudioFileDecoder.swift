@@ -133,7 +133,7 @@ nonisolated final class ExtAudioFilePCMDecoderBackend:
     func seek(to frame: UInt64) throws {
         let status = ExtAudioFileSeek(file, Int64(frame))
         guard status == noErr else {
-            throw NativePlaybackEngineError(
+            throw takeReadError() ?? NativePlaybackEngineError(
                 "Could not seek in the selected audio file",
                 status: status
             )

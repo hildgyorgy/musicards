@@ -403,20 +403,9 @@ final class NavidromeLibraryProvider: ObservableObject, LibraryProvider {
               mediaSize > 0 else {
             throw PlaybackAssetResolutionError.assetUnavailable
         }
-        let provider = NavidromeRemoteAudioByteSourceProvider(
-            connection: connection,
-            songID: match.song.id,
-            mediaSize: mediaSize
-        )
         return .remoteAudio(
-            RemotePlaybackAsset(
-                source: source,
-                providerItemID: match.song.id,
-                displayName: "NAVIDROME",
-                mediaSize: mediaSize,
-                suffix: match.song.suffix,
-                contentType: match.song.contentType,
-                byteSourceProvider: provider
+            NavidromeRemoteAudioByteSourceProvider.playbackAsset(
+                for: match.song, size: mediaSize, connection: connection, client: client
             )
         )
     }
@@ -452,19 +441,8 @@ final class NavidromeLibraryProvider: ObservableObject, LibraryProvider {
             if song.id == songID {
                 selectedIndex = items.count
             }
-            let provider = NavidromeRemoteAudioByteSourceProvider(
-                connection: connection,
-                songID: song.id,
-                mediaSize: mediaSize
-            )
-            let asset = RemotePlaybackAsset(
-                source: source,
-                providerItemID: song.id,
-                displayName: "NAVIDROME",
-                mediaSize: mediaSize,
-                suffix: song.suffix,
-                contentType: song.contentType,
-                byteSourceProvider: provider
+            let asset = NavidromeRemoteAudioByteSourceProvider.playbackAsset(
+                for: song, size: mediaSize, connection: connection, client: client
             )
             let track = PlaybackTrack(
                 id: song.id,

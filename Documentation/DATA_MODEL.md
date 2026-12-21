@@ -51,14 +51,22 @@ relationships, edition ownership, output formats or credits.
 release; `folder_path` plus each track's `filename` are relative asset paths.
 `track_mbid` means recording MBID; `release_track_mbid` means track occurrence.
 Optional metadata includes codec, depth, rate, bitrate, channels, size and timestamps.
-The native generator currently emits index version 2; legacy optional fields have
-loader defaults. Check `LocalLibraryManifest.swift` before extending the format.
+The generators emit cache revision 3 with the existing JSON fields. Revision 2
+manifests remain importable; regeneration rereads their tags to refresh grouping.
 
 MusiCards for Mac, Sync and `Tools/generate_library.py` generate this interoperable
 index. iOS imports it and never scans the whole folder to create one. Navidrome
 needs no manifest. Generation is incremental and writes safely; import rejects
 paths escaping the selected root. Do not replace original access URLs/bookmarks
-with prettified paths shown in UI. Unidentified folders are omitted with a summary.
+with prettified paths shown in UI. A folder may yield several album objects, one
+per Release MBID. Files missing that tag are listed and omitted individually.
+
+Native generation rescans folders with duplicate cached entries for the same
+release or file path. Import coalesces identical entries for the same relative
+path and reports conflicts before updating the current library.
+If audio metadata cannot be read, native generation skips the affected file and
+continues with readable tracks. MusiCards shows missing-tag and unreadable-file
+paths under View skipped audio files on Home. Sync lists them in its progress report.
 
 ## Playback projections
 
