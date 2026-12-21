@@ -49,10 +49,10 @@ statements rather than appending another contradictory checkpoint.
 - On 2026-12-21, `./Tools/verify.sh` passed on Xcode 27.3 (27C47). MusiCards
   passed 309 macOS tests, Sync passed 69 macOS tests, and the unsigned generic
   iOS build succeeded. The 10 offline UPnP diagnostic tests and `git fsck` passed.
-- The checkout used about 40 MiB on disk, including 28 MiB in `.git`. The deleted
-  `musicards.zip` accounts for 12.2 MiB of packed history. On a temporary copy,
-  ordinary Git garbage collection saved 0.36 MiB. The project's local Xcode
-  DerivedData used about 892 MiB after verification.
+- The checkout audit found about 28 MiB in `.git`, including a historical copy
+  of `musicards.zip`. The archive was removed from Git history, reducing local
+  Git storage to about 15 MiB. The project's 892 MiB Xcode DerivedData cache
+  was also removed.
 - Release streaming links now resolve from Digital Media editions in the same
   release group for physical editions, independently per service. Borrowed
   buttons are blue without source text; Discogs appears first. Own streaming and
