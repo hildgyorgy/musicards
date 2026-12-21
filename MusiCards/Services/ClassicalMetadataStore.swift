@@ -20,17 +20,17 @@ final class ClassicalMetadataStore: ObservableObject {
 
     /// Maps recordingID → composer name. Updates trigger view re-render.
     @Published private(set) var composerNames: [String: String] = [:]
+    @Published private(set) var failedRecordingIDs: Set<String> = []
 
     // MARK: - Private
 
-    private let service: MusicBrainzService
-    private var recordingToWorkID: [String: String] = [:]
-    private var loadingRecordings: Set<String> = []
-    private var loadingWorks: Set<String> = []
+    private let service: any TrackDetailServing
+    private var recordingWorkRequests: [String: Task<String?, Error>] = [:]
+    private var completedRecordings: Set<String> = []
 
     // MARK: - Init
 
-    init(service: MusicBrainzService) {
+    init(service: any TrackDetailServing) {
         self.service = service
     }
 
@@ -42,51 +42,63 @@ final class ClassicalMetadataStore: ObservableObject {
     }
 
     func preload(for tracks: [MBTrack]) async {
+        var seenRecordings = Set<String>()
+        var failedWorks = Set<String>()
         for track in tracks {
-            await loadComposerMetadata(for: track)
-        }
-    }
+            guard !Task.isCancelled else { return }
+            guard let recordingID = track.recording?.id,
+                  seenRecordings.insert(recordingID).inserted,
+                  !completedRecordings.contains(recordingID) else { continue }
+            failedRecordingIDs.remove(recordingID)
 
-    // MARK: - Private loading
-
-    private func loadComposerMetadata(for track: MBTrack) async {
-        guard let recordingID = track.recording?.id else { return }
-
-        guard composerNames[recordingID] == nil else { return }
-        guard recordingToWorkID[recordingID] == nil else { return }
-        guard !loadingRecordings.contains(recordingID) else { return }
-
-        loadingRecordings.insert(recordingID)
-        defer { loadingRecordings.remove(recordingID) }
-
-        do {
-            let recording = try await service.fetchRecording(id: recordingID)
-
-            guard let workRef = firstWorkReference(in: recording.relations) else { return }
-
-            let workID = workRef.id
-            recordingToWorkID[recordingID] = workID
-
-            guard !loadingWorks.contains(workID) else { return }
-
-            loadingWorks.insert(workID)
-            defer { loadingWorks.remove(workID) }
-
-            let work = try await service.fetchWork(id: workID)
-
-            if let name = composerName(from: work.relations) {
-                composerNames[recordingID] = name
+            var workID: String?
+            do {
+                workID = try await recordingWorkRequest(for: recordingID).value
+                try Task.checkCancellation()
+                if let workID {
+                    // Movements linked to the same failed work can all retry
+                    // on the next pass without each making its own request.
+                    if failedWorks.contains(workID) {
+                        if !completedRecordings.contains(recordingID) {
+                            failedRecordingIDs.insert(recordingID)
+                        }
+                        continue
+                    }
+                    let work = try await service.fetchWork(id: workID)
+                    try Task.checkCancellation()
+                    if let name = composerName(from: work.relations), composerNames[recordingID] == nil {
+                        composerNames[recordingID] = name
+                    }
+                }
+                completedRecordings.insert(recordingID)
+                failedRecordingIDs.remove(recordingID)
+            } catch {
+                guard !Task.isCancelled else { return }
+                guard !(error is CancellationError), !completedRecordings.contains(recordingID) else { continue }
+                if let workID { failedWorks.insert(workID) }
+                failedRecordingIDs.insert(recordingID)
+                let nsError = error as NSError
+                Self.logger.error(
+                    "Classical metadata load failed domain=\(nsError.domain, privacy: .public) code=\(nsError.code, privacy: .public) detail=\(nsError.localizedDescription, privacy: .private)"
+                )
             }
-        } catch {
-            let nsError = error as NSError
-            Self.logger.error(
-                "Classical metadata load failed domain=\(nsError.domain, privacy: .public) code=\(nsError.code, privacy: .public) detail=\(nsError.localizedDescription, privacy: .private)"
-            )
         }
     }
 
-    private func firstWorkReference(in relations: [MBRelation]?) -> MBWorkReference? {
-        relations?.first(where: { $0.work != nil })?.work
+    private func recordingWorkRequest(for recordingID: String) -> Task<String?, Error> {
+        if let existing = recordingWorkRequests[recordingID] { return existing }
+
+        let request = Task<String?, Error> {
+            do {
+                let recording = try await service.fetchRecording(id: recordingID)
+                return recording.relations?.first(where: { $0.work != nil })?.work?.id.lowercased()
+            } catch {
+                recordingWorkRequests.removeValue(forKey: recordingID)
+                throw error
+            }
+        }
+        recordingWorkRequests[recordingID] = request
+        return request
     }
 
     private func composerName(from relations: [MBRelation]?) -> String? {

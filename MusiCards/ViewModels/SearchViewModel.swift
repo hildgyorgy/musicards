@@ -601,7 +601,7 @@ final class SearchViewModel: ObservableObject {
             releaseGroupID: releaseGroupID,
             releaseTitle: displayTitle,
             artistName: displayArtist
-        )
+        ).filter { libraryManager.containsRelease($0.id) }
         guard !Task.isCancelled,
               generation == searchGeneration,
               mode == .releaseGroupResults(releaseGroupID: releaseGroupID)
@@ -724,14 +724,17 @@ final class SearchViewModel: ObservableObject {
         releaseTitle: String,
         artistName: String
     ) async -> [SearchReleaseRow] {
+        let knownReleases = libraryManager.ownedReleases(inReleaseGroup: releaseGroupID)
+        let knownIDs = Set(knownReleases.map { $0.releaseID.lowercased() })
+        let knownRows = knownReleases.map(makeLibraryReleaseRow)
         let candidates = libraryManager.searchCatalog(
             query: .releases(
                 artist: artistName,
                 text: releaseTitle
             ),
             limit: librarySearchLimit
-        )
-        guard !candidates.isEmpty else { return [] }
+        ).filter { !knownIDs.contains($0.releaseID.lowercased()) }
+        guard !candidates.isEmpty else { return knownRows }
 
         let candidateIDs = candidates.map(\.releaseID)
         let exactQuery = "rgid:\(releaseGroupID) AND ("
@@ -753,15 +756,13 @@ final class SearchViewModel: ObservableObject {
             libraryManager.rememberReleaseGroup(
                 id: releaseGroupID, releaseIDs: Array(validatedIDs)
             )
-            return candidates
+            return knownRows + candidates
                 .filter { validatedIDs.contains($0.releaseID) }
                 .map(makeLibraryReleaseRow)
         } catch is CancellationError {
             return []
         } catch {
-            // Candidate validation is an optimization; the normal versions
-            // page remains the fallback when this request is unavailable.
-            return []
+            return knownRows
         }
     }
 

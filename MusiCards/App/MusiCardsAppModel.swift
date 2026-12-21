@@ -256,8 +256,9 @@ final class MusiCardsAppModel: ObservableObject {
             libraryManager: libraryManager,
             searchBehavior: searchBehavior
         )
-        self.trackDetailStore = TrackDetailStore(service: service)
-        self.classicalMetadataStore = ClassicalMetadataStore(service: service)
+        let trackMetadata = WorkCachingTrackDetailService(service: service)
+        self.trackDetailStore = TrackDetailStore(service: trackMetadata)
+        self.classicalMetadataStore = ClassicalMetadataStore(service: trackMetadata)
         self.playbackController = playbackController
         self.rendererOutputObservation = rendererBrowser
             .$selectedRendererDisplayName

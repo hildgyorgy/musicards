@@ -5,6 +5,52 @@ import XCTest
 
 final class SearchViewModelLibraryFirstTests: XCTestCase {
     @MainActor
+    func testOwnedEditionCreditingComposerAppearsOutsideArtistBrowseAndOpensItsVersions() async throws {
+        let releaseID = "00000000-0000-0000-0000-000000000001"
+        let groupID = "00000000-0000-0000-0000-000000000002"
+        let artistID = "00000000-0000-0000-0000-000000000003"
+        let otherArtistID = "00000000-0000-0000-0000-000000000004"
+        let credit = "Edvard Grieg, Robert Schumann; Orchestra"
+        let provider = SearchLibraryProvider(source: .local)
+        provider.catalogReleases = [
+            LibraryCatalogRelease(releaseID: releaseID, title: "Piano Concertos: Local Edition", artistName: credit)
+        ]
+        let service = SearchServiceStub()
+        service.behaviors["reid:\(releaseID)"] = .results([
+            MBReleaseSearchResult(id: releaseID, title: "Piano Concertos: Local Edition", artistCredit: [
+                MBArtistCredit(name: "Edvard Grieg", artist: MBArtist(id: artistID, name: "Edvard Grieg"), joinPhrase: ", "),
+                MBArtistCredit(name: "Robert Schumann", artist: MBArtist(id: otherArtistID, name: "Robert Schumann"), joinPhrase: "; ")
+            ], releaseGroup: MBReleaseGroupRef(id: groupID, title: "Grieg & Schumann: Piano Concertos"))
+        ], 0)
+        let manager = LibraryManager(provider: provider, metadataService: service)
+        let model = SearchViewModel(
+            service: service, libraryManager: manager, searchDebounceNanoseconds: 0,
+            coverArtLoader: { _, _ in nil }
+        )
+        model.searchScope = .libraryOnly
+        model.searchQuery = "Grieg"
+        model.queryDidChange()
+        await eventually { model.artistRows.count == 1 && !model.isSearching }
+
+        let row = try XCTUnwrap(model.artistRows.first)
+        let selected = await manager.artistForLibraryCredit(row)
+        let artist = try XCTUnwrap(selected)
+        XCTAssertEqual(artist.id, artistID)
+        let groups = manager.libraryDiscography(artistID: artist.id, musicBrainzGroups: [])
+        let group = try XCTUnwrap(groups.first)
+        XCTAssertEqual(groups.map(\.id), [groupID])
+        XCTAssertTrue(manager.containsReleaseGroup(id: group.id))
+        XCTAssertTrue(manager.libraryDiscography(artistID: "different-grieg", musicBrainzGroups: []).isEmpty)
+
+        model.loadReleaseGroupResults(releaseGroupID: group.id, releaseTitle: group.title, artistName: artist.name)
+        await eventually { model.releaseResults.map(\.id) == [releaseID] && !model.isSearching }
+        XCTAssertEqual(service.requestedQueries, ["reid:\(releaseID)"])
+
+        provider.catalogReleases = []
+        XCTAssertTrue(manager.libraryDiscography(artistID: artist.id, musicBrainzGroups: []).isEmpty)
+    }
+
+    @MainActor
     func testSharedLibraryCreditOpensTheSearchedCreditedArtistAndVerifiesGroup() async throws {
         let releaseID = "00000000-0000-0000-0000-000000000001"
         let groupID = "00000000-0000-0000-0000-000000000002"

@@ -10,6 +10,7 @@ import SwiftUI
 struct ArtistCardContentView: View {
     @ObservedObject var libraryManager: LibraryManager
     let artist: MBArtistDetail?
+    let artistID: String?
     let artistName: String
     let releaseGroups: [MBReleaseGroupSummary]
     let searchScope: SearchScope
@@ -49,7 +50,7 @@ struct ArtistCardContentView: View {
 
     private var visibleReleaseGroups: [MBReleaseGroupSummary] {
         guard searchScope == .libraryOnly else { return releaseGroups }
-        return releaseGroups.filter(isPlayable)
+        return libraryManager.libraryDiscography(artistID: artistID, musicBrainzGroups: releaseGroups)
     }
 
     private var libraryReleaseIDs: [String] {
@@ -67,25 +68,26 @@ struct ArtistCardContentView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if hasArtistContent {
+                let visibleGroups = visibleReleaseGroups
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
 
                         // Wikipedia excerpt stays above Discography in the stable card layout.
                         wikipediaSection
 
-                        if let discographyError, releaseGroups.isEmpty {
+                        if let discographyError, releaseGroups.isEmpty, visibleGroups.isEmpty {
                             ErrorStateView.discographyRetry(for: discographyError) {
                                 onRetryDiscography()
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 20)
-                        } else if isLoadingDiscography && releaseGroups.isEmpty {
+                        } else if isLoadingDiscography && releaseGroups.isEmpty && visibleGroups.isEmpty {
                             MusiCardsSpinner()
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 20)
                         } else {
                             // Discography sections
-                            ForEach(groupedDiscographySections(from: visibleReleaseGroups)) { section in
+                            ForEach(groupedDiscographySections(from: visibleGroups)) { section in
                                 Section {
                                     VStack(alignment: .leading, spacing: 0) {
                                         ForEach(section.items) { group in
@@ -140,7 +142,7 @@ struct ArtistCardContentView: View {
                                 }
                             }
 
-                            if visibleReleaseGroups.isEmpty
+                            if visibleGroups.isEmpty
                                 && !(searchScope == .libraryOnly
                                      && !releaseGroups.isEmpty) {
                                 Text("n/a")

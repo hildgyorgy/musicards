@@ -46,11 +46,23 @@ statements rather than appending another contradictory checkpoint.
 
 ## Most recent application work and evidence
 
+- My Library discography includes owned groups verified by the selected
+  artist’s MBID in the edition credits, even if the group is absent from the
+  artist browse response. Release Versions promotes the exact owned edition.
+  Local `./Tools/verify.sh` passed with Xcode 27.3 (323 MusiCards macOS tests,
+  unsigned generic iOS build, 69 Sync macOS tests). The original Grieg library
+  example remains to be checked in the UI.
+- Classical composer credits retry on return to a release or via Tracks’ Retry
+  composer credits button. Composer headers and expanded track credits share
+  in-flight and successful Work MBID lookups.
+- Shazam pauses active system playback after microphone permission. Explicit
+  Play restores the iOS playback session with the existing decoder and cursor.
+  UPnP transport is independent. Microphone and audible resume still need a
+  physical iPhone check.
 - Artist search keeps homonyms by MBID and merges library rows only through
   verified release credits. Discography uses secondary types with a stable
   precedence and an Other section. Shazam recording queries escape title and
-  artist punctuation. Local `./Tools/verify.sh` passed with Xcode 27.3
-  (316 MusiCards macOS tests, unsigned generic iOS build, 69 Sync macOS tests).
+  artist punctuation.
 - SSDP socket waits run on a dedicated dispatch queue. Cancellation wakes the
   current receive window and closes its sockets. A loopback regression covers
   cancellation during a 15-second window. Physical multicast and the OUTPUT

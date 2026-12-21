@@ -14,6 +14,44 @@ protocol TrackDetailServing {
     func fetchWork(id: String) async throws -> MBWork
 }
 
+/// Shares a work lookup across composer headers and expanded track credits.
+/// Successful responses are reusable even when the work has no composer credit.
+@MainActor
+final class WorkCachingTrackDetailService: TrackDetailServing {
+    private let service: any TrackDetailServing
+    private var workRequests: [String: Task<MBWork, Error>] = [:]
+
+    init(service: any TrackDetailServing) {
+        self.service = service
+    }
+
+    func fetchRecording(id: String) async throws -> MBRecording {
+        try await service.fetchRecording(id: id)
+    }
+
+    func fetchWork(id: String) async throws -> MBWork {
+        try Task.checkCancellation()
+        let key = id.lowercased()
+        let request: Task<MBWork, Error>
+        if let existing = workRequests[key] {
+            request = existing
+        } else {
+            request = Task {
+                do {
+                    return try await service.fetchWork(id: key)
+                } catch {
+                    workRequests.removeValue(forKey: key)
+                    throw error
+                }
+            }
+            workRequests[key] = request
+        }
+        let work = try await request.value
+        try Task.checkCancellation()
+        return work
+    }
+}
+
 @MainActor
 final class TrackDetailStore: ObservableObject {
     nonisolated private static let logger = Logger(

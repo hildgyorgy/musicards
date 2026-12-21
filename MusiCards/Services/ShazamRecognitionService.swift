@@ -24,14 +24,14 @@ enum ShazamRecognitionError: Error {
     case missingTitleOrArtist
 }
 
-final class ShazamRecognitionService: NSObject, SHSessionDelegate {
-    private var activeSessionID: ObjectIdentifier?
+final class ShazamRecognitionService {
+    private var activeSessionID: UUID?
     private var continuation: CheckedContinuation<ShazamMatch, Error>?
 
     func recognize() async throws -> ShazamMatch {
         try Task.checkCancellation()
         let session = SHSession()
-        let sessionID = ObjectIdentifier(session)
+        let sessionID = UUID()
         let audioEngine = AVAudioEngine()
         let audioSession = AVAudioSession.sharedInstance()
         try audioSession.setCategory(.record, mode: .default)
@@ -44,7 +44,8 @@ final class ShazamRecognitionService: NSObject, SHSessionDelegate {
             throw ShazamRecognitionError.microphoneUnavailable
         }
 
-        session.delegate = self
+        let delegate = RecognitionDelegate(service: self, sessionID: sessionID)
+        session.delegate = delegate
         activeSessionID = sessionID
         inputNode.installTap(
             onBus: 0,
@@ -54,7 +55,7 @@ final class ShazamRecognitionService: NSObject, SHSessionDelegate {
         )
         defer {
             activeSessionID = nil
-            session.delegate = nil
+            withExtendedLifetime(delegate) { session.delegate = nil }
             audioEngine.stop()
             inputNode.removeTap(onBus: 0)
         }
@@ -86,7 +87,7 @@ final class ShazamRecognitionService: NSObject, SHSessionDelegate {
         }
     }
 
-    private func finish(_ result: Result<ShazamMatch, Error>, sessionID: ObjectIdentifier) {
+    private func finish(_ result: Result<ShazamMatch, Error>, sessionID: UUID) {
         guard activeSessionID == sessionID, let continuation else { return }
         self.continuation = nil
         continuation.resume(with: result)
@@ -114,14 +115,7 @@ final class ShazamRecognitionService: NSObject, SHSessionDelegate {
         }
     }
 
-    nonisolated func session(_ session: SHSession, didFind match: SHMatch) {
-        Task { @MainActor [weak self, weak session] in
-            guard let session else { return }
-            self?.handleMatch(match, sessionID: ObjectIdentifier(session))
-        }
-    }
-
-    private func handleMatch(_ match: SHMatch, sessionID: ObjectIdentifier) {
+    private func handleMatch(_ match: SHMatch, sessionID: UUID) {
         guard let item = match.mediaItems.first else {
             finish(.failure(ShazamRecognitionError.noMatch), sessionID: sessionID)
             return
@@ -147,17 +141,6 @@ final class ShazamRecognitionService: NSObject, SHSessionDelegate {
         finish(.success(result), sessionID: sessionID)
     }
 
-    nonisolated func session(
-        _ session: SHSession,
-        didNotFindMatchFor signature: SHSignature,
-        error: Error?
-    ) {
-        Task { @MainActor [weak self, weak session] in
-            guard let session else { return }
-            self?.finish(.failure(error ?? ShazamRecognitionError.noMatch), sessionID: ObjectIdentifier(session))
-        }
-    }
-
     private func extractTrackLengthMilliseconds(from url: URL?) -> Int? {
         guard let url,
               let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
@@ -167,6 +150,34 @@ final class ShazamRecognitionService: NSObject, SHSessionDelegate {
         }
 
         return Int(value)
+    }
+
+    private final class RecognitionDelegate: NSObject, SHSessionDelegate {
+        private weak var service: ShazamRecognitionService?
+        private let sessionID: UUID
+
+        init(service: ShazamRecognitionService, sessionID: UUID) {
+            self.service = service
+            self.sessionID = sessionID
+        }
+
+        nonisolated func session(_ session: SHSession, didFind match: SHMatch) {
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                service?.handleMatch(match, sessionID: sessionID)
+            }
+        }
+
+        nonisolated func session(
+            _ session: SHSession,
+            didNotFindMatchFor signature: SHSignature,
+            error: Error?
+        ) {
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                service?.finish(.failure(error ?? ShazamRecognitionError.noMatch), sessionID: sessionID)
+            }
+        }
     }
 }
 #endif

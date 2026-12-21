@@ -17,9 +17,16 @@ struct TracksCardContentView: View {
 
     @State private var expandedTrackID: String?
     @State private var selectedPageByTrackID: [String: Int] = [:]
+    @State private var composerRetry = 0
 
     // Classical support — owned here, matching the MBViewer pattern.
     @ObservedObject var classicalMetadataStore: ClassicalMetadataStore
+
+    private struct ComposerLoadID: Equatable {
+        let releaseID: String
+        let recordingIDs: [String]
+        let retry: Int
+    }
 #if os(iOS)
     @Environment(\.deckContentBottomInset) private var deckContentBottomInset
 #endif
@@ -51,9 +58,16 @@ struct TracksCardContentView: View {
 
     var body: some View {
         if let release {
+            let isClassical = isClassicalRelease(release)
+            let composerTracks = isClassical ? (release.media ?? []).flatMap { $0.tracks ?? [] } : []
+            let composerIDs = composerTracks.compactMap { $0.recording?.id }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                    if isClassicalRelease(release) {
+                    if isClassical {
+                        if !classicalMetadataStore.failedRecordingIDs.isDisjoint(with: composerIDs) {
+                            Button("Retry composer credits") { composerRetry &+= 1 }
+                                .padding(.bottom, 8)
+                        }
                         classicalSections(for: release)
                     } else {
                         flatSections(for: release)
@@ -65,14 +79,11 @@ struct TracksCardContentView: View {
 #endif
                 }
             }
-            .task(id: release.id) {
+            .task(id: ComposerLoadID(releaseID: release.id, recordingIDs: composerIDs, retry: composerRetry)) {
                 // Track details load their own recording/work metadata for
                 // every genre. This album-wide preload only supplies the
                 // shared composer/work headers in the classical track layout.
-                guard isClassicalRelease(release) else { return }
-                for medium in release.media ?? [] {
-                    await classicalMetadataStore.preload(for: medium.tracks ?? [])
-                }
+                await classicalMetadataStore.preload(for: composerTracks)
             }
             .task(id: "\(libraryManager.source.rawValue)::\(release.id)") {
                 await libraryManager.prepareTrackAvailability(

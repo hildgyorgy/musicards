@@ -143,6 +143,41 @@ final class LibraryManager: ObservableObject {
         } == true
     }
 
+    func libraryDiscography(
+        artistID: String?,
+        musicBrainzGroups: [MBReleaseGroupSummary]
+    ) -> [MBReleaseGroupSummary] {
+        var seen = Set<String>()
+        var groups = musicBrainzGroups.filter {
+            containsReleaseGroup(id: $0.id) && seen.insert($0.id.lowercased()).inserted
+        }
+        guard let artistID else { return groups }
+
+        // The release's credits can include an artist absent from the
+        // release group's own credits. The release MBID proves ownership.
+        let ownedReleases = releaseMetadata.values.sorted { $0.id < $1.id }
+        for release in ownedReleases {
+            guard let group = release.releaseGroup,
+                  hasArtistCredit(artistID, on: release),
+                  provider.containsRelease(release.id),
+                  seen.insert(group.id.lowercased()).inserted else { continue }
+            groups.append(MBReleaseGroupSummary(
+                id: group.id, title: group.title ?? release.title,
+                primaryType: nil, secondaryTypes: nil,
+                firstReleaseDate: nil, disambiguation: nil
+            ))
+        }
+        return groups
+    }
+
+    func ownedReleases(inReleaseGroup id: String) -> [LibraryCatalogRelease] {
+        (releasesByGroup[id.lowercased()] ?? []).sorted().compactMap { releaseID in
+            guard provider.containsRelease(releaseID) else { return nil }
+            return searchCatalog(query: .releaseID(releaseID), limit: 1)
+                .first { $0.releaseID.caseInsensitiveCompare(releaseID) == .orderedSame }
+        }
+    }
+
     func rememberReleaseGroup(id: String, releaseIDs: [String]) {
         let key = id.lowercased()
         let previous = releasesByGroup[key] ?? []
@@ -177,7 +212,9 @@ final class LibraryManager: ObservableObject {
                 )
                 try Task.checkCancellation()
                 let requested = Set(batch)
-                for release in results where requested.contains(release.id.lowercased()) {
+                let accepted = results.filter { requested.contains($0.id.lowercased()) }
+                if !accepted.isEmpty { objectWillChange.send() }
+                for release in accepted {
                     releaseMetadata[release.id.lowercased()] = release
                     if let group = release.releaseGroup {
                         rememberReleaseGroup(id: group.id, releaseIDs: [release.id])
@@ -199,10 +236,14 @@ final class LibraryManager: ObservableObject {
 
     func hasCachedArtistCredit(id: String) -> Bool {
         releaseMetadata.values.contains { release in
-            release.artistCredit?.contains {
-                $0.artist?.id.caseInsensitiveCompare(id) == .orderedSame
-            } == true && provider.containsRelease(release.id)
+            hasArtistCredit(id, on: release) && provider.containsRelease(release.id)
         }
+    }
+
+    private func hasArtistCredit(_ id: String, on release: MBReleaseSearchResult) -> Bool {
+        release.artistCredit?.contains {
+            $0.artist?.id.caseInsensitiveCompare(id) == .orderedSame
+        } == true
     }
 
     private func releaseIDs(forLibraryCredit row: SearchArtistRow) -> [String] {

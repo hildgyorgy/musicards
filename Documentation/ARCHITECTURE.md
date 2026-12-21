@@ -47,6 +47,11 @@ outside the UI actor. Task cancellation alone is not sufficient: generation and
 identity checks after awaits stop stale loads, seeks, catalog refreshes and
 renderer lookups from overwriting newer user intent.
 
+Classical composer headers resolve Recording MBIDs to Work MBIDs. The headers
+and expanded track credits share in-flight and successful work lookups for the
+app session. A cancelled Tracks view stops its preload pass. Returning to the
+release or choosing Retry composer credits can retry a failed lookup.
+
 Failures retain their domain meaning: no-results is not a network failure,
 cancellation is not an error, unavailable endpoints are not successful saved
 connections, and renderer polling failure is not proof the music stopped.

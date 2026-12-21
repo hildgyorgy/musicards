@@ -290,6 +290,7 @@ struct ContentView: View {
             ArtistCardContentView(
                     libraryManager: appModel.libraryManager,
                     artist: appModel.selectedArtist,
+                    artistID: appModel.selectedArtistID,
                     artistName: appModel.selectedArtistName,
                     releaseGroups: appModel.artistReleaseGroups,
                     searchScope: appModel.searchViewModel.searchScope,

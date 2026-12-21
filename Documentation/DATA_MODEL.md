@@ -38,6 +38,10 @@ relationships, edition ownership, output formats or credits.
 - Artist search deduplicates MusicBrainz rows by artist MBID. A library credit
   stays separate until its cached release credits identify a single artist; a
   matching MusicBrainz row can then take its library-first position.
+- In My Library, artist discography also includes groups from owned editions
+  whose MusicBrainz release credits contain the selected artist's MBID. Release
+  Versions reuses verified release-to-group membership to promote owned editions
+  even when the group title or artist credit differs from the catalog text.
 - Picard is the supported tagging workflow. The technical contract is the required
   identifiers in tags/index/catalog, not a check of which tagger wrote the file.
 
