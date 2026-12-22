@@ -64,7 +64,6 @@ final class SearchViewModel: ObservableObject {
     private var libraryArtistRows: [SearchArtistRow] = []
     private var libraryReleaseIDsByArtistCredit: [String: [String]] = [:]
     private var musicBrainzArtistRows: [SearchArtistRow] = []
-    private var promotedReleaseIDs: Set<String> = []
     private var visibleReleaseLimit = 20
     private var hasMoreMusicBrainzReleaseResults = true
     private var hasMoreMusicBrainzArtistResults = true
@@ -145,7 +144,6 @@ final class SearchViewModel: ObservableObject {
         isSearching = false
         resetReleaseSearchMergeState()
         resetArtistSearchMergeState()
-        promotedReleaseIDs = []
         activeSearchRequest = q.count >= 3 ? .typed : nil
 
         guard q.count >= 3 else {
@@ -386,7 +384,6 @@ final class SearchViewModel: ObservableObject {
         case .releaseGroupResults(let releaseGroupID):
             releaseResults = []
             artistRows = []
-            promotedReleaseIDs = []
             resetReleaseGroupPagination()
             isSearching = true
 
@@ -607,7 +604,6 @@ final class SearchViewModel: ObservableObject {
               mode == .releaseGroupResults(releaseGroupID: releaseGroupID)
         else { return }
         if !promotedRows.isEmpty {
-            promotedReleaseIDs = Set(promotedRows.map(\.id))
             publishPromotedLibraryRows(promotedRows)
             // Let the promoted rows become visible while the bounded MB page
             // request is still in flight.
@@ -927,7 +923,6 @@ final class SearchViewModel: ObservableObject {
         artistRows = []
         resetReleaseSearchMergeState()
         resetArtistSearchMergeState()
-        promotedReleaseIDs = []
     }
 
     private func resetReleaseGroupPagination() {
@@ -1236,17 +1231,13 @@ final class SearchViewModel: ObservableObject {
         var nextIndex = 0
         var prepared: [Int: SearchReleaseRow] = [:]
         var iterator = releases.enumerated().makeIterator()
-        let promotedIDs = promotedReleaseIDs
         let coverArtLoader = self.coverArtLoader
 
         await withTaskGroup(of: (Int, SearchReleaseRow).self) { group in
             for _ in 0..<min(maxConcurrent, releases.count) {
                 guard let (i, r) = iterator.next() else { break }
                 group.addTask {
-                    let artworkSize: CoverArtSize = promotedIDs.contains(r.id)
-                        ? .full
-                        : .thumbnail
-                    let img = await coverArtLoader(r.id, artworkSize)
+                    let img = await coverArtLoader(r.id, .thumbnail)
                     let row = self.makeReleaseRow(
                         id: r.id,
                         title: r.title,
@@ -1279,10 +1270,7 @@ final class SearchViewModel: ObservableObject {
 
                 if let (nextI, nextR) = iterator.next() {
                     group.addTask {
-                        let artworkSize: CoverArtSize = promotedIDs.contains(nextR.id)
-                            ? .full
-                            : .thumbnail
-                        let img = await coverArtLoader(nextR.id, artworkSize)
+                        let img = await coverArtLoader(nextR.id, .thumbnail)
                         let row = self.makeReleaseRow(
                             id: nextR.id,
                             title: nextR.title,

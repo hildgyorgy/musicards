@@ -7,12 +7,15 @@ import SwiftUI
 
 struct NowPlayingIndicator: View {
     let isAnimating: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var animates: Bool { isAnimating && !reduceMotion }
 
     var body: some View {
         TimelineView(
             .animation(
                 minimumInterval: 0.16,
-                paused: !isAnimating
+                paused: !animates
             )
         ) { context in
             let phase = Int(
@@ -35,7 +38,7 @@ struct NowPlayingIndicator: View {
     }
 
     private func barHeight(index: Int, phase: Int) -> CGFloat {
-        guard isAnimating else {
+        guard animates else {
             return [8, 15, 11][index]
         }
 

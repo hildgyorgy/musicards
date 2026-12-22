@@ -6,7 +6,6 @@
 //
 
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct DeckBackgroundView: View {
 
@@ -16,26 +15,22 @@ struct DeckBackgroundView: View {
     let playbackController: PlaybackController
     @ObservedObject var rendererBrowser: UPnPRendererBrowser
     @Binding var activeLibrarySource: LibrarySource?
-    let onSelectMusicFolder: ((URL) -> Void)?
-    let onCreateOrUpdateLibraryIndex: ((URL) -> Void)?
-    let onDisconnectLibrary: (() -> Void)?
+    let onCreateOrUpdateLibraryIndex: (() -> Void)?
     let onShowAbout: (() -> Void)?
     let onShowLibraryConnection: (() -> Void)?
     let showsExplorePrompt: Bool
 
-    @Environment(\.colorScheme) private var colorScheme
     #if os(iOS)
     @Environment(\.compactDeckLayout) private var compactDeckLayout
     @Environment(\.usesSideSignalMeter) private var usesSideSignalMeter
-    #endif
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var isShowingAbout = false
+    #else
     @State private var isHoveringLogo = false
-    @State private var isFolderImporterPresented = false
-    @State private var isLibraryActionsPresented = false
+    #endif
     #if os(macOS)
     @State private var isIndexReportPresented = false
     #endif
-    @State private var folderImportAction: FolderImportAction?
 
     init(
         localLibrary: LocalLibraryStore,
@@ -44,9 +39,7 @@ struct DeckBackgroundView: View {
         playbackController: PlaybackController,
         rendererBrowser: UPnPRendererBrowser,
         activeLibrarySource: Binding<LibrarySource?>,
-        onSelectMusicFolder: ((URL) -> Void)? = nil,
-        onCreateOrUpdateLibraryIndex: ((URL) -> Void)? = nil,
-        onDisconnectLibrary: (() -> Void)? = nil,
+        onCreateOrUpdateLibraryIndex: (() -> Void)? = nil,
         onShowAbout: (() -> Void)? = nil,
         onShowLibraryConnection: (() -> Void)? = nil,
         showsExplorePrompt: Bool = true
@@ -57,76 +50,79 @@ struct DeckBackgroundView: View {
         self.playbackController = playbackController
         self.rendererBrowser = rendererBrowser
         self._activeLibrarySource = activeLibrarySource
-        self.onSelectMusicFolder = onSelectMusicFolder
         self.onCreateOrUpdateLibraryIndex = onCreateOrUpdateLibraryIndex
-        self.onDisconnectLibrary = onDisconnectLibrary
         self.onShowAbout = onShowAbout
         self.onShowLibraryConnection = onShowLibraryConnection
         self.showsExplorePrompt = showsExplorePrompt
     }
 
     var body: some View {
-        GeometryReader { proxy in
-            #if os(iOS)
-            iosHome(
-                verticalDeckInset: DeckStyle.verticalDeckInset(
-                    viewportSize: proxy.size
-                )
-            )
-            #else
-            macHome
-            #endif
+        #if os(iOS)
+        if dynamicTypeSize.isAccessibilitySize {
+            if showsExplorePrompt {
+                ScrollView { iosHome(verticalDeckInset: 0) }
+            } else {
+                iosHome(verticalDeckInset: 0)
+            }
+        } else {
+            GeometryReader { proxy in
+                iosHome(verticalDeckInset: DeckStyle.verticalDeckInset(viewportSize: proxy.size))
+            }
         }
+        #else
+        GeometryReader { _ in macHome }
+        #endif
+    }
+
+    private var aboutButton: some View {
+        Button {
+            #if os(macOS)
+            onShowAbout?()
+            #else
+            isShowingAbout = true
+            #endif
+        } label: {
+            Image("mb_logo")
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 52, height: 52)
+                #if os(macOS)
+                .foregroundStyle(isHoveringLogo ? Color.blue : .primary)
+                .scaleEffect(isHoveringLogo ? 1.05 : 1)
+                .shadow(
+                    color: isHoveringLogo ? Color.primary.opacity(0.12) : .clear,
+                    radius: 5,
+                    y: 5
+                )
+                .padding(.top, 6)
+                .padding(.bottom, 2)
+                #else
+                .foregroundStyle(.primary)
+                .padding(.top, compactDeckLayout ? 0 : 10)
+                .padding(.bottom, compactDeckLayout ? 0 : 4)
+                #endif
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("MusicBrainz, Help & support")
+        #if os(macOS)
+        .onHover { isHoveringLogo = $0 }
+        .animation(.spring(response: 0.22, dampingFraction: 0.72), value: isHoveringLogo)
+        #endif
     }
 
     #if os(macOS)
     private var macHome: some View {
         VStack(spacing: 0) {
             VStack(spacing: 14) {
-                Text("MusiCards")
-                    .font(.largeTitle.weight(.bold))
-                    .foregroundStyle(.primary)
-
-                Image("mb_logo")
-                    .renderingMode(.template)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 52, height: 52)
-                    .foregroundStyle(isHoveringLogo ? Color.blue : .primary)
-                    .scaleEffect(isHoveringLogo ? 1.05 : 1)
-                    .shadow(
-                        color: isHoveringLogo
-                            ? Color.primary.opacity(0.12)
-                            : .clear,
-                        radius: 5,
-                        y: 5
-                    )
-                    .padding(.top, 6)
-                    .padding(.bottom, 2)
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        if let onShowAbout {
-                            onShowAbout()
-                        } else {
-                            isShowingAbout = true
-                        }
-                    }
-                    .onHover { isHoveringLogo = $0 }
-                    .animation(
-                        .spring(response: 0.22, dampingFraction: 0.72),
-                        value: isHoveringLogo
-                    )
+                homeIdentity
 
                 VStack(spacing: 12) {
-                    homeSectionLabel("PLAYBACK SETUP")
-                    connectionButton
-                    activeLibraryPrompt
-                    outputStatus
+                    playbackSetupControls
 
-                    if onCreateOrUpdateLibraryIndex != nil {
-                        Button {
-                            beginFolderImport(.createOrUpdateIndex)
-                        } label: {
+                    if let onCreateOrUpdateLibraryIndex {
+                        Button(action: onCreateOrUpdateLibraryIndex) {
                             Text("Create / update library index")
                                 .font(.callout)
                         }
@@ -195,12 +191,7 @@ struct DeckBackgroundView: View {
             .padding(20)
             .frame(width: 440, height: 300)
         }
-        .fileImporter(
-            isPresented: $isFolderImporterPresented,
-            allowedContentTypes: [.folder],
-            allowsMultipleSelection: false,
-            onCompletion: handleFolderImport
-        )
+
     }
 
     @ViewBuilder
@@ -241,52 +232,10 @@ struct DeckBackgroundView: View {
     private func iosHome(verticalDeckInset: CGFloat) -> some View {
         VStack(spacing: 0) {
             VStack(spacing: usesSpaciousHomeLayout ? 24 : (compactDeckLayout ? 8 : 16)) {
-                Text("MusiCards")
-                    .font(.largeTitle.weight(.bold))
-                    .foregroundStyle(.primary)
-
-                Image("mb_logo")
-                    .renderingMode(.template)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 52, height: 52)
-                    .foregroundStyle(.primary)
-                    .padding(.top, compactDeckLayout ? 0 : 10)
-                    .padding(.bottom, compactDeckLayout ? 0 : 4)
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        isShowingAbout = true
-                    }
+                homeIdentity
 
                 VStack(spacing: usesSpaciousHomeLayout ? 16 : (compactDeckLayout ? 8 : 14)) {
-                    homeSectionLabel("PLAYBACK SETUP")
-
-                    Button {
-                        isLibraryActionsPresented = true
-                    } label: {
-                        Text(connectionButtonTitle)
-                            .font(.footnote.weight(.semibold))
-                            .tracking(4)
-                            .foregroundStyle(
-                                colorScheme == .dark ? Color.black : .white
-                            )
-                            .padding(.horizontal, 30)
-                            .frame(height: 32)
-                            .background {
-                                Capsule(style: .continuous)
-                                    .fill(Color.primary)
-                                    .shadow(
-                                        color: .black.opacity(0.22),
-                                        radius: 8,
-                                        y: 4
-                                    )
-                            }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(connectionAccessibilityLabel)
-
-                    activeLibraryPrompt
-                    outputStatus
+                    playbackSetupControls
 
                     if let report = compatibilityReport {
                         Text(report).homeStatusStyle()
@@ -306,7 +255,8 @@ struct DeckBackgroundView: View {
                     }
                 }
             }
-            .padding(.top, usesDuoHomeLayout ? 32 : (compactDeckLayout ? 52 : 100))
+            .padding(.horizontal, dynamicTypeSize.isAccessibilitySize ? 16 : 0)
+            .padding(.top, dynamicTypeSize.isAccessibilitySize ? 16 : (usesDuoHomeLayout ? 32 : (compactDeckLayout ? 52 : 100)))
 
             Spacer(minLength: 24)
 
@@ -314,7 +264,7 @@ struct DeckBackgroundView: View {
                 homeSectionLabel("TO EXPLORE:")
                     .padding(
                         .bottom,
-                        explorePromptBottomInset + verticalDeckInset
+                        dynamicTypeSize.isAccessibilitySize ? 16 : explorePromptBottomInset + verticalDeckInset
                     )
             }
         }
@@ -322,17 +272,26 @@ struct DeckBackgroundView: View {
         .sheet(isPresented: $isShowingAbout) {
             AboutView()
         }
-        .sheet(isPresented: $isLibraryActionsPresented) {
-            libraryConnectionView
-        }
-        .fileImporter(
-            isPresented: $isFolderImporterPresented,
-            allowedContentTypes: [.folder],
-            allowsMultipleSelection: false
-        ) { result in handleFolderImport(result) }
+
     }
 
     #endif
+
+    @ViewBuilder
+    private var homeIdentity: some View {
+        Text("MusiCards")
+            .font(.largeTitle.weight(.bold))
+            .foregroundStyle(.primary)
+        aboutButton
+    }
+
+    @ViewBuilder
+    private var playbackSetupControls: some View {
+        homeSectionLabel("PLAYBACK SETUP")
+        connectionButton
+        activeLibraryPrompt
+        outputStatus
+    }
 
     private func homeSectionLabel(_ title: String) -> some View {
         Text(title)
@@ -352,31 +311,9 @@ struct DeckBackgroundView: View {
 
     private var connectionButton: some View {
         Button {
-            #if os(macOS)
-            if let onShowLibraryConnection {
-                onShowLibraryConnection()
-            }
-            #else
-            isLibraryActionsPresented = true
-            #endif
+            onShowLibraryConnection?()
         } label: {
-            Text(connectionButtonTitle)
-                .font(.footnote.weight(.semibold))
-                .tracking(4)
-                .foregroundStyle(
-                    colorScheme == .dark ? Color.black : .white
-                )
-                .padding(.horizontal, 30)
-                .frame(height: 28)
-                .background {
-                    Capsule(style: .continuous)
-                        .fill(Color.primary)
-                        .shadow(
-                            color: .black.opacity(0.22),
-                            radius: 8,
-                            y: 4
-                        )
-                }
+            HomeSetupCapsule(title: connectionButtonTitle)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(connectionAccessibilityLabel)
@@ -445,55 +382,7 @@ struct DeckBackgroundView: View {
         }
     }
 
-    private func handleFolderImport(
-        _ result: Result<[URL], Error>
-    ) {
-        defer { folderImportAction = nil }
-        guard case .success(let urls) = result,
-              let url = urls.first else {
-            return
-        }
-        switch folderImportAction {
-        case .connectExisting:
-            onSelectMusicFolder?(url)
-        case .createOrUpdateIndex:
-            onCreateOrUpdateLibraryIndex?(url)
-        case nil:
-            break
-        }
-
-        #if os(iOS)
-        Task { @MainActor in
-            await Task.yield()
-            isLibraryActionsPresented = true
-        }
-        #endif
-    }
-
-    private func beginFolderImport(_ action: FolderImportAction) {
-        folderImportAction = action
-        isLibraryActionsPresented = false
-        Task { @MainActor in
-            await Task.yield()
-            isFolderImporterPresented = true
-        }
-    }
-
     #if os(iOS)
-    private var libraryConnectionView: some View {
-        LibraryConnectionView(
-            localLibrary: localLibrary,
-            navidromeConnection: navidromeConnection,
-            activeLibrarySource: $activeLibrarySource,
-            onConnectExisting: {
-                beginFolderImport(.connectExisting)
-            },
-            onDisconnect: {
-                onDisconnectLibrary?()
-            }
-        )
-    }
-
     private var explorePromptBottomInset: CGFloat {
         let collapsedCardPeeks = CGFloat(MusiCardID.allCases.count - 2)
             * DeckStyle.peek
@@ -510,7 +399,7 @@ private struct PlaybackOutputStatusView: View {
     @ObservedObject var rendererBrowser: UPnPRendererBrowser
     @ObservedObject var navidromeConnection: NavidromeConnectionStore
     let activeLibrarySource: LibrarySource?
-    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var isShowingOutputPicker = false
 
     var body: some View {
@@ -532,28 +421,14 @@ private struct PlaybackOutputStatusView: View {
 
     private var statusContent: some View {
         VStack(spacing: 10) {
-            Text("OUTPUT")
-                .font(.footnote.weight(.semibold))
-                .tracking(4)
-                .foregroundStyle(
-                    colorScheme == .dark ? Color.black : .white
-                )
-                .padding(.horizontal, 30)
-                .frame(height: pillHeight)
-                .background {
-                    Capsule(style: .continuous)
-                        .fill(Color.primary)
-                        .shadow(
-                            color: .black.opacity(0.22),
-                            radius: 8,
-                            y: 4
-                        )
-                }
+            HomeSetupCapsule(title: "OUTPUT")
 
             Text(outputDisplayName)
                 .homeStatusStyle()
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: dynamicTypeSize.isAccessibilitySize)
+                .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 1 : 0.75)
         }
         .padding(.top, 12)
         .accessibilityElement(children: .ignore)
@@ -567,12 +442,30 @@ private struct PlaybackOutputStatusView: View {
             ?? controller.outputRoute.displayName
     }
 
-    private var pillHeight: CGFloat {
-        #if os(iOS)
-        32
-        #else
-        28
-        #endif
+}
+
+private struct HomeSetupCapsule: View {
+    let title: String
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        Text(title)
+            .font(.footnote.weight(.semibold))
+            .tracking(4)
+            .foregroundStyle(colorScheme == .dark ? Color.black : .white)
+            .padding(.horizontal, 30)
+            #if os(iOS)
+            .padding(.vertical, 8)
+            .frame(minHeight: 44)
+            #else
+            .frame(minHeight: 28)
+            #endif
+            .background {
+                Capsule(style: .continuous)
+                    .fill(Color.primary)
+                    .shadow(color: .black.opacity(0.22), radius: 8, y: 4)
+            }
+            .contentShape(Rectangle())
     }
 }
 
@@ -582,9 +475,4 @@ private extension Text {
             .tracking(2)
             .foregroundStyle(.primary)
     }
-}
-
-private enum FolderImportAction {
-    case connectExisting
-    case createOrUpdateIndex
 }

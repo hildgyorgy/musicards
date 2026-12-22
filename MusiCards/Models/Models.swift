@@ -141,6 +141,27 @@ struct BorrowedStreamingLinks: Equatable {
 struct MBReleaseGroupRef: Codable {
     let id: String
     let title: String?
+    let primaryType: String?
+    let secondaryTypes: [String]?
+    let firstReleaseDate: String?
+
+    init(
+        id: String, title: String?, primaryType: String? = nil,
+        secondaryTypes: [String]? = nil, firstReleaseDate: String? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.primaryType = primaryType
+        self.secondaryTypes = secondaryTypes
+        self.firstReleaseDate = firstReleaseDate
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, title
+        case primaryType = "primary-type"
+        case secondaryTypes = "secondary-types"
+        case firstReleaseDate = "first-release-date"
+    }
 }
 
 struct MBReleaseSearchResponse: Decodable {
@@ -471,6 +492,14 @@ struct MBReleaseGroupBrowseResponse: Decodable {
 
     enum CodingKeys: String, CodingKey {
         case count = "release-group-count"
+        case releaseGroups = "release-groups"
+    }
+}
+
+struct MBReleaseGroupSearchResponse: Decodable {
+    let releaseGroups: [MBReleaseGroupSummary]
+
+    enum CodingKeys: String, CodingKey {
         case releaseGroups = "release-groups"
     }
 }

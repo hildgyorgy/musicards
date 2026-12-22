@@ -55,12 +55,33 @@ nonisolated struct SyncPreview: Sendable {
     var newFiles: [String] = []
     var modifiedFiles: [String] = []
     var newFolders: [String] = []
+    var newLinks: [String] = []
+    var modifiedLinks: [String] = []
+    var typeChanges: [String] = []
+    var replacementTypeCodes: [String: Character] = [:]
     var deletedFiles: [String] = []
     var deletedFolders: [String] = []
     var systemCleanup: [String] = []
 
+    var removalsAndReplacements: [String] {
+        deletedFiles + deletedFolders + systemCleanup + typeChanges
+    }
+
+    func hasNewDestructiveChanges(comparedTo approved: SyncPreview) -> Bool {
+        let destructiveKinds = RsyncChangeKind.deletions + RsyncChangeKind.overwrites
+        for kind in destructiveKinds {
+            let approvedPaths = Set(approved[keyPath: kind.paths].map { Data($0.utf8) })
+            if self[keyPath: kind.paths].contains(where: { !approvedPaths.contains(Data($0.utf8)) }) {
+                return true
+            }
+        }
+        return replacementTypeCodes.contains { path, type in
+            approved.replacementTypeCodes[path] != type
+        }
+    }
+
     var affectedFilePaths: Set<String> {
-        Set(newFiles + modifiedFiles + deletedFiles + systemCleanup)
+        Set(newFiles + modifiedFiles + newLinks + modifiedLinks + typeChanges + deletedFiles + systemCleanup)
     }
 
     var affectedFileCount: Int {
@@ -71,6 +92,9 @@ nonisolated struct SyncPreview: Sendable {
         !newFiles.isEmpty ||
         !modifiedFiles.isEmpty ||
         !newFolders.isEmpty ||
+        !newLinks.isEmpty ||
+        !modifiedLinks.isEmpty ||
+        !typeChanges.isEmpty ||
         !deletedFiles.isEmpty ||
         !deletedFolders.isEmpty ||
         !systemCleanup.isEmpty
@@ -81,6 +105,9 @@ nonisolated struct SyncSummary: Equatable, Sendable {
     var newFiles = 0
     var modifiedFiles = 0
     var newFolders = 0
+    var newLinks = 0
+    var modifiedLinks = 0
+    var typeChanges = 0
     var deletedFiles = 0
     var deletedFolders = 0
     var systemCleanup = 0
@@ -93,7 +120,10 @@ nonisolated struct SyncSummary: Equatable, Sendable {
         newFolders: Int,
         deletedFiles: Int,
         deletedFolders: Int,
-        systemCleanup: Int
+        systemCleanup: Int,
+        newLinks: Int = 0,
+        modifiedLinks: Int = 0,
+        typeChanges: Int = 0
     ) {
         self.newFiles = newFiles
         self.modifiedFiles = modifiedFiles
@@ -101,19 +131,25 @@ nonisolated struct SyncSummary: Equatable, Sendable {
         self.deletedFiles = deletedFiles
         self.deletedFolders = deletedFolders
         self.systemCleanup = systemCleanup
+        self.newLinks = newLinks
+        self.modifiedLinks = modifiedLinks
+        self.typeChanges = typeChanges
     }
 
     init(preview: SyncPreview) {
         newFiles = preview.newFiles.count
         modifiedFiles = preview.modifiedFiles.count
         newFolders = preview.newFolders.count
+        newLinks = preview.newLinks.count
+        modifiedLinks = preview.modifiedLinks.count
+        typeChanges = preview.typeChanges.count
         deletedFiles = preview.deletedFiles.count
         deletedFolders = preview.deletedFolders.count
         systemCleanup = preview.systemCleanup.count
     }
 
     var affectedFileCount: Int {
-        newFiles + modifiedFiles + deletedFiles + systemCleanup
+        newFiles + modifiedFiles + newLinks + modifiedLinks + typeChanges + deletedFiles + systemCleanup
     }
 }
 

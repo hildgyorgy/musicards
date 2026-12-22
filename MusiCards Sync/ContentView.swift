@@ -31,21 +31,12 @@ private struct WindowChromeConfigurator: NSViewRepresentable {
 
 struct ContentView: View {
 
-    @State private var model: SyncViewModel
+    let model: SyncViewModel
     @State private var showDestinationPicker = false
     @State private var showRemoteLocationSetup = false
     @State private var showRemoveRemoteConfirmation = false
     @State private var showThirdPartyLicenses = false
-
-    init() {
-        _model = State(initialValue: SyncViewModel())
-    }
-
-    init(configurationStore: SyncConfigurationStore) {
-        _model = State(
-            initialValue: SyncViewModel(configurationStore: configurationStore)
-        )
-    }
+    @State private var showCheckLog = false
 
     var body: some View {
         @Bindable var model = model
@@ -97,12 +88,15 @@ struct ContentView: View {
             "Start synchronization?",
             isPresented: $model.showSyncConfirmation
         ) {
-            Button("Sync") {
-                model.performSync()
+            if model.preview.removalsAndReplacements.isEmpty {
+                Button("Sync") { model.performSync() }
+                    .keyboardShortcut(.defaultAction)
+                Button("Cancel", role: .cancel) {}
+            } else {
+                Button("Sync", role: .destructive) { model.performSync() }
+                Button("Cancel", role: .cancel) {}
+                    .keyboardShortcut(.defaultAction)
             }
-            .keyboardShortcut(.defaultAction)
-
-            Button("Cancel", role: .cancel) {}
         } message: {
             Text(model.syncConfirmationMessage)
         }
@@ -117,6 +111,17 @@ struct ContentView: View {
                 onClose: {
                     model.showProgress = false
                 }
+            )
+        }
+        .sheet(isPresented: $showCheckLog) {
+            SyncProgressView(
+                title: "Check Log",
+                lines: model.checkLog,
+                isRunning: false,
+                progress: nil,
+                progressLabel: nil,
+                onStop: {},
+                onClose: { showCheckLog = false }
             )
         }
         .sheet(isPresented: $showRemoteLocationSetup) {
@@ -277,6 +282,12 @@ struct ContentView: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .textSelection(.enabled)
+
+                if let error = model.destinationSelectionError {
+                    Label(error, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
             }
         }
     }
@@ -407,6 +418,23 @@ struct ContentView: View {
                 AppSectionHeader("Sync Preview")
 
                 previewContent
+                if model.hasChecked, !model.preview.removalsAndReplacements.isEmpty {
+                    DisclosureGroup("Destination items to remove or replace") {
+                        let paths = model.preview.removalsAndReplacements
+                        LazyVStack(alignment: .leading, spacing: 4) {
+                            ForEach(paths.indices, id: \.self) { index in
+                                Text(verbatim: paths[index])
+                                    .font(.system(.caption, design: .monospaced))
+                                    .textSelection(.enabled)
+                            }
+                        }
+                        .padding(.top, 6)
+                    }
+                }
+                if !model.checkLog.isEmpty {
+                    Button("Show Check Log") { showCheckLog = true }
+                        .disabled(model.isBusy)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -421,24 +449,28 @@ struct ContentView: View {
                 Text("Checking for changes…")
                     .foregroundStyle(.secondary)
             }
-        } else if let errorMessage = model.errorMessage,
-                  model.syncPhase == .idle {
-            Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
-                .foregroundStyle(.red)
-        } else if !model.hasChecked {
-            Text("Ready to check for changes")
-                .foregroundStyle(.secondary)
-        } else if model.preview.hasChanges {
-            summaryView(
-                SyncSummary(preview: model.preview),
-                usesPreviewLabels: true
-            )
         } else {
-            Label(
-                "Music files are up to date",
-                systemImage: "checkmark.circle.fill"
-            )
-            .foregroundStyle(.secondary)
+            if let errorMessage = model.errorMessage, model.syncPhase == .idle {
+                Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.red)
+            } else if !model.hasChecked {
+                Text("Ready to check for changes")
+                    .foregroundStyle(.secondary)
+            }
+            if model.hasChecked {
+                if model.preview.hasChanges {
+                    summaryView(
+                        SyncSummary(preview: model.preview),
+                        usesPreviewLabels: true
+                    )
+                } else {
+                    Label(
+                        "Music files are up to date",
+                        systemImage: "checkmark.circle.fill"
+                    )
+                    .foregroundStyle(.secondary)
+                }
+            }
         }
     }
 
@@ -471,6 +503,9 @@ struct ContentView: View {
             summaryRow("New files", summary.newFiles)
             summaryRow("Modified files", summary.modifiedFiles)
             summaryRow("New folders", summary.newFolders)
+            summaryRow("New symbolic links", summary.newLinks)
+            summaryRow("Modified symbolic links", summary.modifiedLinks)
+            summaryRow("File type changes", summary.typeChanges)
             summaryRow(
                 usesPreviewLabels ? "Files to delete" : "Deleted files",
                 summary.deletedFiles
@@ -671,5 +706,5 @@ struct ContentView: View {
 }
 
 #Preview {
-    ContentView()
+    ContentView(model: SyncViewModel())
 }

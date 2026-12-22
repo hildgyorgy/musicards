@@ -14,6 +14,25 @@ struct PlaybackQueueRequest: Equatable, Sendable {
 }
 
 @MainActor
+final class TrackListPlayback: ObservableObject {
+    struct State: Equatable {
+        let releaseID: String?
+        let releaseTrackID: String?
+        let recordingID: String?
+        let isPlaying: Bool
+
+        init(track: PlaybackTrack? = nil, isPlaying: Bool = false) {
+            releaseID = track?.releaseID
+            releaseTrackID = track?.releaseTrackID
+            recordingID = track?.recordingID
+            self.isPlaying = isPlaying
+        }
+    }
+
+    @Published fileprivate(set) var state = State()
+}
+
+@MainActor
 final class PlaybackController: ObservableObject {
     @Published private(set) var queue: [PlaybackQueueItem] = []
     @Published private(set) var currentIndex: Int?
@@ -29,6 +48,9 @@ final class PlaybackController: ObservableObject {
     @Published private(set) var isRendererReconnecting = false
     @Published private(set) var rendererPlaybackNotice: String?
     @Published private(set) var signalLevels: PlaybackSignalLevels?
+
+    let trackListPlayback = TrackListPlayback()
+    private var trackListPlaybackObservation: AnyCancellable?
 
     var rendererQueueResolver: ((String) async throws -> ReleasePlaybackQueue)?
     var rendererPlaybackAdopted: ((ReleasePlaybackQueue) -> Void)?
@@ -67,6 +89,14 @@ final class PlaybackController: ObservableObject {
     ) {
         self.engine = engine
         self.assetResolver = assetResolver
+        trackListPlaybackObservation = Publishers.CombineLatest3($queue, $currentIndex, $status)
+            .map { queue, index, status in
+                TrackListPlayback.State(track: Self.item(in: queue, at: index)?.track, isPlaying: status.isPlaying)
+            }
+            .removeDuplicates()
+            .sink { [trackListPlayback] state in
+                trackListPlayback.state = state
+            }
         engine.eventHandler = { [weak self] event in
             self?.handle(event)
         }
@@ -98,10 +128,12 @@ final class PlaybackController: ObservableObject {
     }
 
     var currentItem: PlaybackQueueItem? {
-        guard let currentIndex, queue.indices.contains(currentIndex) else {
-            return nil
-        }
-        return queue[currentIndex]
+        Self.item(in: queue, at: currentIndex)
+    }
+
+    private static func item(in queue: [PlaybackQueueItem], at index: Int?) -> PlaybackQueueItem? {
+        guard let index, queue.indices.contains(index) else { return nil }
+        return queue[index]
     }
 
     var canAdoptRendererPlayback: Bool {
@@ -214,7 +246,7 @@ final class PlaybackController: ObservableObject {
         cancelRendererFollowLookup()
         if needsNavidromePreparation {
             needsNavidromePreparation = false
-            if isNavidromeItem(currentItem) {
+            if currentItem.source.isNavidrome {
                 preparedItemID = nil
                 pendingOutputResumePosition = position > 0 ? position : nil
             }
@@ -303,16 +335,8 @@ final class PlaybackController: ObservableObject {
     /// A new endpoint must be used on the next explicit Play, without
     /// interrupting buffered system audio or starting another output now.
     func navidromeEndpointDidChange() {
-        if let currentItem, isNavidromeItem(currentItem) {
+        if let currentItem, currentItem.source.isNavidrome {
             needsNavidromePreparation = true
-        }
-    }
-
-    private func isNavidromeItem(_ item: PlaybackQueueItem) -> Bool {
-        switch item.source {
-        case .libraryAsset(let reference): reference.source == .navidrome
-        case .remoteAudio(let asset): asset.source == .navidrome
-        case .localFile: false
         }
     }
 
@@ -554,6 +578,12 @@ final class PlaybackController: ObservableObject {
         let nextIndex = currentIndex + 1
         guard queue.indices.contains(nextIndex) else { return nil }
         return try await resolvedItem(queue[nextIndex])
+    }
+
+    func seek(by offset: TimeInterval, for itemID: PlaybackQueueItem.ID) async {
+        guard let item = currentItem, item.id == itemID,
+              (preparedDuration ?? item.track.duration) != nil else { return }
+        await seek(to: position + offset)
     }
 
     func seek(to requestedPosition: TimeInterval) async {

@@ -37,7 +37,16 @@ final class MusiCardsAppModel: ObservableObject {
     @Published var deckSelection = DeckSelection<MusiCardID>(
         activeID: .home,
         activeSlotIndex: 0
-    )
+    ) {
+        didSet {
+            if oldValue.activeID != deckSelection.activeID
+                || oldValue.activeSlotIndex != deckSelection.activeSlotIndex {
+                deckSelectionGeneration &+= 1
+            }
+        }
+    }
+    private var deckSelectionGeneration: UInt64 = 0
+
     @Published var selectedReleaseID: String?
     @Published var selectedRelease: MBRelease?
     @Published var borrowedStreamingLinks = BorrowedStreamingLinks()
@@ -68,6 +77,7 @@ final class MusiCardsAppModel: ObservableObject {
     // Pagination for release groups
     @Published var isLoadingMoreReleaseGroups: Bool = false
     @Published var hasMoreReleaseGroups: Bool = false
+    @Published private(set) var releaseGroupPaginationError: Error?
 
     @Published var activeLibrarySource: LibrarySource? {
         didSet {
@@ -428,7 +438,7 @@ final class MusiCardsAppModel: ObservableObject {
                 await self.loadReleaseAndCover(
                     id: releaseID,
                     generation: generation,
-                    activateWhenLoaded: false
+                    activationGeneration: nil
                 )
             }
             releaseLoadTask = task
@@ -628,7 +638,7 @@ final class MusiCardsAppModel: ObservableObject {
         }
     }
 
-    var isBlockingNavigationLoad: Bool {
+    var showsNavigationLoadingIndicator: Bool {
         (isLoadingRelease && !isBackgroundReleaseLoad)
             || isLoadingArtistHeader
     }
@@ -662,11 +672,12 @@ final class MusiCardsAppModel: ObservableObject {
             }
         }
 
+        let activationGeneration = activateImmediately ? nil : deckSelectionGeneration
         releaseLoadTask = Task {
             await loadReleaseAndCover(
                 id: row.id,
                 generation: generation,
-                activateWhenLoaded: true
+                activationGeneration: activationGeneration
             )
         }
     }
@@ -697,7 +708,7 @@ final class MusiCardsAppModel: ObservableObject {
             await loadReleaseAndCover(
                 id: selectedReleaseID,
                 generation: generation,
-                activateWhenLoaded: true
+                activationGeneration: nil
             )
         }
     }
@@ -705,7 +716,7 @@ final class MusiCardsAppModel: ObservableObject {
     private func loadReleaseAndCover(
         id: String,
         generation: UInt64,
-        activateWhenLoaded: Bool
+        activationGeneration: UInt64?
     ) async {
         if let cached = await recentContentCache.release(for: id) {
             guard generation == releaseSelectionGeneration,
@@ -718,7 +729,7 @@ final class MusiCardsAppModel: ObservableObject {
             isLoadingRelease = false
             releaseError = nil
             updateRecentReleaseMetadata(from: cached.release)
-            if activateWhenLoaded {
+            if activationGeneration == deckSelectionGeneration {
                 activateReleaseCardIfNeeded()
             }
         }
@@ -745,7 +756,7 @@ final class MusiCardsAppModel: ObservableObject {
             releaseError = nil
             updateRecentReleaseMetadata(from: release)
 
-            if activateWhenLoaded {
+            if activationGeneration == deckSelectionGeneration {
                 activateReleaseCardIfNeeded()
             }
 
@@ -849,11 +860,13 @@ final class MusiCardsAppModel: ObservableObject {
         if row.isLibraryCredit {
             let query = searchViewModel.searchQuery
             let generation = artistSelectionGeneration
+            let navigationGeneration = deckSelectionGeneration
             libraryArtistResolutionTask = Task { [weak self] in
                 guard let self,
                       let artist = await libraryManager.artistForLibraryCredit(row),
                       !Task.isCancelled,
                       generation == artistSelectionGeneration,
+                      navigationGeneration == deckSelectionGeneration,
                       query == searchViewModel.searchQuery else { return }
                 selectArtist(id: artist.id, name: artist.name, lifeSpan: nil)
             }
@@ -889,6 +902,7 @@ final class MusiCardsAppModel: ObservableObject {
         releaseGroupsOffset = 0
         hasMoreReleaseGroups = false
         isLoadingMoreReleaseGroups = false
+        releaseGroupPaginationError = nil
         currentArtistIDForGroups = id
 
         selectedArtistID = id
@@ -989,9 +1003,11 @@ final class MusiCardsAppModel: ObservableObject {
 
     private func retryDiscography(for artistID: String) {
         artistDiscographyTask?.cancel()
+        artistPaginationTask?.cancel()
         let generation = artistSelectionGeneration
 
         discographyError = nil
+        releaseGroupPaginationError = nil
         artistReleaseGroups = []
         releaseGroupsOffset = 0
         hasMoreReleaseGroups = false
@@ -1058,7 +1074,7 @@ final class MusiCardsAppModel: ObservableObject {
             isLoadingArtistDiscography = true
         }
         defer {
-            if generation == artistSelectionGeneration, selectedArtistID == id {
+            if !Task.isCancelled, generation == artistSelectionGeneration, selectedArtistID == id {
                 isLoadingArtistDiscography = false
             }
         }
@@ -1068,17 +1084,18 @@ final class MusiCardsAppModel: ObservableObject {
                 releaseGroupsPageSize,
                 0
             )
+            try Task.checkCancellation()
             guard generation == artistSelectionGeneration, selectedArtistID == id else { return false }
             artistReleaseGroups = groups
             discographyError = nil
-            hasMoreReleaseGroups = hasMore
+            hasMoreReleaseGroups = hasMore && !groups.isEmpty
             releaseGroupsOffset = groups.count
             currentArtistIDForGroups = id
             await cacheSelectedArtist(id: id, generation: generation)
             return true
         } catch is CancellationError { return false }
         catch {
-            guard generation == artistSelectionGeneration, selectedArtistID == id else { return false }
+            guard !Task.isCancelled, generation == artistSelectionGeneration, selectedArtistID == id else { return false }
             discographyError = error
             if !Self.hasUsableArtistHeader(artist: selectedArtist, name: selectedArtistName) {
                 artistError = error
@@ -1189,13 +1206,16 @@ final class MusiCardsAppModel: ObservableObject {
 
     // MARK: - Release group pagination
 
-    func loadMoreReleaseGroupsIfNeeded(currentItem: MBReleaseGroupSummary) {
-        guard !isLoadingMoreReleaseGroups, hasMoreReleaseGroups else { return }
+    func loadMoreReleaseGroupsIfNeeded(currentItem: MBReleaseGroupSummary? = nil) {
+        guard !isLoadingArtistDiscography, !isLoadingMoreReleaseGroups,
+              hasMoreReleaseGroups, releaseGroupPaginationError == nil else { return }
 
-        // Trigger when within 5 items of the end
-        let threshold = max(artistReleaseGroups.count - 5, 0)
-        guard let index = artistReleaseGroups.firstIndex(of: currentItem),
-              index >= threshold else { return }
+        if let currentItem {
+            // MusicBrainz browsing prefetches within five items of the end.
+            let threshold = max(artistReleaseGroups.count - 5, 0)
+            guard let index = artistReleaseGroups.firstIndex(where: { $0.id == currentItem.id }),
+                  index >= threshold else { return }
+        }
 
         isLoadingMoreReleaseGroups = true
 
@@ -1204,31 +1224,46 @@ final class MusiCardsAppModel: ObservableObject {
         artistPaginationTask = Task { await loadMoreReleaseGroups(generation: generation) }
     }
 
+    func retryReleaseGroupPagination() {
+        releaseGroupPaginationError = nil
+        loadMoreReleaseGroupsIfNeeded()
+    }
+
     private func loadMoreReleaseGroups(generation: UInt64) async {
         defer {
-            if generation == artistSelectionGeneration { isLoadingMoreReleaseGroups = false }
+            if !Task.isCancelled, generation == artistSelectionGeneration {
+                isLoadingMoreReleaseGroups = false
+            }
         }
         guard let artistID = currentArtistIDForGroups else {
             return
         }
 
         do {
-            let (groups, hasMore) = try await artistReleaseGroupsLoader(
-                artistID,
-                releaseGroupsPageSize,
-                releaseGroupsOffset
-            )
+            while true {
+                try Task.checkCancellation()
+                let (groups, hasMore) = try await artistReleaseGroupsLoader(
+                    artistID, releaseGroupsPageSize, releaseGroupsOffset
+                )
+                try Task.checkCancellation()
+                guard generation == artistSelectionGeneration, selectedArtistID == artistID else { return }
 
-            guard generation == artistSelectionGeneration, selectedArtistID == artistID else { return }
+                artistReleaseGroups.append(contentsOf: groups)
+                releaseGroupsOffset += groups.count
+                hasMoreReleaseGroups = hasMore && !groups.isEmpty
 
-            artistReleaseGroups.append(contentsOf: groups)
-            hasMoreReleaseGroups = hasMore
-            releaseGroupsOffset += groups.count
-
+                // In My Library an entire page can be filtered out, leaving
+                // no new row to trigger the next request.
+                guard hasMoreReleaseGroups, searchViewModel.searchScope == .libraryOnly,
+                      deckSelection.activeID == .artist,
+                      !groups.contains(where: { libraryManager.containsReleaseGroup(id: $0.id) }) else { return }
+            }
+        } catch is CancellationError {
+            return
         } catch {
-            // Silently fail — user can scroll again to retry
+            guard !Task.isCancelled, generation == artistSelectionGeneration, selectedArtistID == artistID else { return }
+            releaseGroupPaginationError = error
         }
-
     }
 
     // MARK: - Release group selection

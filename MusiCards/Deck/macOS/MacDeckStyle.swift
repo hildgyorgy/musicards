@@ -67,15 +67,12 @@ enum DeckStyle {
 
     // MARK: - Animation
 
-    static let animation = Animation.spring(
-        response: 0.48,
-        dampingFraction: 0.82
-    )
-    static let darkCardBackgroundColor = Color(.windowBackgroundColor).opacity(0.8)
-    static let lightCardBackgroundColor = Color(.windowBackgroundColor).opacity(0.95)
+    static let animation = AppStyle.animation
+    static let darkCardBackgroundColor = AppStyle.darkCardBackgroundColor
+    static let lightCardBackgroundColor = AppStyle.lightCardBackgroundColor
     static let cardLabelFont = Font.system(size: 11, weight: .semibold)
     
-    static let strokeDark = Color.white.opacity(0.15)
-    static let strokeLight = Color.black.opacity(0.1)
+    static let strokeDark = AppStyle.strokeDark
+    static let strokeLight = AppStyle.strokeLight
 }
 #endif

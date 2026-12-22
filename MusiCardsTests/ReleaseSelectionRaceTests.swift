@@ -76,6 +76,30 @@ final class ReleaseSelectionRaceTests: XCTestCase {
     }
 
     @MainActor
+    func testLateReleaseLoadPreservesManualCardChange() async {
+        let model = makeModel { id in
+            try await Task.sleep(for: .milliseconds(50))
+            return Self.release(id: id)
+        }
+        model.selectRelease(row(id: "late-navigation"), activateImmediately: true)
+        model.deckSelection = DeckSelection(activeID: .tracks, activeSlotIndex: MusiCardID.tracks.slotIndex)
+
+        await eventually { model.selectedRelease?.id == "late-navigation" && !model.isLoadingRelease }
+        XCTAssertEqual(model.deckSelection.activeID, .tracks)
+    }
+
+    @MainActor
+    func testDeferredReleaseActivationRequiresUnchangedNavigation() async {
+        let model = makeModel { id in Self.release(id: id) }
+        model.selectRelease(row(id: "deferred-navigation"))
+        model.deckSelection = DeckSelection(activeID: .search, activeSlotIndex: MusiCardID.search.slotIndex)
+        model.deckSelection = DeckSelection(activeID: .home, activeSlotIndex: MusiCardID.home.slotIndex)
+
+        await eventually { model.selectedRelease?.id == "deferred-navigation" && !model.isLoadingRelease }
+        XCTAssertEqual(model.deckSelection.activeID, .home)
+    }
+
+    @MainActor
     func testOlderReleaseFailureCannotClearNewerSuccess() async {
         let model = makeModel { id in
             if id == "A" {
@@ -140,7 +164,7 @@ final class ReleaseSelectionRaceTests: XCTestCase {
         XCTAssertEqual(model.deckSelection.activeID, .player)
         XCTAssertEqual(model.selectedRelease?.id, "release-1")
         XCTAssertNil(model.selectedArtistID)
-        XCTAssertFalse(model.isBlockingNavigationLoad)
+        XCTAssertFalse(model.showsNavigationLoadingIndicator)
     }
 
     @MainActor

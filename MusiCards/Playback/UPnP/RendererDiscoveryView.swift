@@ -13,9 +13,6 @@ struct RendererDiscoveryView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var rendererAddress = ""
     @State private var selectedOutputKind: OutputKind = .systemAudio
-    #if os(iOS)
-    @State private var outputPickerDrag: CGFloat = 0
-    #endif
 
     private var canChooseRenderer: Bool {
         activeLibrarySource == .navidrome && navidromeConnection.canUseRenderer
@@ -85,36 +82,12 @@ struct RendererDiscoveryView: View {
 
     private var outputPicker: some View {
         #if os(iOS)
-        GeometryReader { geometry in
-            let itemWidth = geometry.size.width / 2
-            let selectedOffset = selectedOutputKind == .systemAudio ? 0 : itemWidth
-            let maximumOffset = canChooseRenderer ? itemWidth : selectedOffset
-            ZStack(alignment: .leading) {
-                Color.clear
-                    .frame(width: itemWidth, height: 42)
-                    .glassEffect(.regular.tint(.blue.opacity(0.18)), in: Capsule())
-                    .offset(x: min(max(selectedOffset + outputPickerDrag, 0), maximumOffset))
-
-                HStack(spacing: 0) {
-                    outputChoice(.systemAudio, title: "System audio")
-                    outputChoice(.upnpRenderer, title: "UPnP renderer")
-                        .disabled(!canChooseRenderer)
-                }
-            }
-            .animation(.snappy, value: selectedOutputKind)
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 4)
-                    .onChanged { outputPickerDrag = $0.translation.width }
-                    .onEnded { value in
-                        let destination = selectedOffset + value.predictedEndTranslation.width
-                        withAnimation(.snappy) {
-                            outputPickerDrag = 0
-                            selectOutputKind(destination < itemWidth / 2 ? .systemAudio : .upnpRenderer)
-                        }
-                    }
-            )
-        }
-        .frame(height: 42)
+        IOSGlassPicker(
+            first: ("System audio", .systemAudio),
+            second: ("UPnP renderer", .upnpRenderer),
+            selection: Binding(get: { selectedOutputKind }, set: selectOutputKind),
+            isSecondEnabled: canChooseRenderer
+        )
         #else
         MacGlassPicker(
             title: "Audio output",
@@ -125,22 +98,6 @@ struct RendererDiscoveryView: View {
         )
         #endif
     }
-
-    #if os(iOS)
-    private func outputChoice(_ kind: OutputKind, title: String) -> some View {
-        Button {
-            withAnimation(.snappy) { selectOutputKind(kind) }
-        } label: {
-            Text(title)
-                .foregroundStyle(selectedOutputKind == kind ? Color.blue : Color.secondary)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, minHeight: 42)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityValue(selectedOutputKind == kind ? "Selected" : "Not selected")
-    }
-    #endif
 
     private func selectOutputKind(_ kind: OutputKind) {
         guard kind != .upnpRenderer || canChooseRenderer else {

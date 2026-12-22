@@ -10,7 +10,6 @@ import SwiftUI
 struct ReleaseThumbnailView: View {
     let releaseID: String
     let hasCoverArt: Bool
-    let isPlayable: Bool
 
     @State private var image: PlatformImage?
 
@@ -31,14 +30,13 @@ struct ReleaseThumbnailView: View {
                     .fill(Color.gray.opacity(0.15))
             }
         }
-        .task(id: "\(releaseID)::\(hasCoverArt)::\(isPlayable)") {
+        .task(id: "\(releaseID)::\(hasCoverArt)") {
             guard hasCoverArt else {
                 image = nil
                 return
             }
 
-            let size: CoverArtSize = isPlayable ? .full : .thumbnail
-            image = await CoverArtCache.shared.image(for: releaseID, size: size)
+            image = await CoverArtCache.shared.image(for: releaseID, size: .thumbnail)
         }
     }
 }

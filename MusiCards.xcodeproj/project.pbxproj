@@ -56,6 +56,8 @@
 		F5E5111C2FC4FDEB00E797D6 /* AppStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5E5111B2FC4F38800E797D6 /* AppStyle.swift */; };
 		F5E62CD42F86ABA800E4B5AF /* ReleaseHeaderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5E62CD32F86ABA600E4B5AF /* ReleaseHeaderView.swift */; };
 		F5ECDD4A2F85780C006161E3 /* TracksCardContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5ECDD492F857809006161E3 /* TracksCardContentView.swift */; };
+		F6F10001315100000000001A /* ReleaseLinerNotesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6F10001315100000000001B /* ReleaseLinerNotesView.swift */; };
+		F6F10001315100000000002A /* NavidromeProfileList.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6F10001315100000000002B /* NavidromeProfileList.swift */; };
 		F5ECDD4C2F8583D3006161E3 /* ReleaseCardContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5ECDD4B2F8583D2006161E3 /* ReleaseCardContentView.swift */; };
 		F5ECDD4E2F85A98B006161E3 /* SearchCardHeaderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5ECDD4D2F85A989006161E3 /* SearchCardHeaderView.swift */; };
 		F5ECDD502F85C6FB006161E3 /* SearchArtistRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5ECDD4F2F85C6FA006161E3 /* SearchArtistRow.swift */; };
@@ -152,6 +154,8 @@
 		F5E62CD32F86ABA600E4B5AF /* ReleaseHeaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReleaseHeaderView.swift; sourceTree = "<group>"; };
 		F5E81AE92F982C6B008F35BB /* MusiCards-macOS-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "MusiCards-macOS-Info.plist"; sourceTree = "<group>"; };
 		F5ECDD492F857809006161E3 /* TracksCardContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TracksCardContentView.swift; sourceTree = "<group>"; };
+		F6F10001315100000000001B /* ReleaseLinerNotesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReleaseLinerNotesView.swift; sourceTree = "<group>"; };
+		F6F10001315100000000002B /* NavidromeProfileList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavidromeProfileList.swift; sourceTree = "<group>"; };
 		F5ECDD4B2F8583D2006161E3 /* ReleaseCardContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReleaseCardContentView.swift; sourceTree = "<group>"; };
 		F5ECDD4D2F85A989006161E3 /* SearchCardHeaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchCardHeaderView.swift; sourceTree = "<group>"; };
 		F5ECDD4F2F85C6FA006161E3 /* SearchArtistRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchArtistRow.swift; sourceTree = "<group>"; };
@@ -353,6 +357,8 @@
 				F53022642F862D9D0002C907 /* ArtistCardContentView.swift */,
 				F51CEDE32F89A18800E70ACD /* TrackDetailPagerView.swift */,
 				F5ECDD492F857809006161E3 /* TracksCardContentView.swift */,
+				F6F10001315100000000001B /* ReleaseLinerNotesView.swift */,
+				F6F10001315100000000002B /* NavidromeProfileList.swift */,
 				F530226C2F86481C0002C907 /* TracksCardHeaderView.swift */,
 				F51CEEB32F8ACE8500E70ACD /* ReleaseThumbnailView.swift */,
 				F5ECDD4B2F8583D2006161E3 /* ReleaseCardContentView.swift */,
@@ -554,6 +560,8 @@
 				F6CA00000000000000000001 /* AppleMusicReleaseLookup.swift in Sources */,
 				F6A10002312C000000000002 /* RecentContentCache.swift in Sources */,
 				F5ECDD4A2F85780C006161E3 /* TracksCardContentView.swift in Sources */,
+				F6F10001315100000000001A /* ReleaseLinerNotesView.swift in Sources */,
+				F6F10001315100000000002A /* NavidromeProfileList.swift in Sources */,
 				F51CEEB22F8ACE2D00E70ACD /* CoverArtCache.swift in Sources */,
 				F51CEDE22F89A0EC00E70ACD /* TrackDetailModels.swift in Sources */,
 				F51B14C7303464DB00697B18 /* MusiCardsPanelShell.swift in Sources */,

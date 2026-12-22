@@ -107,47 +107,9 @@ struct TrackDetailPagerView: View {
             #if os(macOS)
 
                 HStack(spacing: 16) {
-                    Button("CREATORS") {
-                        selectedPage = 0
-                    }
-                    .buttonStyle(.plain)
-                    .font(.caption.weight(selectedPage == 0 ? .semibold : .medium))
-                    .foregroundStyle(
-                        hoveredPage == 0
-                            ? .blue
-                            : (selectedPage == 0 ? .primary : .secondary)
-                    )
-                    .onHover { hovering in
-                        hoveredPage = hovering ? 0 : nil
-                    }
-
-                    Button("PERFORMERS") {
-                        selectedPage = 1
-                    }
-                    .buttonStyle(.plain)
-                    .font(.caption.weight(selectedPage == 1 ? .semibold : .medium))
-                    .foregroundStyle(
-                        hoveredPage == 1
-                            ? .blue
-                            : (selectedPage == 1 ? .primary : .secondary)
-                    )
-                    .onHover { hovering in
-                        hoveredPage = hovering ? 1 : nil
-                    }
-
-                    Button("TECHNICAL") {
-                        selectedPage = 2
-                    }
-                    .buttonStyle(.plain)
-                    .font(.caption.weight(selectedPage == 2 ? .semibold : .medium))
-                    .foregroundStyle(
-                        hoveredPage == 2
-                            ? .blue
-                            : (selectedPage == 2 ? .primary : .secondary)
-                    )
-                    .onHover { hovering in
-                        hoveredPage = hovering ? 2 : nil
-                    }
+                    pageButton("CREATORS", page: 0)
+                    pageButton("PERFORMERS", page: 1)
+                    pageButton("TECHNICAL", page: 2)
                 }
                 .tracking(1)
 
@@ -171,33 +133,30 @@ struct TrackDetailPagerView: View {
         .frame(maxWidth: .infinity)
     }
 
+    #if os(macOS)
+    private func pageButton(_ title: String, page: Int) -> some View {
+        Button(title) { selectedPage = page }
+            .buttonStyle(.plain)
+            .font(.caption.weight(selectedPage == page ? .semibold : .medium))
+            .foregroundStyle(hoveredPage == page ? .blue : (selectedPage == page ? .primary : .secondary))
+            .onHover { hoveredPage = $0 ? page : nil }
+    }
+    #endif
+
     @ViewBuilder
     private var creatorsPage: some View {
         if let detailData {
-            if detailData.creators.isEmpty,
-               detailData.workHierarchy.isEmpty,
-               detailStore.isLoading(recordingID) {
-                MusiCardsSpinner()
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .padding(.vertical, 20)
-            } else if detailData.creators.isEmpty,
-                      detailData.workHierarchy.isEmpty,
-                      detailStore.didFail(recordingID) {
-                retryPage
+            if detailData.creators.isEmpty, detailData.workHierarchy.isEmpty,
+               detailStore.isLoading(recordingID) || detailStore.didFail(recordingID) {
+                detailFallback
             } else {
                 TrackCreatorsWorkPage(
                     detailData: detailData,
                     onSelectArtist: onSelectArtist
                 )
             }
-        } else if detailStore.isLoading(recordingID) {
-            MusiCardsSpinner()
-                .frame(maxWidth: .infinity, alignment: .center)
-                .padding(.vertical, 20)
-        } else if detailStore.didFail(recordingID) {
-            retryPage
         } else {
-            TrackEmptyDetailPage()
+            detailFallback
         }
     }
 
@@ -208,14 +167,8 @@ struct TrackDetailPagerView: View {
                 groups: detailData.performers,
                 onSelectArtist: onSelectArtist
             )
-        } else if detailStore.isLoading(recordingID) {
-            MusiCardsSpinner()
-                .frame(maxWidth: .infinity, alignment: .center)
-                .padding(.vertical, 20)
-        } else if detailStore.didFail(recordingID) {
-            retryPage
         } else {
-            TrackEmptyDetailPage()
+            detailFallback
         }
     }
 
@@ -223,7 +176,14 @@ struct TrackDetailPagerView: View {
     private var technicalPage: some View {
         if let detailData {
             TrackTechnicalDetailPage(detailData: detailData)
-        } else if detailStore.isLoading(recordingID) {
+        } else {
+            detailFallback
+        }
+    }
+
+    @ViewBuilder
+    private var detailFallback: some View {
+        if detailStore.isLoading(recordingID) {
             MusiCardsSpinner()
                 .frame(maxWidth: .infinity, alignment: .center)
                 .padding(.vertical, 20)
@@ -472,151 +432,5 @@ private func linkedAlignedDetailRow(
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
         }
-    }
-}
-
-private struct InlineWrapLayout: Layout {
-    let spacing: CGFloat
-    let lineSpacing: CGFloat
-
-    init(spacing: CGFloat = 0, lineSpacing: CGFloat = 0) {
-        self.spacing = spacing
-        self.lineSpacing = lineSpacing
-    }
-
-    func sizeThatFits(
-        proposal: ProposedViewSize,
-        subviews: Subviews,
-        cache: inout ()
-    ) -> CGSize {
-        let maxWidth = proposal.width ?? .infinity
-
-        var currentX: CGFloat = 0
-        var currentY: CGFloat = 0
-        var lineHeight: CGFloat = 0
-        var usedWidth: CGFloat = 0
-
-        for subview in subviews {
-            let size = subview.sizeThatFits(
-                ProposedViewSize(width: maxWidth, height: nil)
-            )
-
-            if currentX > 0, currentX + size.width > maxWidth {
-                usedWidth = max(usedWidth, currentX)
-                currentX = 0
-                currentY += lineHeight + lineSpacing
-                lineHeight = 0
-            }
-
-            currentX += size.width + spacing
-            lineHeight = max(lineHeight, size.height)
-        }
-
-        usedWidth = max(usedWidth, currentX)
-        let totalHeight = currentY + lineHeight
-
-        return CGSize(width: usedWidth, height: totalHeight)
-    }
-
-    func placeSubviews(
-        in bounds: CGRect,
-        proposal: ProposedViewSize,
-        subviews: Subviews,
-        cache: inout ()
-    ) {
-        let maxWidth = bounds.width
-
-        var currentX = bounds.minX
-        var currentY = bounds.minY
-        var lineHeight: CGFloat = 0
-
-        for subview in subviews {
-            let size = subview.sizeThatFits(
-                ProposedViewSize(width: maxWidth, height: nil)
-            )
-
-            if currentX > bounds.minX,
-                currentX + size.width > bounds.minX + maxWidth
-            {
-                currentX = bounds.minX
-                currentY += lineHeight + lineSpacing
-                lineHeight = 0
-            }
-
-            subview.place(
-                at: CGPoint(x: currentX, y: currentY),
-                proposal: ProposedViewSize(
-                    width: size.width,
-                    height: size.height
-                )
-            )
-
-            currentX += size.width + spacing
-            lineHeight = max(lineHeight, size.height)
-        }
-    }
-}
-private struct ColonAlignedRowLayout: Layout {
-    let colonWidth: CGFloat
-
-    init(colonWidth: CGFloat = 10) {
-        self.colonWidth = colonWidth
-    }
-
-    func sizeThatFits(
-        proposal: ProposedViewSize,
-        subviews: Subviews,
-        cache: inout ()
-    ) -> CGSize {
-        guard subviews.count == 3 else { return .zero }
-
-        let totalWidth = proposal.width ?? 0
-        let sideWidth = max((totalWidth - colonWidth) / 2, 0)
-
-        let leftSize = subviews[0].sizeThatFits(
-            ProposedViewSize(width: sideWidth, height: nil)
-        )
-        let colonSize = subviews[1].sizeThatFits(
-            ProposedViewSize(width: colonWidth, height: nil)
-        )
-        let rightSize = subviews[2].sizeThatFits(
-            ProposedViewSize(width: sideWidth, height: nil)
-        )
-
-        let height = max(leftSize.height, colonSize.height, rightSize.height)
-
-        return CGSize(width: totalWidth, height: height)
-    }
-
-    func placeSubviews(
-        in bounds: CGRect,
-        proposal: ProposedViewSize,
-        subviews: Subviews,
-        cache: inout ()
-    ) {
-        guard subviews.count == 3 else { return }
-
-        let sideWidth = max((bounds.width - colonWidth) / 2, 0)
-
-        subviews[0].place(
-            at: CGPoint(x: bounds.minX, y: bounds.minY),
-            anchor: .topLeading,
-            proposal: ProposedViewSize(width: sideWidth, height: bounds.height)
-        )
-
-        subviews[1].place(
-            at: CGPoint(x: bounds.minX + sideWidth, y: bounds.minY),
-            anchor: .topLeading,
-            proposal: ProposedViewSize(width: colonWidth, height: bounds.height)
-        )
-
-        subviews[2].place(
-            at: CGPoint(
-                x: bounds.minX + sideWidth + colonWidth,
-                y: bounds.minY
-            ),
-            anchor: .topLeading,
-            proposal: ProposedViewSize(width: sideWidth, height: bounds.height)
-        )
     }
 }

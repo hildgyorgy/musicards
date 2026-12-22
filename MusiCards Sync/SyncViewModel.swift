@@ -63,8 +63,10 @@ final class SyncViewModel {
     var onlineOnlyModifiedFileCount = 0
     var isChecking = false
     var errorMessage: String?
+    private(set) var destinationSelectionError: String?
     var hasChecked = false
     var showSyncConfirmation = false
+    private(set) var checkLog: [String] = []
     var isSyncing = false
     var isIndexingSource = false
     var sourceIndexSummary: LocalLibraryManifestGenerationSummary?
@@ -93,7 +95,13 @@ final class SyncViewModel {
     @ObservationIgnored private var progressTracker =
         RsyncProgressTracker()
     @ObservationIgnored private var activeEngine: SyncEngine?
+    @ObservationIgnored private var activeMirrorTask: Task<Void, Never>?
     @ObservationIgnored private var activeSourceIndexTask: Task<Void, Never>?
+    @ObservationIgnored private var versionChecks: [UUID: (SyncEngine, Task<Void, Never>)] = [:]
+    @ObservationIgnored private var pairingTask: Task<Void, Error>?
+    @ObservationIgnored private var pairingEngine: SyncEngine?
+    private var isQuitting = false
+    private let metadataWorker: MetadataWorkerClient
     @ObservationIgnored private var sleepActivity: NSObjectProtocol?
     @ObservationIgnored private var remoteStatusRequestID = UUID()
 
@@ -102,6 +110,7 @@ final class SyncViewModel {
         let remoteDestinationStore = RemoteDestinationStore()
         self.configurationStore = configurationStore
         self.remoteDestinationStore = remoteDestinationStore
+        self.metadataWorker = MetadataWorkerClient()
         configuration = configurationStore.load()
         remoteDestinations = remoteDestinationStore.load()
         migrateSelectedRemoteDestinationIfNeeded()
@@ -111,10 +120,12 @@ final class SyncViewModel {
 
     init(
         configurationStore: SyncConfigurationStore,
-        remoteDestinationStore: RemoteDestinationStore = RemoteDestinationStore()
+        remoteDestinationStore: RemoteDestinationStore = RemoteDestinationStore(),
+        metadataWorker: MetadataWorkerClient = MetadataWorkerClient()
     ) {
         self.configurationStore = configurationStore
         self.remoteDestinationStore = remoteDestinationStore
+        self.metadataWorker = metadataWorker
         configuration = configurationStore.load()
         remoteDestinations = remoteDestinationStore.load()
         migrateSelectedRemoteDestinationIfNeeded()
@@ -123,7 +134,32 @@ final class SyncViewModel {
     }
 
     var isBusy: Bool {
-        isChecking || isSyncing || isIndexingSource
+        isQuitting || isChecking || isSyncing || isIndexingSource
+    }
+
+    var hasWorkToFinish: Bool {
+        isBusy || pairingTask != nil || !versionChecks.isEmpty
+    }
+
+    func stopAndWaitForQuit() async {
+        let mirror = activeMirrorTask
+        let index = activeSourceIndexTask
+        let pairing = pairingTask
+        let checks = Array(versionChecks.values)
+        stopCurrentOperation()
+        isQuitting = true
+        pairing?.cancel()
+        pairingEngine?.cancel()
+        for (engine, task) in checks {
+            task.cancel()
+            engine.cancel()
+        }
+        await mirror?.value
+        await index?.value
+        _ = await pairing?.result
+        for (_, task) in checks {
+            await task.value
+        }
     }
 
     var canCreateSourceIndex: Bool {
@@ -297,6 +333,7 @@ final class SyncViewModel {
            configurationValidator.isLocalDestinationAvailable(
                configuration.destination
            ),
+           (try? configurationValidator.validateLocalDestinationSafety(configuration.destination.path)) != nil,
            !options.contains(configuration.destination) {
             options.append(configuration.destination)
         }
@@ -307,11 +344,20 @@ final class SyncViewModel {
     func localVolumesDidChange() {
         localVolumeRevision += 1
 
-        guard !isBusy, configuration.destination.kind == .local else {
+        guard !isBusy, configuration.destination.kind == .local,
+              !configuration.destination.path.isEmpty else {
             return
         }
 
         invalidatePreview(resetProgress: true)
+
+        do {
+            try configurationValidator.validateLocalDestinationSafety(configuration.destination.path)
+            destinationSelectionError = nil
+        } catch {
+            destinationSelectionError = error.localizedDescription
+            return
+        }
 
         guard !configurationValidator.isLocalDestinationAvailable(
             configuration.destination
@@ -341,6 +387,9 @@ final class SyncViewModel {
                 "\(preview.systemCleanup.count) system file(s) will be cleaned up."
             )
         }
+        if !preview.typeChanges.isEmpty {
+            lines.append("\(preview.typeChanges.count) destination item(s) will be replaced with a different file type.")
+        }
 
         return lines.joined(separator: "\n\n")
     }
@@ -352,6 +401,7 @@ final class SyncViewModel {
         isChecking = true
         errorMessage = nil
         hasChecked = false
+        checkLog = []
         preview = SyncPreview()
         onlineOnlyModifiedFileCount = 0
         resetFileProgress()
@@ -368,7 +418,7 @@ final class SyncViewModel {
             tracksFileProgress: false
         )
 
-        Task { [weak self] in
+        activeMirrorTask = Task { [weak self] in
             guard let self else { return }
 
             defer {
@@ -377,11 +427,14 @@ final class SyncViewModel {
                     lineBuffer.drain(),
                     tracksFileProgress: false
                 )
+                checkLog = progressLines
                 isChecking = false
                 activeEngine = nil
+                activeMirrorTask = nil
             }
 
             do {
+                try await requireSourceAudio(in: engine.configuration.sourcePath)
                 let localInfo = try await validateAndRecordLocalRsync(
                     using: engine
                 )
@@ -395,7 +448,7 @@ final class SyncViewModel {
 
                 progressTitle = "Checking for changes…"
 
-                let output = try await engine.preview { lines in
+                let checkedPreview = try await engine.preview { lines in
                     lineBuffer.append(lines)
                 }
 
@@ -403,7 +456,7 @@ final class SyncViewModel {
                     lineBuffer.drain(),
                     tracksFileProgress: false
                 )
-                preview = engine.parsePreview(output)
+                preview = checkedPreview
                 onlineOnlyModifiedFileCount = OnlineOnlyFileDetector()
                     .countOnlineOnlyFiles(
                         modifiedPaths: preview.modifiedFiles,
@@ -411,7 +464,7 @@ final class SyncViewModel {
                     )
                 hasChecked = true
                 progressTitle = "Check completed"
-            } catch SyncEngine.SyncEngineError.cancelled {
+            } catch SyncEngine.SyncEngineError.cancelled, is CancellationError {
                 consumeProgressLines(
                     lineBuffer.drain(),
                     tracksFileProgress: false
@@ -496,13 +549,9 @@ final class SyncViewModel {
         guard canSync else { return }
         guard validateSelectedPaths() else { return }
 
+        let approvedPreview = preview
         isSyncing = true
-        progressTracker = RsyncProgressTracker(preview: preview)
-        syncCompletedSummary = progressTracker.completedSummary
-        libraryIndexSyncSummary = LibraryIndexSyncSummary()
-        syncCompletedFileCount = 0
-        syncTotalFileCount = progressTracker.totalCount
-        syncProgress = syncTotalFileCount > 0 ? 0 : nil
+        resetFileProgress()
         syncPhase = .preparing
         errorMessage = nil
         beginSleepPrevention()
@@ -518,7 +567,7 @@ final class SyncViewModel {
             tracksFileProgress: true
         )
 
-        Task { [weak self] in
+        activeMirrorTask = Task { [weak self] in
             guard let self else { return }
             var transferCompleted = false
 
@@ -530,10 +579,12 @@ final class SyncViewModel {
                 )
                 isSyncing = false
                 activeEngine = nil
+                activeMirrorTask = nil
                 endSleepPrevention()
             }
 
             do {
+                try await requireSourceAudio(in: engine.configuration.sourcePath)
                 let localInfo = try await validateAndRecordLocalRsync(
                     using: engine
                 )
@@ -545,6 +596,7 @@ final class SyncViewModel {
                     progressLines.append("Remote \(remoteInfo.displayLine)")
                 }
 
+                try Task.checkCancellation()
                 syncPhase = .generatingIndex
                 progressLines.append("— Scanning music library —")
                 let indexSummary = try await updateSourceLibraryIndex()
@@ -560,6 +612,36 @@ final class SyncViewModel {
                 )
                 appendIndexWarnings(indexSummary)
 
+                try await requireSourceAudio(in: engine.configuration.sourcePath)
+                progressTitle = "Rechecking the approved preview…"
+                let checkLogStart = progressLines.count
+                progressLines.append("— Rechecking destination changes —")
+                let freshPreview = try await engine.preview { lines in
+                    lineBuffer.append(lines)
+                }
+                try Task.checkCancellation()
+                guard configuration == engine.configuration, hasChecked else {
+                    throw MusicLibraryIndexError("The source or destination selection changed. Run Check again.")
+                }
+                consumeProgressLines(lineBuffer.drain(), tracksFileProgress: false)
+                if freshPreview.hasNewDestructiveChanges(comparedTo: approvedPreview) {
+                    preview = freshPreview
+                    onlineOnlyModifiedFileCount = OnlineOnlyFileDetector().countOnlineOnlyFiles(
+                        modifiedPaths: freshPreview.modifiedFiles,
+                        sourceDirectory: engine.configuration.sourcePath
+                    )
+                    syncPhase = .idle
+                    let message = "The preview has new deletions or replacements. Review the updated preview and confirm Sync again."
+                    errorMessage = message
+                    progressTitle = "Review the updated preview"
+                    progressLines.append(message)
+                    checkLog = Array(progressLines.dropFirst(checkLogStart))
+                    return
+                }
+
+                progressTracker = RsyncProgressTracker(preview: freshPreview)
+                syncTotalFileCount = progressTracker.totalCount
+                syncProgress = syncTotalFileCount > 0 ? 0 : nil
                 syncPhase = .invalidatingIndex
                 progressTitle = "Invalidating previous library index…"
                 progressLines.append("— Invalidating previous library index —")
@@ -599,12 +681,9 @@ final class SyncViewModel {
                 progressLines.append("New destination index published")
 
                 transferCompleted = true
-                progressTracker.markAllCompleted()
-                syncCompletedSummary = progressTracker.completedSummary
-                syncCompletedFileCount = syncTotalFileCount
                 syncProgress = syncTotalFileCount > 0 ? 1 : nil
                 try await verifyDestination(using: engine, lineBuffer: lineBuffer)
-            } catch SyncEngine.SyncEngineError.cancelled {
+            } catch SyncEngine.SyncEngineError.cancelled, is CancellationError {
                 consumeProgressLines(
                     lineBuffer.drain(),
                     tracksFileProgress: true
@@ -654,7 +733,7 @@ final class SyncViewModel {
         progressTitle = "Verifying…"
         progressLines.append("— Verification —")
 
-        let output = try await engine.preview { lines in
+        let verificationPreview = try await engine.preview { lines in
             lineBuffer.append(lines)
         }
 
@@ -662,7 +741,6 @@ final class SyncViewModel {
             lineBuffer.drain(),
             tracksFileProgress: false
         )
-        let verificationPreview = engine.parsePreview(output)
         hasChecked = true
         if verificationPreview.hasChanges {
             syncPhase = .completedWithRemainingChanges
@@ -688,6 +766,7 @@ final class SyncViewModel {
         progressTitle = isSyncing
             ? "Stopping synchronization…"
             : "Stopping check…"
+        activeMirrorTask?.cancel()
         activeEngine?.cancel()
     }
 
@@ -698,6 +777,15 @@ final class SyncViewModel {
     }
 
     func selectDestination(_ profile: DestinationProfile) {
+        if profile.kind == .local {
+            do {
+                try configurationValidator.validateLocalDestinationSafety(profile.path)
+            } catch {
+                destinationSelectionError = error.localizedDescription
+                return
+            }
+        }
+        destinationSelectionError = nil
         guard configuration.destination != profile else { return }
 
         configuration.destination = profile
@@ -706,13 +794,11 @@ final class SyncViewModel {
     }
 
     func selectLocalDestination(path: String) {
-        configuration.destination = DestinationProfile(
+        selectDestination(DestinationProfile(
             name: "Local folder",
             kind: .local,
             path: path.withTrailingSlash
-        )
-        prepareRemoteRsyncStatus()
-        saveAndInvalidatePreview()
+        ))
     }
 
     func addRemoteDestination(_ profile: DestinationProfile) {
@@ -731,8 +817,28 @@ final class SyncViewModel {
         _ profile: DestinationProfile,
         password: String
     ) async throws {
+        guard !isQuitting, pairingTask == nil else { throw CancellationError() }
         var testConfiguration = configuration
         testConfiguration.destination = profile
+        let engine = SyncEngine(configuration: testConfiguration)
+        let task = Task {
+            try await pairRemoteDestination(profile, password: password, using: engine)
+        }
+        pairingEngine = engine
+        pairingTask = task
+        defer {
+            pairingTask = nil
+            pairingEngine = nil
+        }
+        try await task.value
+    }
+
+    private func pairRemoteDestination(
+        _ profile: DestinationProfile,
+        password: String,
+        using engine: SyncEngine
+    ) async throws {
+        let testConfiguration = engine.configuration
 
         // Reject malformed SSH configuration before creating keys or trying
         // either the direct SSH probe or ssh-copy-id pairing flow.
@@ -741,12 +847,12 @@ final class SyncViewModel {
         try await remoteLocationSetupService.ensureKeyPair(
             at: testConfiguration.sshKeyPath
         )
+        try Task.checkCancellation()
 
         do {
-            _ = try await SyncEngine(
-                configuration: testConfiguration
-            ).validateRemoteRsync()
+            _ = try await engine.validateRemoteRsync()
         } catch {
+            try Task.checkCancellation()
             guard !password.isEmpty else {
                 throw RemoteLocationSetupService.SetupError.passwordRequired
             }
@@ -755,11 +861,11 @@ final class SyncViewModel {
                 password: password,
                 privateKeyPath: testConfiguration.sshKeyPath
             )
-            _ = try await SyncEngine(
-                configuration: testConfiguration
-            ).validateRemoteRsync()
+            try Task.checkCancellation()
+            _ = try await engine.validateRemoteRsync()
         }
 
+        try Task.checkCancellation()
         addRemoteDestination(profile)
     }
 
@@ -775,7 +881,9 @@ final class SyncViewModel {
 
     func loadRsyncVersion() async {
         let engine = SyncEngine(configuration: configuration)
-        _ = try? await validateAndRecordLocalRsync(using: engine)
+        await runVersionCheck(using: engine) {
+            _ = try? await self.validateAndRecordLocalRsync(using: engine)
+        }
     }
 
     func loadRemoteRsyncVersion() async {
@@ -790,7 +898,13 @@ final class SyncViewModel {
             destinationName: currentConfiguration.destination.name
         )
         let engine = SyncEngine(configuration: currentConfiguration)
+        await runVersionCheck(using: engine) {
+            await self.loadRemoteRsyncVersion(using: engine, requestID: requestID)
+        }
+    }
 
+    private func loadRemoteRsyncVersion(using engine: SyncEngine, requestID: UUID) async {
+        let currentConfiguration = engine.configuration
         do {
             guard let info = try await engine.validateRemoteRsync() else {
                 return
@@ -811,6 +925,23 @@ final class SyncViewModel {
                 configuration: currentConfiguration,
                 requestID: requestID
             )
+        }
+    }
+
+    private func runVersionCheck(
+        using engine: SyncEngine,
+        operation: @escaping @MainActor () async -> Void
+    ) async {
+        guard !isQuitting else { return }
+        let id = UUID()
+        let task = Task { await operation() }
+        versionChecks[id] = (engine, task)
+        defer { versionChecks.removeValue(forKey: id) }
+        await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+            engine.cancel()
         }
     }
 
@@ -883,7 +1014,7 @@ final class SyncViewModel {
 
             logLines.append(record.displayLine)
 
-            guard progressTracker.recordCompletion(for: record.path) else {
+            guard progressTracker.recordCompletion(record) else {
                 continue
             }
 
@@ -933,14 +1064,11 @@ final class SyncViewModel {
     private func validateAndRecordLocalRsync(
         using engine: SyncEngine
     ) async throws -> RsyncVersionInfo {
-        let currentConfiguration = engine.configuration
         let info: RsyncVersionInfo
 
         do {
             info = try await Task.detached(priority: .utility) {
-                try SyncEngine(
-                    configuration: currentConfiguration
-                ).rsyncVersionInfo()
+                try engine.rsyncVersionInfo()
             }.value
         } catch {
             localRsyncStatus = .unavailable
@@ -964,6 +1092,24 @@ final class SyncViewModel {
         return info
     }
 
+    private func requireSourceAudio(in sourcePath: String) async throws {
+        let sourceURL = URL(fileURLWithPath: sourcePath, isDirectory: true)
+        let scanTask = Task.detached(priority: .utility) {
+            try LocalLibraryScanner.enumerateAudioFiles(in: sourceURL, stopAfterFirst: true)
+        }
+        let candidates = try await withTaskCancellationHandler {
+            try await scanTask.value
+        } onCancel: {
+            scanTask.cancel()
+        }
+        try Task.checkCancellation()
+        guard !candidates.isEmpty else {
+            throw MusicLibraryIndexError(
+                "The source contains no supported audio files. Choose a music folder before synchronizing."
+            )
+        }
+    }
+
     private func updateSourceLibraryIndex()
         async throws -> LocalLibraryManifestGenerationSummary {
         let sourceURL = URL(
@@ -972,8 +1118,10 @@ final class SyncViewModel {
         )
         progressTitle = "Updating library index…"
         return try await LocalLibraryManifestGenerator.generate(
-            in: sourceURL
+            in: sourceURL,
+            metadataWorker: metadataWorker
         ) { [weak self] message in
+            guard !Task.isCancelled else { return }
             self?.progressTitle = message
         }
     }
@@ -1050,6 +1198,8 @@ final class SyncViewModel {
         preview = SyncPreview()
         onlineOnlyModifiedFileCount = 0
         hasChecked = false
+        checkLog = []
+        showSyncConfirmation = false
         errorMessage = nil
 
         if resetProgress {

@@ -1,8 +1,62 @@
+import Combine
 import Foundation
 import XCTest
 @testable import MusiCards
 
 final class PlaybackControllerTests: XCTestCase {
+    @MainActor
+    func testTrackListPublishesPlaybackChangesWithoutPositionMeterOrArtworkUpdates() async {
+        let engine = PlaybackEngineSpy()
+        let controller = PlaybackController(engine: engine)
+        let first = item(1)
+        let second = item(2)
+        await controller.replaceQueue(with: [first, second])
+        await controller.play()
+
+        var updates: [TrackListPlayback.State] = []
+        let observation = controller.trackListPlayback.$state.sink { updates.append($0) }
+        defer { observation.cancel() }
+
+        controller.setSignalMeteringActive(true, observerID: UUID())
+        for tick in 1...12 {
+            engine.emit(.positionChanged(Double(tick) / 10))
+            engine.emit(.signalLevelsChanged(.init(left: Double(tick) / 12, right: 0.5)))
+        }
+        controller.updateArtwork(Data([1, 2, 3]), forReleaseID: "release")
+        XCTAssertEqual(controller.position, 1.2)
+        XCTAssertEqual(controller.signalLevels?.left, 1)
+        XCTAssertNotNil(controller.currentItem?.track.artworkData)
+        XCTAssertEqual(updates, [.init(track: first.track, isPlaying: true)])
+
+        engine.emit(.advancedToNext(itemID: second.id, duration: nil, audioFormat: nil, position: 0))
+        await controller.pause()
+        await controller.play()
+
+        XCTAssertEqual(updates, [
+            .init(track: first.track, isPlaying: true),
+            .init(track: second.track, isPlaying: true),
+            .init(track: second.track, isPlaying: false),
+            .init(track: second.track, isPlaying: true)
+        ])
+    }
+
+    @MainActor
+    func testTrackListFollowsQueueReplacementWithSameSelectedIndex() async {
+        let controller = PlaybackController(engine: PlaybackEngineSpy())
+        let first = item(1)
+        let replacement = item(2, releaseID: "another-release")
+        await controller.replaceQueue(with: [first])
+
+        var updates: [TrackListPlayback.State] = []
+        let observation = controller.trackListPlayback.$state.sink { updates.append($0) }
+        defer { observation.cancel() }
+
+        await controller.replaceQueue(with: [replacement])
+        await controller.replaceQueue(with: [])
+
+        XCTAssertEqual(updates, [.init(track: first.track), .init(track: replacement.track), .init()])
+    }
+
     @MainActor
     func testLateArtworkUpdatesWholeAlbumWithoutTouchingPlayback() async {
         let engine = PlaybackEngineSpy()
@@ -389,6 +443,50 @@ final class PlaybackControllerTests: XCTestCase {
     }
 
     @MainActor
+    func testRelativeSeekUsesCurrentPositionAndClampsWhilePlayingOrPaused() async {
+        let engine = PlaybackEngineSpy()
+        let controller = PlaybackController(engine: engine)
+        let track = item(1, duration: 25)
+        await controller.replaceQueue(with: [track])
+        await controller.play()
+        engine.emit(.positionChanged(18))
+
+        await controller.seek(by: 10, for: track.id)
+        await controller.pause()
+        await controller.seek(by: -10, for: track.id)
+        engine.emit(.positionChanged(4))
+        await controller.seek(by: -10, for: track.id)
+
+        XCTAssertEqual(engine.seekPositions, [25, 15, 0])
+        XCTAssertEqual(controller.position, 0)
+        XCTAssertEqual(controller.status, .paused)
+    }
+
+    @MainActor
+    func testRelativeSeekRequiresPreparedSeekableItemWithKnownDuration() async {
+        let engine = PlaybackEngineSpy()
+        let controller = PlaybackController(engine: engine)
+        let first = item(1)
+        let second = item(2)
+        let unknownDuration = item(3, duration: nil)
+        await controller.replaceQueue(with: [first, second, unknownDuration])
+
+        await controller.seek(by: 10, for: first.id)
+        await controller.play()
+        await controller.stop()
+        await controller.seek(by: 10, for: first.id)
+        await controller.selectItem(at: 1, autoplay: true)
+        await controller.seek(by: 10, for: first.id)
+        engine.canSeek = false
+        await controller.seek(by: 10, for: second.id)
+        engine.canSeek = true
+        await controller.selectItem(at: 2, autoplay: true)
+        await controller.seek(by: 10, for: unknownDuration.id)
+
+        XCTAssertTrue(engine.seekPositions.isEmpty)
+    }
+
+    @MainActor
     func testSeekRequiresPreparationForLocalFLACAndRemoteFLACAndALAC() async throws {
         let engine = PlaybackEngineSpy()
         let flacReference = PlaybackAssetReference(
@@ -674,7 +772,7 @@ final class PlaybackControllerTests: XCTestCase {
     @MainActor
     private func item(
         _ number: Int,
-        duration: TimeInterval = 180,
+        duration: TimeInterval? = 180,
         releaseID: String = "release"
     ) -> PlaybackQueueItem {
         PlaybackQueueItem(

@@ -188,7 +188,7 @@ nonisolated enum FastAudioMetadataReader {
     private static let name = Data("name".utf8)
     private static let dataAtom = Data("data".utf8)
     private static let cover = Data("covr".utf8)
-    private static let copyrightName = Data([0xa9, 0x6e, 0x61, 0x6d])
+    private static let trackTitleAtom = Data([0xa9, 0x6e, 0x61, 0x6d])
     private static let copyrightAlbum = Data([0xa9, 0x61, 0x6c, 0x62])
     private static let albumArtist = Data("aART".utf8)
     private static let copyrightArtist = Data([0xa9, 0x41, 0x52, 0x54])
@@ -353,7 +353,7 @@ nonisolated enum FastAudioMetadataReader {
         tags: inout [String: [String]]
     ) throws {
         let textAtoms: [Data: String] = [
-            copyrightName: "©nam",
+            trackTitleAtom: "©nam",
             copyrightAlbum: "©alb",
             albumArtist: "aart",
             copyrightArtist: "©art",

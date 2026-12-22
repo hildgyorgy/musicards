@@ -140,6 +140,14 @@ struct RemotePlaybackAsset: Equatable, Sendable {
 
 /// A concrete engine asset or a provider asset awaiting lazy resolution.
 enum PlaybackSource: Equatable, Sendable {
+    var isNavidrome: Bool {
+        switch self {
+        case .remoteAudio(let asset): asset.source == .navidrome
+        case .libraryAsset(let reference): reference.source == .navidrome
+        case .localFile: false
+        }
+    }
+
     case localFile(URL)
     case remoteAudio(RemotePlaybackAsset)
     case libraryAsset(PlaybackAssetReference)

@@ -27,8 +27,12 @@ struct ArtistCardContentView: View {
     let onRetryArtist: () -> Void
 
     // Pagination
+    let isActive: Bool
+    let hasMore: Bool
     let isLoadingMore: Bool
-    let onLoadMoreIfNeeded: (MBReleaseGroupSummary) -> Void
+    let paginationError: Error?
+    let onLoadMoreIfNeeded: (MBReleaseGroupSummary?) -> Void
+    let onRetryPagination: () -> Void
 #if os(iOS)
     @Environment(\.deckContentBottomInset) private var deckContentBottomInset
 #endif
@@ -37,12 +41,12 @@ struct ArtistCardContentView: View {
     @State private var wikipediaURL_: URL? = nil
     @State private var wikipediaPresentationURL: URL? = nil
     @Environment(\.colorScheme) private var colorScheme
-
-    private var cardBackground: Color {
-            colorScheme == .dark
-                ? AppStyle.darkCardBackgroundColor
-                : AppStyle.lightCardBackgroundColor
-        }
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    #if os(iOS)
+    @ScaledMetric(relativeTo: .callout) private var yearWidth = 40.0
+    #else
+    @ScaledMetric(relativeTo: .callout) private var yearWidth = 35.0
+    #endif
 
     private var hasArtistContent: Bool {
         artist != nil || !artistName.isEmpty || !releaseGroups.isEmpty
@@ -58,6 +62,8 @@ struct ArtistCardContentView: View {
     }
 
     var body: some View {
+        let visibleGroups = visibleReleaseGroups
+        let groupsToEnrich = searchScope == .libraryOnly && isActive ? visibleGroups : []
         Group {
             if artistError != nil && !MusiCardsAppModel.hasUsableArtistHeader(
                 artist: artist,
@@ -68,8 +74,7 @@ struct ArtistCardContentView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if hasArtistContent {
-                let visibleGroups = visibleReleaseGroups
-                ScrollView {
+                DeckContentScrollView {
                     LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
 
                         // Wikipedia excerpt stays above Discography in the stable card layout.
@@ -103,18 +108,20 @@ struct ArtistCardContentView: View {
                                                 onSelectReleaseGroup(group)
                                             } label: {
                                                 HStack(alignment: .firstTextBaseline, spacing: 16) {
-                                                    Text(MBTextFormatter.year(from: group.firstReleaseDate))
-                                                        .font(.callout)
-                                                        .foregroundStyle(.secondary)
-#if os(iOS)
-                                                        .frame(width: 40, alignment: .leading)
-                                                #else
-                                                        .frame(width: 35, alignment: .leading)
-#endif
-                                                    Text(group.title)
-                                                        .font(.callout)
-                                                        .foregroundStyle(Color.blue)
-                                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                                    let layout = dynamicTypeSize.isAccessibilitySize
+                                                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                                                        : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 16))
+                                                    layout {
+                                                        Text(MBTextFormatter.year(from: group.firstReleaseDate))
+                                                            .font(.callout)
+                                                            .foregroundStyle(.secondary)
+                                                            .frame(width: dynamicTypeSize.isAccessibilitySize ? nil : yearWidth, alignment: .leading)
+                                                        Text(group.title)
+                                                            .font(.callout)
+                                                            .foregroundStyle(Color.blue)
+                                                            .fixedSize(horizontal: false, vertical: true)
+                                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                                    }
 
                                                     if isPlayable(group) {
                                                         Image(systemName: "play.fill")
@@ -131,20 +138,21 @@ struct ArtistCardContentView: View {
                                                 .padding(.vertical, 4)
                                             }
                                             .buttonStyle(.plain)
-                                            .onAppear {
-                                                onLoadMoreIfNeeded(group)
+                                            .task(id: isLoadingDiscography) {
+                                                if searchScope != .libraryOnly {
+                                                    onLoadMoreIfNeeded(group)
+                                                }
                                             }
                                         }
                                     }
                                     .padding(.bottom, 24)
                                 } header: {
-                                    typeSectionHeader(section.title)
+                                    CardSectionHeaderView(title: section.title.uppercased(), tracking: AppStyle.cardLabelTracking)
+                                        .zIndex(1)
                                 }
                             }
 
-                            if visibleGroups.isEmpty
-                                && !(searchScope == .libraryOnly
-                                     && !releaseGroups.isEmpty) {
+                            if visibleGroups.isEmpty && !hasMore {
                                 Text("n/a")
                                     .font(.callout)
                                     .foregroundStyle(.secondary)
@@ -152,14 +160,12 @@ struct ArtistCardContentView: View {
                                     .padding(.vertical, 20)
                             }
 
-                            // A library-only view may hide an entire loaded
-                            // page. Keep pagination alive until the provider
-                            // reports that no more MusicBrainz groups exist.
-                            if searchScope == .libraryOnly,
-                               let last = releaseGroups.last {
+                            // Rearm while the end of the filtered list stays on screen.
+                            if searchScope == .libraryOnly, isActive, hasMore,
+                               !isLoadingDiscography, paginationError == nil {
                                 Color.clear
                                     .frame(height: 1)
-                                    .onAppear { onLoadMoreIfNeeded(last) }
+                                    .task(id: releaseGroups.count) { onLoadMoreIfNeeded(nil) }
                             }
                         }
 
@@ -168,6 +174,10 @@ struct ArtistCardContentView: View {
                             MusiCardsSpinner()
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 16)
+                        } else if let paginationError {
+                            ErrorStateView.discographyRetry(for: paginationError, onRetryPagination)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 20)
                         }
 
 #if os(iOS)
@@ -187,6 +197,9 @@ struct ArtistCardContentView: View {
         }
         .task(id: libraryReleaseIDs) {
             await libraryManager.prepareReleaseMetadata(for: libraryReleaseIDs)
+        }
+        .task(id: groupsToEnrich.map(\.id).sorted()) {
+            await libraryManager.prepareDiscographyMetadata(for: groupsToEnrich)
         }
 #if os(iOS)
         .sheet(isPresented: $isShowingWikipedia) {
@@ -294,25 +307,7 @@ struct ArtistCardContentView: View {
         "Wikipedia · \(wikipedia.languageCode.uppercased()) →"
     }
 
-    private func typeSectionHeader(_ title: String) -> some View {
-        Text(title.uppercased())
-            .font(.footnote)
-            .tracking(AppStyle.cardLabelTracking)
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .center)
-            .padding(.vertical, 6)
-            .background {
-                #if os(macOS)
-                Capsule(style: .continuous)
-                    .fill(.ultraThinMaterial)
-                #else
-                Rectangle().fill(cardBackground)
-                #endif
-            }
-            .padding(.horizontal, 0)
-            .padding(.bottom, 6)
-            .zIndex(1)
-    }
+
 }
 
 enum WikipediaURLPresentation {

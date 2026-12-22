@@ -11,7 +11,7 @@ struct TracksCardContentView: View {
     let release: MBRelease?
     let onSelectArtist: (String) -> Void
     @ObservedObject var libraryManager: LibraryManager
-    @ObservedObject var playbackController: PlaybackController
+    @ObservedObject var trackListPlayback: TrackListPlayback
     let onPlayTrack: (String?, String?) -> Void
     @ObservedObject var detailStore: TrackDetailStore
 
@@ -21,6 +21,14 @@ struct TracksCardContentView: View {
 
     // Classical support — owned here, matching the MBViewer pattern.
     @ObservedObject var classicalMetadataStore: ClassicalMetadataStore
+
+    #if os(iOS)
+    private let trackActionWidth: CGFloat = 44
+    private let trackActionHeight: CGFloat = 44
+    #else
+    private let trackActionWidth: CGFloat = 28
+    private let trackActionHeight: CGFloat = 32
+    #endif
 
     private struct ComposerLoadID: Equatable {
         let releaseID: String
@@ -35,18 +43,14 @@ struct TracksCardContentView: View {
     //
     // We detect on title structure alone (no API data needed) so the decision
     // is available immediately and never flips mid-render. A release is
-    // considered classical when the formatter produces at least one
-    // .composerHeader or .workHeader row across any medium.
+    // considered classical when the formatter produces at least one work
+    // header across any medium.
 
     private func isClassicalRelease(_ release: MBRelease) -> Bool {
         for medium in release.media ?? [] {
-            let rows = ClassicalTrackFormatter.buildRows(
-                from: medium.tracks ?? [],
-                composerForTrack: { _ in nil }   // title-only pass
-            )
+            let rows = ClassicalTrackFormatter.buildRows(from: medium.tracks ?? [])
             let hasStructure = rows.contains {
-                if case .composerHeader = $0 { return true }
-                if case .workHeader     = $0 { return true }
+                if case .workHeader = $0 { return true }
                 return false
             }
             if hasStructure { return true }
@@ -61,7 +65,7 @@ struct TracksCardContentView: View {
             let isClassical = isClassicalRelease(release)
             let composerTracks = isClassical ? (release.media ?? []).flatMap { $0.tracks ?? [] } : []
             let composerIDs = composerTracks.compactMap { $0.recording?.id }
-            ScrollView {
+            DeckContentScrollView {
                 LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                     if let message = libraryManager.playbackIssue(forRelease: release.id)?.errorDescription {
                         Text(message)
@@ -78,7 +82,7 @@ struct TracksCardContentView: View {
                     } else {
                         flatSections(for: release)
                     }
-                    releaseLinerNotes(for: release)
+                    ReleaseLinerNotesView(release: release)
 #if os(iOS)
                     Color.clear
                         .frame(height: deckContentBottomInset)
@@ -146,10 +150,16 @@ struct TracksCardContentView: View {
                     ForEach(Array(rows.enumerated()), id: \.offset) { _, displayRow in
                         switch displayRow {
                         case .composerHeader(let name):
-                            classicalComposerHeaderRow(name)
+                            classicalComposerHeaderRow(name ?? "Unknown composer")
 
                         case .workHeader(let title):
                             classicalWorkHeaderRow(title)
+
+                        case .standaloneSeparator:
+                            Divider()
+                                .padding(.leading, TrackRowLayout.classicalWorkTitleInset)
+                                .padding(.trailing, 12)
+                                .padding(.vertical, 6)
 
                         case .track(
                             let releaseTrackID,
@@ -225,11 +235,11 @@ struct TracksCardContentView: View {
                 if isTrackPlayable(row) {
                     if isCurrentTrack(row) {
                         NowPlayingIndicator(
-                            isAnimating: playbackController.status.isPlaying
+                            isAnimating: trackListPlayback.state.isPlaying
                         )
-                        .frame(width: 28, height: 32)
+                        .frame(width: trackActionWidth, height: trackActionHeight)
                         .accessibilityLabel(
-                            playbackController.status.isPlaying
+                            trackListPlayback.state.isPlaying
                                 ? "Now playing"
                                 : "Current track"
                         )
@@ -239,12 +249,14 @@ struct TracksCardContentView: View {
                         } label: {
                             Image(systemName: "play.fill")
                                 .font(.caption)
-                                .frame(width: 28, height: 32)
+                                .frame(width: trackActionWidth, height: trackActionHeight)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .foregroundStyle(Color.blue)
-                        .accessibilityLabel("Play local track")
+                        .accessibilityLabel(
+                            libraryManager.source == .navidrome ? "Play track from Navidrome" : "Play local track"
+                        )
                     }
                 }
             }
@@ -294,8 +306,8 @@ struct TracksCardContentView: View {
     }
 
     private func isCurrentTrack(_ row: TrackRow) -> Bool {
+        let currentTrack = trackListPlayback.state
         guard let releaseID = release?.id,
-              let currentTrack = playbackController.currentItem?.track,
               identifiersMatch(currentTrack.releaseID, releaseID) else {
             return false
         }
@@ -313,145 +325,6 @@ struct TracksCardContentView: View {
         return lhs.caseInsensitiveCompare(rhs) == .orderedSame
     }
     
-    // MARK: - Release-level liner notes
-
-    @ViewBuilder
-    private func releaseLinerNotes(for release: MBRelease) -> some View {
-        let credits = releaseLevelCreditRows(from: release)
-        let annotation = cleanedAnnotation(release.annotation)
-
-        if !credits.isEmpty || annotation != nil {
-            VStack(alignment: .leading, spacing: 12) {
-                if !credits.isEmpty {
-                    releaseCreditsSection(credits)
-                }
-
-                if let annotation {
-                    releaseAnnotationSection(annotation)
-                }
-            }
-            .padding(.horizontal, 0)
-            .padding(.top, 4)
-            .padding(.bottom, 36)
-        }
-    }
-
-    private func releaseCreditsSection(_ rows: [ReleaseCreditRow]) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            mediumHeader("RELEASE-LEVEL CREDITS")
-
-            VStack(alignment: .leading, spacing: 5) {
-                ForEach(rows) { row in
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Text(row.role)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .frame(width: 120, alignment: .leading)
-
-                        Text(row.name)
-                            .font(.footnote)
-                            .foregroundStyle(.primary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-            }
-            .padding(.leading, 12)
-            .padding(.trailing, 12)
-        }
-    }
-
-    private func releaseAnnotationSection(_ annotation: String) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            mediumHeader("ANNOTATION")
-
-            Text(annotation)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, 12)
-                .padding(.trailing, 12)
-        }
-    }
-    
-    private func releaseLevelCreditRows(from release: MBRelease) -> [ReleaseCreditRow] {
-        let ignoredURLTypes: Set<String> = [
-            "discogs",
-            "allmusic",
-            "amazon asin",
-            "purchase for download",
-            "purchase for mail-order",
-            "streaming",
-            "free streaming",
-            "download for free",
-            "license"
-        ]
-
-        return (release.relations ?? [])
-            .compactMap { relation -> ReleaseCreditRow? in
-                // We only want true release-level relationships here,
-                // not generic external URL relationships.
-                if relation.url != nil { return nil }
-
-                guard let rawType = relation.type?.trimmingCharacters(in: .whitespacesAndNewlines),
-                      !rawType.isEmpty
-                else {
-                    return nil
-                }
-
-                let loweredType = rawType.lowercased()
-                if ignoredURLTypes.contains(loweredType) {
-                    return nil
-                }
-
-                let name =
-                    relation.artist?.name ??
-                    relation.label?.name ??
-                    relation.place?.name ??
-                    relation.work?.title
-
-                guard let name,
-                      !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                else {
-                    return nil
-                }
-
-                let role = formattedReleaseRelationRole(rawType, attributes: relation.attributes)
-
-                return ReleaseCreditRow(
-                    role: role,
-                    name: name
-                )
-            }
-    }
-
-    private func formattedReleaseRelationRole(_ type: String, attributes: [String]?) -> String {
-        let role = type
-            .replacingOccurrences(of: "_", with: " ")
-            .capitalized
-
-        let cleanAttributes =
-            (attributes ?? [])
-                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                .filter { !$0.isEmpty }
-
-        if cleanAttributes.isEmpty {
-            return role
-        } else {
-            return "\(role) (\(cleanAttributes.joined(separator: ", ")))"
-        }
-    }
-
-    private func cleanedAnnotation(_ annotation: String?) -> String? {
-        guard let annotation else { return nil }
-
-        let cleaned = annotation
-            .replacingOccurrences(of: "\r\n", with: "\n")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-
-        return cleaned.isEmpty ? nil : cleaned
-    }
-
     // MARK: - Medium header
 
     @ViewBuilder
@@ -547,15 +420,13 @@ struct TracksCardContentView: View {
     }
 
     private func formatMilliseconds(_ milliseconds: Int) -> String {
-        let totalSeconds = milliseconds / 1000
-        let minutes = totalSeconds / 60
-        let seconds = totalSeconds % 60
-        return String(format: "%d:%02d", minutes, seconds)
+        return MBTextFormatter.minutesAndSeconds(milliseconds / 1000)
     }
 }
 
 struct CardSectionHeaderView: View {
     let title: String
+    var tracking: CGFloat = 0
 
     @Environment(\.colorScheme) private var colorScheme
 
@@ -568,6 +439,7 @@ struct CardSectionHeaderView: View {
     var body: some View {
         Text(title)
             .font(.footnote)
+            .tracking(tracking)
             .foregroundStyle(.secondary)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity, alignment: .center)
@@ -628,17 +500,12 @@ private struct TrackSection: Identifiable {
     let rows: [TrackRow]
 }
 
-private struct ReleaseCreditRow: Identifiable {
-    let id = UUID()
-    let role: String
-    let name: String
-}
-
 private struct TrackRowVisualView: View {
     let row: TrackRow
     let isExpanded: Bool
 
     @State private var isHovering = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var showsPill: Bool {
         isExpanded || isHovering
@@ -651,28 +518,27 @@ private struct TrackRowVisualView: View {
                     .fill(Color.gray.opacity(0.15))
             }
 
-            HStack(alignment: .firstTextBaseline, spacing: TrackRowLayout.columnSpacing) {
-                Text(row.number.map(String.init) ?? "")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .frame(width: TrackRowLayout.numberWidth, alignment: .leading)
-                    .monospacedDigit()
-                    // Shift the number inside its column without moving the title.
-                    .padding(.leading, row.layout.numberInsetWithinColumn)
-                    .padding(.trailing, -row.layout.numberInsetWithinColumn)
-
-                Text(row.title)
-                    .font(.callout.weight(isExpanded ? .semibold : .regular))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .padding(.leading, row.layout.additionalTitleInset)
-
-                Spacer(minLength: 10)
-
-                Text(row.subtitle)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
+            Group {
+                if dynamicTypeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            numberText
+                            Spacer(minLength: 10)
+                            durationText
+                        }
+                        titleText
+                    }
+                } else {
+                    HStack(alignment: .firstTextBaseline, spacing: TrackRowLayout.columnSpacing) {
+                        numberText
+                            .frame(width: TrackRowLayout.numberWidth, alignment: .leading)
+                            .padding(.leading, row.layout.numberInsetWithinColumn)
+                            .padding(.trailing, -row.layout.numberInsetWithinColumn)
+                        titleText
+                        Spacer(minLength: 10)
+                        durationText
+                    }
+                }
             }
             .padding(.leading, row.layout.numberLeadingInset)
             .padding(.trailing, 12)
@@ -685,5 +551,29 @@ private struct TrackRowVisualView: View {
                 isHovering = hovering
             }
         }
+    }
+
+    private var titleText: some View {
+        Text(row.title)
+            .font(.callout.weight(isExpanded ? .semibold : .regular))
+            .foregroundStyle(.primary)
+            .lineLimit(isExpanded || dynamicTypeSize.isAccessibilitySize ? nil : 1)
+            .fixedSize(horizontal: false, vertical: isExpanded || dynamicTypeSize.isAccessibilitySize)
+            .padding(.leading, row.layout.additionalTitleInset)
+    }
+
+    private var numberText: some View {
+        Text(row.number.map(String.init) ?? "")
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .monospacedDigit()
+    }
+
+    private var durationText: some View {
+        Text(row.subtitle)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .monospacedDigit()
+            .fixedSize(horizontal: true, vertical: false)
     }
 }

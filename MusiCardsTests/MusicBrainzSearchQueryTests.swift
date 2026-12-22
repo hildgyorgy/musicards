@@ -218,6 +218,31 @@ final class MusicBrainzSearchQueryTests: XCTestCase {
         )
     }
 
+    @MainActor
+    func testReleaseGroupMetadataSearchUsesExactGroupIDsAndDecodesFirstReleaseDate() async throws {
+        let ids = ["00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000002"]
+        let service = MusicBrainzService(
+            rateLimiter: RateLimiter(minimumInterval: 0), retryDelays: [], requestExecutor: { request in
+                let url = try XCTUnwrap(request.url)
+                XCTAssertEqual(url.path, "/ws/2/release-group")
+                let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+                XCTAssertEqual(query?.first { $0.name == "query" }?.value, "rgid:\(ids[0]) OR rgid:\(ids[1])")
+                let data = Data("""
+                {"count":1,"release-groups":[{"id":"\(ids[0])","title":"Album",
+                "primary-type":"Album","secondary-types":["Live"],"first-release-date":"1987-06"}]}
+                """.utf8)
+                return (data, try XCTUnwrap(HTTPURLResponse(
+                    url: url, statusCode: 200, httpVersion: nil, headerFields: nil
+                )))
+            }
+        )
+
+        let groups = try await service.searchReleaseGroups(ids: ids)
+        XCTAssertEqual(groups.map(\.id), [ids[0]])
+        XCTAssertEqual(groups.first?.firstReleaseDate, "1987-06")
+        XCTAssertEqual(groups.first?.secondaryTypes, ["Live"])
+    }
+
     func testWikipediaURLsUseSelectedLanguage() {
         XCTAssertEqual(
             MusicBrainzService.wikipediaSummaryURL(

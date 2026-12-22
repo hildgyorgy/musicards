@@ -10,6 +10,8 @@ import SwiftUI
 struct ReleaseCardContentView: View {
     let release: MBRelease?
     let onShowVersions: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .subheadline) private var labelWidth = 80.0
 #if os(iOS)
     @Environment(\.deckContentBottomInset) private var deckContentBottomInset
     @Environment(\.deckScrollsWholeCard) private var deckScrollsWholeCard
@@ -46,10 +48,14 @@ struct ReleaseCardContentView: View {
                     Text("Other versions →")
                         .font(.body)
                         .foregroundStyle(.blue)
+                        #if os(iOS)
+                        .frame(minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                        #endif
                 }
                 .buttonStyle(.plain)
                 .padding(.top, 4)
-                .padding(.leading, 92)
+                .padding(.leading, dynamicTypeSize.isAccessibilitySize ? 0 : labelWidth + 12)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.bottom, 28)
@@ -63,20 +69,23 @@ struct ReleaseCardContentView: View {
     @ViewBuilder
     private func metaRow(_ title: String, _ value: String) -> some View {
         if !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            HStack(alignment: .top, spacing: 12) {
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+            layout {
                 Text("\(title):")
                     .foregroundStyle(.secondary)
                     .font(.subheadline.weight(.bold))
-                    .frame(width: 80, alignment: .leading)
+                    .frame(width: dynamicTypeSize.isAccessibilitySize ? nil : labelWidth, alignment: .leading)
 
                 Text(value)
                     .foregroundStyle(.primary)
                     .font(.subheadline)
                     .lineSpacing(4)
-
-                Spacer()
-                
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.bottom, dynamicTypeSize.isAccessibilitySize ? 10 : 0)
         }
     }
 

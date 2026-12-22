@@ -69,15 +69,6 @@ extension ErrorStateView {
         }
     }
 
-    static func searchRetry(_ action: @escaping () -> Void) -> ErrorStateView {
-        ErrorStateView(
-            title: "Couldn't reach MusicBrainz",
-            subtitle: "Check your connection and try again",
-            retryTitle: "Try again",
-            onRetry: action
-        )
-    }
-
     static func releaseRetry(_ action: @escaping () -> Void) -> ErrorStateView {
         ErrorStateView(
             title: "Couldn't load release",

@@ -68,6 +68,7 @@ struct DeckCardView<ID: Hashable, CollapsedHeaderContent: View, HeaderContent: V
     private var cardHeader: some View {
         ZStack {
             headerInteraction
+                .deckHeaderAccessibility(label: card.cardLabel, isExpanded: isActive, onActivate: onTap)
 
             if isShowingCollapsedHeader {
                 collapsedHeader
@@ -84,6 +85,7 @@ struct DeckCardView<ID: Hashable, CollapsedHeaderContent: View, HeaderContent: V
                     .animation(.easeOut(duration: 0.12), value: isHoveringLabel)
                     .frame(maxWidth: .infinity, alignment: .center)
                     .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
         }
         .frame(height: cardHeaderHeight)

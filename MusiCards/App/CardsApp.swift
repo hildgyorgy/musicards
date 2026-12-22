@@ -35,6 +35,7 @@ struct CardsApp: App {
             height: MacWindowMetrics.contentSize.height
         )
         .windowResizability(.contentSize)
+        .commands { MacDeckCommands(selection: $appModel.deckSelection) }
         #else
             WindowGroup {
                 ContentView(appModel: appModel)

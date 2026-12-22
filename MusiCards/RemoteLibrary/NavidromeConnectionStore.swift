@@ -12,6 +12,13 @@ nonisolated enum NavidromeEndpointState: Equatable, Sendable {
     }
 }
 
+enum NavidromeConnectionStatus: String {
+    case profileSaved = "Connection profile saved."
+    case verified = "Navidrome connection verified and saved."
+    case partiallyVerified = "Navidrome connection saved. The other address could not be verified from this network."
+    case removed = "Navidrome server removed."
+}
+
 @MainActor
 final class NavidromeConnectionStore: ObservableObject {
     nonisolated private static let logger = Logger(
@@ -33,7 +40,8 @@ final class NavidromeConnectionStore: ObservableObject {
     @Published private(set) var homeBaseURL: URL?
     @Published private(set) var remoteBaseURL: URL?
     @Published private(set) var isConnecting = false
-    @Published private(set) var statusMessage: String?
+    @Published private(set) var connectionStatus: NavidromeConnectionStatus?
+    var statusMessage: String? { connectionStatus?.rawValue }
     @Published private(set) var errorMessage: String?
     @Published private(set) var hasStoredPassword = false
     @Published private(set) var endpointState: NavidromeEndpointState = .notConfigured
@@ -185,7 +193,7 @@ final class NavidromeConnectionStore: ObservableObject {
         password = ""
         hasStoredPassword = false
         errorMessage = nil
-        statusMessage = nil
+        connectionStatus = nil
     }
 
     func selectConnectionProfile(_ id: UUID) {
@@ -198,7 +206,7 @@ final class NavidromeConnectionStore: ObservableObject {
         remoteServerURL = profile.remoteURL?.absoluteString ?? ""
         username = profile.username
         password = ""
-        statusMessage = nil
+        connectionStatus = nil
         errorMessage = nil
         do { hasStoredPassword = try credentialStore.password(for: id) != nil }
         catch { hasStoredPassword = false; errorMessage = error.localizedDescription }
@@ -240,7 +248,7 @@ final class NavidromeConnectionStore: ObservableObject {
                 try persist(profile: active, identity: identity, homeBaseURL: homeBaseURL, remoteBaseURL: remoteBaseURL)
             }
             errorMessage = nil
-            statusMessage = "Connection profile saved."
+            connectionStatus = .profileSaved
         } catch { errorMessage = error.localizedDescription }
     }
 
@@ -317,7 +325,7 @@ final class NavidromeConnectionStore: ObservableObject {
         pendingVerificationTask?.cancel()
         pendingVerificationTask = nil
         isConnecting = false
-        statusMessage = nil
+        connectionStatus = nil
         errorMessage = nil
     }
 
@@ -327,7 +335,7 @@ final class NavidromeConnectionStore: ObservableObject {
         let verificationID = UUID()
         pendingVerificationID = verificationID
         isConnecting = true
-        statusMessage = nil
+        connectionStatus = nil
         errorMessage = nil
         defer {
             if pendingVerificationID == verificationID {
@@ -466,9 +474,7 @@ final class NavidromeConnectionStore: ObservableObject {
         hasStoredPassword = true
         endpointState = activeURL == verifiedHomeURL ? .local : .remote
         lastReachabilityCheck = Date()
-        statusMessage = allAddressesVerified
-            ? "Navidrome connection verified and saved."
-            : "Navidrome connection saved. The other address could not be verified from this network."
+        connectionStatus = allAddressesVerified ? .verified : .partiallyVerified
         connectionActivationRevision &+= 1
         catalogConnectionRevision += 1
         if let previousProfileID, previousProfileID != profile.id {
@@ -486,7 +492,7 @@ final class NavidromeConnectionStore: ObservableObject {
             defaults.removeObject(forKey: storageKey)
             defaults.removeObject(forKey: rendererStorageKey)
             resetFields()
-            statusMessage = "Navidrome server removed."
+            connectionStatus = .removed
         } catch {
             errorMessage = error.localizedDescription
         }

@@ -10,6 +10,7 @@ struct DeckCardView<ID: Hashable, CollapsedHeaderContent: View, HeaderContent: V
     let cardWidth: CGFloat
     let cardHeight: CGFloat
     let bottomCornerRadius: CGFloat
+    let collapsedPlayerHeight: CGFloat
     let isActive: Bool
     let showsCollapsedHeader: Bool
     let onTap: () -> Void
@@ -27,6 +28,7 @@ struct DeckCardView<ID: Hashable, CollapsedHeaderContent: View, HeaderContent: V
         cardWidth: CGFloat,
         cardHeight: CGFloat,
         bottomCornerRadius: CGFloat,
+        collapsedPlayerHeight: CGFloat,
         isActive: Bool,
         showsCollapsedHeader: Bool,
         onTap: @escaping () -> Void,
@@ -42,6 +44,7 @@ struct DeckCardView<ID: Hashable, CollapsedHeaderContent: View, HeaderContent: V
         self.cardWidth = cardWidth
         self.cardHeight = cardHeight
         self.bottomCornerRadius = bottomCornerRadius
+        self.collapsedPlayerHeight = collapsedPlayerHeight
         self.isActive = isActive
         self.showsCollapsedHeader = showsCollapsedHeader
         self.onTap = onTap
@@ -55,6 +58,7 @@ struct DeckCardView<ID: Hashable, CollapsedHeaderContent: View, HeaderContent: V
     }
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.compactDeckLayout) private var compactDeckLayout
     @Environment(\.usesSideSignalMeter) private var usesSideSignalMeter
     @Environment(\.deckCornerRadiusOverride) private var cornerRadiusOverride
@@ -127,34 +131,40 @@ struct DeckCardView<ID: Hashable, CollapsedHeaderContent: View, HeaderContent: V
     private var cardContent: some View {
         VStack(alignment: .leading, spacing: 0) {
             topBarView
-
-            if !isShowingCollapsedHeader {
-                if compactDeckLayout && card.scrollsHeaderInCompactLayout {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: DeckStyle.contentTopSpacing) {
-                            header
-                            content
-                                .environment(\.deckScrollsWholeCard, true)
-                        }
-                        .padding(.top, usesSideSignalMeter ? 0 : DeckStyle.headerTopSpacing)
-                    }
-                    // Match the regular phone cover position while keeping the
-                    // scroll viewport below the card label (56 + 20 - 36 = 40).
-                    .padding(.top, usesSideSignalMeter ? -16 : 0)
-                } else {
-                    Spacer().frame(height: usesDuoPlayerSpacing ? 0 : DeckStyle.headerTopSpacing)
-
-                    header
-                        // Match the Release card's side-rail content start.
-                        .padding(.top, usesDuoPlayerSpacing ? -16 : 0)
-
-                    Spacer().frame(height: usesDuoPlayerSpacing ? 0 : DeckStyle.contentTopSpacing)
-
-                    content
-                }
-            }
+            expandedContent
+                .accessibilityHidden(!isActive)
         }
         .padding(.horizontal, DeckStyle.contentHorizontalPadding)
+    }
+
+    @ViewBuilder
+    private var expandedContent: some View {
+        if !isShowingCollapsedHeader {
+            if (compactDeckLayout && card.scrollsHeaderInCompactLayout)
+                || (dynamicTypeSize.isAccessibilitySize && card.scrollsHeaderAtAccessibilitySizes) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: DeckStyle.contentTopSpacing) {
+                        header
+                        content
+                            .environment(\.deckScrollsWholeCard, true)
+                    }
+                    .padding(.top, usesSideSignalMeter ? 0 : DeckStyle.headerTopSpacing)
+                }
+                // Match the regular phone cover position while keeping the
+                // scroll viewport below the card label (56 + 20 - 36 = 40).
+                .padding(.top, usesSideSignalMeter ? -16 : 0)
+            } else {
+                Spacer().frame(height: usesDuoPlayerSpacing ? 0 : DeckStyle.headerTopSpacing)
+
+                header
+                    // Match the Release card's side-rail content start.
+                    .padding(.top, usesDuoPlayerSpacing ? -16 : 0)
+
+                Spacer().frame(height: usesDuoPlayerSpacing ? 0 : DeckStyle.contentTopSpacing)
+
+                content
+            }
+        }
     }
 
     private var topBarView: some View {
@@ -168,28 +178,29 @@ struct DeckCardView<ID: Hashable, CollapsedHeaderContent: View, HeaderContent: V
                 onEnded: onPanEnded
             )
             .frame(height: topBarHeight)
+            .deckHeaderAccessibility(label: card.cardLabel, isExpanded: isActive, onActivate: onTap)
 
             if isShowingCollapsedHeader {
                 collapsedHeader
-                    .frame(
-                        maxWidth: .infinity,
-                        minHeight: DeckStyle.topCornerRadius * 2,
-                        maxHeight: DeckStyle.topCornerRadius * 2
-                    )
+                    .frame(maxWidth: .infinity)
+                    .frame(height: collapsedPlayerHeight)
                     .transition(.opacity)
             } else {
                 Text(card.cardLabel)
                     .font(DeckStyle.cardLabelFont)
-                    .tracking(DeckStyle.cardLabelTracking)
+                    .tracking(dynamicTypeSize.isAccessibilitySize ? 1 : DeckStyle.cardLabelTracking)
                     .textCase(.uppercase)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 1 : nil)
+                    .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 0.45 : 1)
                     .foregroundStyle(
                         colorScheme == .dark && isActive
                             ? DeckStyle.activeCardLabelColor
                             : DeckStyle.cardLabelColor
                     )
                     .frame(maxWidth: .infinity, alignment: .center)
-                    .padding(.top, DeckStyle.cardLabelTopPadding)
+                    .padding(.top, dynamicTypeSize.isAccessibilitySize ? 2 : DeckStyle.cardLabelTopPadding)
                     .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
         }
         .frame(height: topBarHeight, alignment: .top)
@@ -202,7 +213,7 @@ struct DeckCardView<ID: Hashable, CollapsedHeaderContent: View, HeaderContent: V
 
     private var topBarHeight: CGFloat {
         isShowingCollapsedHeader
-            ? DeckStyle.collapsedPlayerHeight
+            ? collapsedPlayerHeight
             : DeckStyle.cardLabelHitHeight
     }
 }

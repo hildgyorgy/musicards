@@ -26,17 +26,19 @@ enum DeckLayout {
         activeSlotIndex: Int,
         totalCards: Int,
         containerHeight: CGFloat,
-        safeAreaTop: CGFloat
+        safeAreaTop: CGFloat,
+        collapsedPlayerHeight: CGFloat,
+        peek: CGFloat
     ) -> CGFloat {
         if index <= activeSlotIndex {
-            return expandedTop(safeAreaTop: safeAreaTop) + CGFloat(index - 1) * DeckStyle.peek
+            return expandedTop(safeAreaTop: safeAreaTop) + CGFloat(index - 1) * peek
         } else {
             let collapsedBaseY =
                 cardBottom(containerHeight: containerHeight)
-                - DeckStyle.collapsedPlayerHeight
-                - CGFloat(totalCards - 1) * DeckStyle.peek
+                - collapsedPlayerHeight
+                - CGFloat(totalCards - 1) * peek
 
-            return collapsedBaseY + CGFloat(index - 1) * DeckStyle.peek
+            return collapsedBaseY + CGFloat(index - 1) * peek
         }
     }
 

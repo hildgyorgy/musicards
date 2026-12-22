@@ -5,6 +5,51 @@ import XCTest
 
 final class SearchViewModelLibraryFirstTests: XCTestCase {
     @MainActor
+    func testLibraryDiscographyContinuesAcrossHiddenPagesAndRetriesTheFailedOffset() async {
+        let provider = SearchLibraryProvider(source: .local)
+        provider.catalogReleases = [LibraryCatalogRelease(
+            releaseID: "owned-edition", title: "Owned album", artistName: "Example Artist"
+        )]
+        let manager = LibraryManager(provider: provider, metadataService: SearchServiceStub())
+        manager.rememberReleaseGroup(id: "owned-group", releaseIDs: ["owned-edition"])
+        let loader = LibraryDiscographyPageProbe()
+        let model = MusiCardsAppModel(
+            playbackEngine: PendingPlaybackEngine(), libraryManager: manager,
+            artistDetailLoader: { _ in throw URLError(.resourceUnavailable) },
+            artistReleaseGroupsLoader: { _, _, offset in try await loader.load(offset: offset) },
+            recentContentCache: RecentContentCache(
+                fileURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            )
+        )
+        model.searchViewModel.searchScope = .libraryOnly
+        model.selectArtist(SearchArtistRow(id: "artist", name: "Example Artist", lifeSpan: ""))
+        await eventually { model.hasMoreReleaseGroups && !model.isLoadingArtistDiscography }
+
+        model.loadMoreReleaseGroupsIfNeeded()
+        await eventually { model.releaseGroupPaginationError != nil && !model.isLoadingMoreReleaseGroups }
+        model.loadMoreReleaseGroupsIfNeeded()
+        let offsetsBeforeRetry = await loader.offsets
+        XCTAssertEqual(offsetsBeforeRetry, [0, 1])
+
+        model.retryReleaseGroupPagination()
+        await eventually {
+            model.artistReleaseGroups.last?.id == "owned-group" && !model.isLoadingMoreReleaseGroups
+        }
+        let offsetsAfterRetry = await loader.offsets
+        XCTAssertEqual(offsetsAfterRetry, [0, 1, 1, 2, 3])
+        XCTAssertTrue(model.hasMoreReleaseGroups)
+        XCTAssertNil(model.releaseGroupPaginationError)
+        XCTAssertEqual(manager.libraryDiscography(
+            artistID: "artist", musicBrainzGroups: model.artistReleaseGroups
+        ).map(\.id), ["owned-group"])
+
+        model.loadMoreReleaseGroupsIfNeeded()
+        await eventually { !model.hasMoreReleaseGroups && !model.isLoadingMoreReleaseGroups }
+        let finalOffsets = await loader.offsets
+        XCTAssertEqual(finalOffsets, [0, 1, 1, 2, 3, 4])
+    }
+
+    @MainActor
     func testOwnedEditionCreditingComposerAppearsOutsideArtistBrowseAndOpensItsVersions() async throws {
         let releaseID = "00000000-0000-0000-0000-000000000001"
         let groupID = "00000000-0000-0000-0000-000000000002"
@@ -20,8 +65,15 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
             MBReleaseSearchResult(id: releaseID, title: "Piano Concertos: Local Edition", artistCredit: [
                 MBArtistCredit(name: "Edvard Grieg", artist: MBArtist(id: artistID, name: "Edvard Grieg"), joinPhrase: ", "),
                 MBArtistCredit(name: "Robert Schumann", artist: MBArtist(id: otherArtistID, name: "Robert Schumann"), joinPhrase: "; ")
-            ], releaseGroup: MBReleaseGroupRef(id: groupID, title: "Grieg & Schumann: Piano Concertos"))
+            ], releaseGroup: MBReleaseGroupRef(
+                id: groupID, title: "Grieg & Schumann: Piano Concertos",
+                primaryType: "Album", secondaryTypes: ["Compilation"]
+            ))
         ], 0)
+        service.releaseGroupSearchResults = [MBReleaseGroupSummary(
+            id: groupID, title: "Grieg & Schumann: Piano Concertos",
+            primaryType: "Album", secondaryTypes: ["Compilation"], firstReleaseDate: "1994", disambiguation: nil
+        )]
         let manager = LibraryManager(provider: provider, metadataService: service)
         let model = SearchViewModel(
             service: service, libraryManager: manager, searchDebounceNanoseconds: 0,
@@ -39,8 +91,22 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
         let groups = manager.libraryDiscography(artistID: artist.id, musicBrainzGroups: [])
         let group = try XCTUnwrap(groups.first)
         XCTAssertEqual(groups.map(\.id), [groupID])
+        XCTAssertEqual(groupedDiscographySections(from: groups).map(\.title), ["Compilation"])
+        XCTAssertNil(group.firstReleaseDate)
         XCTAssertTrue(manager.containsReleaseGroup(id: group.id))
         XCTAssertTrue(manager.libraryDiscography(artistID: "different-grieg", musicBrainzGroups: []).isEmpty)
+
+        await manager.prepareDiscographyMetadata(for: groups)
+        await manager.prepareDiscographyMetadata(for: groups)
+        let enriched = manager.libraryDiscography(artistID: artist.id, musicBrainzGroups: [])
+        XCTAssertEqual(enriched.map(\.firstReleaseDate), ["1994"])
+        XCTAssertEqual(service.requestedGroupMetadataIDs, [[groupID]])
+
+        let browseGroup = MBReleaseGroupSummary(
+            id: groupID, title: group.title, primaryType: "Album", secondaryTypes: ["Live"],
+            firstReleaseDate: "1993", disambiguation: nil
+        )
+        XCTAssertEqual(manager.libraryDiscography(artistID: artist.id, musicBrainzGroups: [browseGroup]), [browseGroup])
 
         model.loadReleaseGroupResults(releaseGroupID: group.id, releaseTitle: group.title, artistName: artist.name)
         await eventually { model.releaseResults.map(\.id) == [releaseID] && !model.isSearching }
@@ -176,6 +242,16 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
             #"{"id":"release","title":"Edition title","release-group":{"id":"group","title":"Album title"}}"#.utf8
         ))
         XCTAssertEqual(release.releaseGroup?.id, "group")
+        XCTAssertNil(release.releaseGroup?.firstReleaseDate)
+        let enrichedRelease = try JSONDecoder().decode(MBReleaseSearchResult.self, from: Data("""
+        {"id":"release","title":"Edition title","release-group":{
+          "id":"group","title":"Album title","primary-type":"Album",
+          "secondary-types":["Compilation"],"first-release-date":"2001-02-03"
+        }}
+        """.utf8))
+        XCTAssertEqual(enrichedRelease.releaseGroup?.primaryType, "Album")
+        XCTAssertEqual(enrichedRelease.releaseGroup?.secondaryTypes, ["Compilation"])
+        XCTAssertEqual(enrichedRelease.releaseGroup?.firstReleaseDate, "2001-02-03")
         let oldRow = try JSONDecoder().decode(SearchArtistRow.self, from: Data(
             #"{"id":"artist","name":"Steve Khan","lifeSpan":"1947–"}"#.utf8
         ))
@@ -681,6 +757,39 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
     }
 
     @MainActor
+    func testReleaseVersionsRequestThumbnailsForOwnedAndUnownedEditions() async {
+        let provider = SearchLibraryProvider(source: .local)
+        provider.catalogReleases = [nevermindRelease]
+        let service = SearchServiceStub()
+        let groupID = "11111111-1111-1111-1111-111111111111"
+        let owned = MBReleaseSearchResult(id: nevermindRelease.releaseID, title: "Nevermind")
+        let unowned = MBReleaseSearchResult(id: "other-edition", title: "Nevermind")
+        let validationQuery = "rgid:\(groupID) AND (reid:\(owned.id))"
+        service.behaviors[validationQuery] = .results([owned], 0)
+        service.releaseGroupPages[groupID] = [
+            0: .page([unowned, owned], hasMore: false, delay: 0)
+        ]
+        let requests = CoverArtRequestProbe()
+        let viewModel = SearchViewModel(
+            service: service,
+            libraryManager: LibraryManager(provider: provider),
+            searchDebounceNanoseconds: 0,
+            coverArtLoader: { id, size in
+                await requests.record(id: id, size: size)
+                return nil
+            }
+        )
+
+        viewModel.loadReleaseGroupResults(
+            releaseGroupID: groupID, releaseTitle: "Nevermind", artistName: "Nirvana"
+        )
+        await eventually { viewModel.releaseResults.map(\.id) == [owned.id, unowned.id] }
+
+        let suffixes = await requests.suffixes
+        XCTAssertEqual(suffixes, [owned.id: "front-250", unowned.id: "front-250"])
+    }
+
+    @MainActor
     func testReleaseVersionRejectsFalseLibraryCandidate() async {
         let provider = SearchLibraryProvider(source: .local)
         provider.catalogReleases = [nevermindRelease]
@@ -1135,6 +1244,30 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
     }
 }
 
+private actor CoverArtRequestProbe {
+    private(set) var suffixes: [String: String] = [:]
+
+    func record(id: String, size: CoverArtSize) {
+        suffixes[id] = size.urlSuffix
+    }
+}
+
+private actor LibraryDiscographyPageProbe {
+    private(set) var offsets: [Int] = []
+
+    func load(offset: Int) throws -> (groups: [MBReleaseGroupSummary], hasMore: Bool) {
+        offsets.append(offset)
+        if offsets == [0, 1] { throw URLError(.timedOut) }
+        // A contradictory empty response must still stop pagination.
+        guard offset < 4 else { return ([], true) }
+        let id = offset == 3 ? "owned-group" : "hidden-\(offset)"
+        return ([MBReleaseGroupSummary(
+            id: id, title: id, primaryType: "Album", secondaryTypes: [],
+            firstReleaseDate: "1994", disambiguation: nil
+        )], true)
+    }
+}
+
 @MainActor
 private final class SearchLibraryProvider: LibraryProvider {
     let source: LibrarySource
@@ -1209,6 +1342,7 @@ private final class SearchServiceStub: MusicBrainzSearchServing {
     var releaseGroupPages: [String: [Int: ReleaseGroupBehavior]] = [:]
     var recordingBehavior: RecordingBehavior = .results([], 0)
     var loadedReleases: [String: MBRelease] = [:]
+    var releaseGroupSearchResults: [MBReleaseGroupSummary] = []
     private(set) var requestedQueries: [String] = []
     private(set) var requestedReleaseOffsets: [Int] = []
     private(set) var completedReleaseQueries: [String] = []
@@ -1216,6 +1350,12 @@ private final class SearchServiceStub: MusicBrainzSearchServing {
     private(set) var requestedArtistOffsets: [Int] = []
     private(set) var requestedReleaseGroupIDs: [String] = []
     private(set) var requestedRecordingQueries: [String] = []
+    private(set) var requestedGroupMetadataIDs: [[String]] = []
+
+    func searchReleaseGroups(ids: [String]) async throws -> [MBReleaseGroupSummary] {
+        requestedGroupMetadataIDs.append(ids)
+        return releaseGroupSearchResults
+    }
 
     func searchReleases(
         query: String,

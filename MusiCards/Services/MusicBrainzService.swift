@@ -6,6 +6,7 @@
 import Foundation
 
 protocol MusicBrainzSearchServing {
+    func searchReleaseGroups(ids: [String]) async throws -> [MBReleaseGroupSummary]
     func searchReleases(
         query: String,
         limit: Int,
@@ -585,6 +586,21 @@ struct MusicBrainzService {
         let nextOffset = offset + result.releaseGroups.count
         let hasMore = nextOffset < result.count
         return (result.releaseGroups, hasMore)
+    }
+
+    func searchReleaseGroups(ids: [String]) async throws -> [MBReleaseGroupSummary] {
+        guard !ids.isEmpty else { return [] }
+        var components = URLComponents(string: "https://musicbrainz.org/ws/2/release-group")
+        components?.queryItems = [
+            URLQueryItem(name: "query", value: ids.map { "rgid:\($0)" }.joined(separator: " OR ")),
+            URLQueryItem(name: "fmt", value: "json"),
+            URLQueryItem(name: "limit", value: "\(ids.count)")
+        ]
+        guard let url = components?.url else {
+            throw MusicBrainzServiceError.invalidRequest(URLError(.badURL))
+        }
+        let data = try await data(from: url)
+        return try decode(MBReleaseGroupSearchResponse.self, from: data).releaseGroups
     }
 
     func fetchWikipediaSummary(

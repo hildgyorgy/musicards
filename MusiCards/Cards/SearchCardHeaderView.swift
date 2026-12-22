@@ -13,10 +13,15 @@ import VisionKit
 struct SearchScopeControl: View {
     @Binding var scope: SearchScope
     let onChange: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        HStack(spacing: 10) {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 10))
+        layout {
             Text("MY LIBRARY")
+                .lineLimit(1)
+                .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 0.65 : 1)
             Toggle("", isOn: Binding(
                 get: { scope == .libraryAndMusicBrainz },
                 set: { newValue in
@@ -28,6 +33,8 @@ struct SearchScopeControl: View {
             .toggleStyle(.switch)
             .tint(.blue)
             Text("MUSICBRAINZ")
+                .lineLimit(1)
+                .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 0.65 : 1)
         }
         .font(.system(.footnote, design: .monospaced))
         .tracking(1.4)
@@ -50,6 +57,7 @@ struct SearchCardHeaderView: View {
     @State private var isShowingBarcodeScanner = false
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var isReleaseGroupMode: Bool {
         if case .releaseGroupResults = viewModel.mode { return true }
@@ -58,11 +66,7 @@ struct SearchCardHeaderView: View {
     
     private var searchPlaceholder: String {
     #if os(iOS)
-        if let shazamStatusMessage {
-            return shazamStatusMessage
-        }
-
-        return isShazamListening ? "Listening…" : "Artist, release"
+        isShazamListening ? "Listening…" : "Artist, release"
     #else
         "Artist, release"
     #endif
@@ -90,9 +94,12 @@ struct SearchCardHeaderView: View {
                             : Animation.default,
                             value: isShazamListening
                         )
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(isShazamListening)
+                .accessibilityLabel("Identify song with Shazam")
 #else
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(.secondary)
@@ -134,8 +141,13 @@ struct SearchCardHeaderView: View {
                         } label: {
                             Image(systemName: "xmark.circle.fill")
                                 .foregroundStyle(.secondary)
+                                #if os(iOS)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                                #endif
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel("Clear search")
                         .transition(.opacity)
                     }
                 }
@@ -146,14 +158,22 @@ struct SearchCardHeaderView: View {
                     Image(systemName: "barcode.viewfinder")
                         .foregroundStyle(.tint)
                         .font(.callout)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .opacity(isShazamListening ? 0.35 : 1.0)
                 .disabled(isShazamListening)
+                .accessibilityLabel("Scan barcode")
 #endif
             }
+            #if os(iOS)
+            .padding(.horizontal, 4)
+            .padding(.vertical, 3)
+            #else
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
+            #endif
             .background(
                 Capsule()
                     .fill(
@@ -172,6 +192,16 @@ struct SearchCardHeaderView: View {
                     )
             )
 
+            #if os(iOS)
+            if let shazamStatusMessage {
+                Text(shazamStatusMessage)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 8)
+            }
+            #endif
+
             if viewModel.showsSearchScopeControl && !isReleaseGroupMode {
                 SearchScopeControl(
                     scope: $viewModel.searchScope,
@@ -181,13 +211,13 @@ struct SearchCardHeaderView: View {
                 .padding(.top, 18)
             }
 
-            Spacer().frame(height: 32)
+            Spacer().frame(height: dynamicTypeSize.isAccessibilitySize ? 12 : 32)
 
             if isReleaseGroupMode {
                 Text(viewModel.displayTitle)
                     .font(.title2.weight(.bold))
                     .foregroundStyle(.primary)
-                    .lineLimit(2)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
 
                 Button {
                     onTapCurrentArtist()
@@ -195,7 +225,7 @@ struct SearchCardHeaderView: View {
                     Text(viewModel.displayArtist)
                         .font(.title3)
                         .foregroundStyle(.blue)
-                        .lineLimit(1)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(.plain)

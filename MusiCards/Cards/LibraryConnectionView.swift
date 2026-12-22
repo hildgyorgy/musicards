@@ -25,9 +25,6 @@ struct LibraryConnectionView: View {
     @State private var selectedSource: LibrarySource = .local
     @State private var isEditingSavedPassword = false
     @State private var showsConnectionProfiles = false
-    #if os(iOS)
-    @State private var sourcePickerDrag: CGFloat = 0
-    #endif
 
     private var localIsConnected: Bool {
         localLibrary.summary.folderCount > 0
@@ -129,34 +126,11 @@ struct LibraryConnectionView: View {
 
     private var sourcePicker: some View {
         #if os(iOS)
-        GeometryReader { geometry in
-            let itemWidth = geometry.size.width / 2
-            ZStack(alignment: .leading) {
-                Color.clear
-                    .frame(width: itemWidth, height: 42)
-                    .glassEffect(.regular.tint(.blue.opacity(0.18)), in: Capsule())
-                    .offset(x: min(max((selectedSource == .local ? 0 : itemWidth) + sourcePickerDrag, 0), itemWidth))
-
-                HStack(spacing: 0) {
-                    sourceChoice(.local, title: "This device")
-                    sourceChoice(.navidrome, title: "Navidrome")
-                }
-            }
-            .animation(.snappy, value: selectedSource)
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 4)
-                    .onChanged { sourcePickerDrag = $0.translation.width }
-                    .onEnded { value in
-                        let destination = (selectedSource == .local ? 0 : itemWidth)
-                            + value.predictedEndTranslation.width
-                        withAnimation(.snappy) {
-                            sourcePickerDrag = 0
-                            selectSource(destination < itemWidth / 2 ? .local : .navidrome)
-                        }
-                    }
-            )
-        }
-        .frame(height: 42)
+        IOSGlassPicker(
+            first: ("This device", .local),
+            second: ("Navidrome", .navidrome),
+            selection: Binding(get: { selectedSource }, set: selectSource)
+        )
         #else
         MacGlassPicker(
             title: "Music source",
@@ -166,22 +140,6 @@ struct LibraryConnectionView: View {
         )
         #endif
     }
-
-    #if os(iOS)
-    private func sourceChoice(_ source: LibrarySource, title: String) -> some View {
-        Button {
-            withAnimation(.snappy) { selectSource(source) }
-        } label: {
-            Text(title)
-                .foregroundStyle(selectedSource == source ? Color.blue : Color.secondary)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, minHeight: 42)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityValue(selectedSource == source ? "Selected" : "Not selected")
-    }
-    #endif
 
     private func selectSource(_ source: LibrarySource) {
         guard selectedSource != source else { return }
@@ -463,9 +421,8 @@ struct LibraryConnectionView: View {
                     Text(errorMessage)
                         .foregroundStyle(.red)
                 } else if navidromeConnection.activeEndpointURL != nil,
-                          let statusMessage = navidromeConnection.statusMessage,
-                          statusMessage.contains("other address") {
-                    Text(statusMessage)
+                          navidromeConnection.connectionStatus == .partiallyVerified {
+                    Text(NavidromeConnectionStatus.partiallyVerified.rawValue)
                 }
                 Text("Navidrome provides the music catalog and MusicBrainz IDs, so this source does not need \(Text("library.json").bold()). Tag your files with MusicBrainz Picard and let Navidrome scan them.")
                 Text("For playback on \(Text("THIS DEVICE").bold()), enter at least one address.")
@@ -554,72 +511,23 @@ struct LibraryConnectionView: View {
     }
 
     private var connectionProfilesList: some View {
-        Group {
-            #if os(iOS)
-            List { connectionProfileRows }
-                .listStyle(.plain)
-                .listRowSpacing(0)
-                .contentMargins(.vertical, 0, for: .scrollContent)
-            #else
-            ScrollView {
-                LazyVStack(spacing: 0) { connectionProfileRows }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 4)
+        NavidromeProfileList(
+            navidromeConnection: navidromeConnection,
+            profileControlHeight: profileControlHeight,
+            onSelect: { id in
+                navidromeConnection.selectConnectionProfile(id)
+                isEditingSavedPassword = false
+                showsConnectionProfiles = false
+            },
+            onDelete: { id in
+                navidromeConnection.deleteConnectionProfile(id)
+                isEditingSavedPassword = false
+            },
+            onCreate: {
+                navidromeConnection.newConnectionProfile()
+                isEditingSavedPassword = false
+                showsConnectionProfiles = false
             }
-            #endif
-        }
-        .frame(width: 320, height: min(440, CGFloat(navidromeConnection.connectionProfiles.count + 1) * profileControlHeight + 8))
-    }
-
-    @ViewBuilder
-    private var connectionProfileRows: some View {
-        ForEach(navidromeConnection.connectionProfiles) { profile in
-            HStack(spacing: 8) {
-                Button {
-                    navidromeConnection.selectConnectionProfile(profile.id)
-                    isEditingSavedPassword = false
-                    showsConnectionProfiles = false
-                } label: {
-                    HStack {
-                        Text(profile.name)
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                        Spacer()
-                        if navidromeConnection.selectedConnectionProfileID == profile.id {
-                            Image(systemName: "checkmark")
-                                .foregroundStyle(Color.accentColor)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, minHeight: profileControlHeight, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-
-                Button(role: .destructive) {
-                    navidromeConnection.deleteConnectionProfile(profile.id)
-                    isEditingSavedPassword = false
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.red)
-                        .frame(width: profileControlHeight, height: profileControlHeight)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.borderless)
-                .accessibilityLabel("Delete profile \(profile.name)")
-            }
-            .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 12))
-        }
-        Button {
-            navidromeConnection.newConnectionProfile()
-            isEditingSavedPassword = false
-            showsConnectionProfiles = false
-        } label: {
-            Label("New profile", systemImage: "plus")
-                .frame(maxWidth: .infinity, minHeight: profileControlHeight, alignment: .leading)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(Color.accentColor)
-        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 12))
+        )
     }
 }

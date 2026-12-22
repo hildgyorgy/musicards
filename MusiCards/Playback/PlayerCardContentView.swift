@@ -3,7 +3,34 @@
 //  MusiCards
 //
 
+import ImageIO
 import SwiftUI
+
+struct PlayerArtworkCache {
+    private var data: Data?
+    private var image: CGImage?
+
+    func image(for data: Data?) -> CGImage? {
+        self.data == data ? image : nil
+    }
+
+    mutating func update(with data: Data?) {
+        guard self.data != data else { return }
+        self.data = data
+        image = data.flatMap(Self.decode)
+    }
+
+    private static func decode(_ data: Data) -> CGImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        // Keep the source resolution and apply its orientation while decoding.
+        let options = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true
+        ] as CFDictionary
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options)
+    }
+}
 
 struct PlayerCardContentView: View {
     @ObservedObject var controller: PlaybackController
@@ -12,8 +39,10 @@ struct PlayerCardContentView: View {
 
     @State private var selectedDetailPage = 1
     @State private var signalMeterObserverID = UUID()
+    @State private var artworkCache = PlayerArtworkCache()
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         Group {
@@ -30,6 +59,9 @@ struct PlayerCardContentView: View {
         }
         .onChange(of: scenePhase) { _, _ in updateSignalMetering() }
         .onChange(of: reduceMotion) { _, _ in updateSignalMetering() }
+        .onChange(of: controller.currentItem?.track.artworkData, initial: true) { _, data in
+            artworkCache.update(with: data)
+        }
         .task(id: controller.currentItem?.track.recordingID) {
             selectedDetailPage = 1
             if let recordingID = controller.currentItem?.track.recordingID {
@@ -68,90 +100,114 @@ struct PlayerCardContentView: View {
         }
     }
 
+    @ViewBuilder
     private func expandedPlayer(_ item: PlaybackQueueItem) -> some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            ScrollView {
+                VStack(spacing: 0) {
+                    releaseIdentity(item.track)
+                    playerTrackDetails(item)
+                    playerFooter(item)
+                }
+            }
+        } else {
+            playerWithPinnedTransport(item)
+        }
+    }
+
+    private func playerWithPinnedTransport(_ item: PlaybackQueueItem) -> some View {
         VStack(spacing: 0) {
             releaseIdentity(item.track)
                 .padding(.top, releaseIdentityTopInset)
 
             ScrollView {
-                LazyVStack(
-                    alignment: .leading,
-                    spacing: 0,
-                    pinnedViews: [.sectionHeaders]
-                ) {
-                    playerMetadataLabel(mediumTrackTitle(item.track))
-                        .padding(.top, 14)
-
-                    Section {
-                        TrackDetailPagerView(
-                            selectedPage: $selectedDetailPage,
-                            recordingID: item.track.recordingID,
-                            detailStore: detailStore,
-                            onSelectArtist: onSelectArtist
-                        )
-                        .padding(.top, 8)
-                        .padding(.bottom, 10)
-                    } header: {
-                        trackTitleRow(item.track)
-                    }
-                }
+                playerTrackDetails(item)
             }
             .scrollIndicators(.hidden)
 
-            VStack(spacing: 0) {
-                // One text block gives both explicit lines the same fitted font.
-                playerMetadataLabel("\(sourceTitle(item))\n\(outputTitle)", compact: true)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.75)
-                    .padding(.top, 6)
-                    .padding(.bottom, 12 + playerFooterInfoSpacing)
-
-                if controller.canControlOutputVolume {
-                    RendererVolumeControl(controller: controller)
-                        .padding(.bottom, 6)
-                }
-
-                if let notice = controller.rendererPlaybackNotice {
-                    Text(notice)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .padding(.bottom, 6)
-                }
-
-                if controller.isRendererReconnecting {
-                    Text("Reconnecting to renderer… Music may still be playing.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .padding(.bottom, 6)
-                }
-
-                if case .failed(let failure) = controller.status {
-                    Text(failure.message)
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                        .multilineTextAlignment(.center)
-                        .padding(.bottom, 6)
-                }
-
-                CollapsedPlayerBar(
-                    controller: controller,
-                    contentInset: 0,
-                    showsOutputStatus: false
-                )
-                .frame(height: expandedTransportHeight)
-            }
+            playerFooter(item)
             #if os(macOS)
-            // The macOS deck reserves contentTopSpacing below its expanded
-            // header. Move the complete player footer into that space so the
-            // transport and its route/format information stay together.
-            .offset(y: DeckStyle.contentTopSpacing)
+            // Pull the footer into the space reserved below the Mac card header.
+                .offset(y: DeckStyle.contentTopSpacing)
             #endif
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    private func playerTrackDetails(_ item: PlaybackQueueItem) -> some View {
+        LazyVStack(
+            alignment: .leading,
+            spacing: 0,
+            pinnedViews: dynamicTypeSize.isAccessibilitySize ? [] : [.sectionHeaders]
+        ) {
+            playerMetadataLabel(mediumTrackTitle(item.track))
+                .padding(.top, 14)
+
+            Section {
+                TrackDetailPagerView(
+                    selectedPage: $selectedDetailPage,
+                    recordingID: item.track.recordingID,
+                    detailStore: detailStore,
+                    onSelectArtist: onSelectArtist
+                )
+                .padding(.top, 8)
+                .padding(.bottom, 10)
+            } header: {
+                trackTitleRow(item.track)
+            }
+        }
+    }
+
+    private func playerFooter(_ item: PlaybackQueueItem) -> some View {
+        VStack(spacing: 0) {
+            // One text block gives both explicit lines the same fitted font.
+            playerMetadataLabel("\(sourceTitle(item))\n\(outputTitle)", compact: true)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 1 : 0.75)
+                .padding(.top, 6)
+                .padding(.bottom, 12 + playerFooterInfoSpacing)
+
+            if controller.canControlOutputVolume {
+                RendererVolumeControl(controller: controller)
+                    .padding(.bottom, 6)
+            }
+
+            if let notice = controller.rendererPlaybackNotice {
+                Text(notice)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .padding(.bottom, 6)
+            }
+
+            if controller.isRendererReconnecting {
+                Text("Reconnecting to renderer… Music may still be playing.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .padding(.bottom, 6)
+            }
+
+            if case .failed(let failure) = controller.status {
+                Text(failure.message)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .multilineTextAlignment(.center)
+                    .padding(.bottom, 6)
+            }
+
+            CollapsedPlayerBar(
+                controller: controller,
+                contentInset: 0,
+                showsOutputStatus: false
+            )
+            .frame(height: expandedTransportHeight)
+        }
+    }
+
     private func releaseIdentity(_ track: PlaybackTrack) -> some View {
-        HStack(alignment: .top, spacing: 16) {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+        return layout {
             artwork(track.artworkData)
                 .frame(width: artworkSize, height: artworkSize)
 
@@ -159,12 +215,12 @@ struct PlayerCardContentView: View {
                 Text(track.albumTitle.isEmpty ? track.title : track.albumTitle)
                     .font(.title2.weight(.bold))
                     .foregroundStyle(.primary)
-                    .lineLimit(3)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 3)
 
                 Text(track.artist)
                     .font(.body)
                     .foregroundStyle(.secondary)
-                    .lineLimit(3)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 3)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -184,18 +240,11 @@ struct PlayerCardContentView: View {
 
     @ViewBuilder
     private func artwork(_ data: Data?) -> some View {
-        if let data, let image = PlatformImage(data: data) {
-            #if os(iOS)
-            Image(uiImage: image)
+        if let image = artworkCache.image(for: data) {
+            Image(decorative: image, scale: 1)
                 .resizable()
                 .scaledToFill()
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            #else
-            Image(nsImage: image)
-                .resizable()
-                .scaledToFill()
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            #endif
         } else {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(Color.secondary.opacity(0.12))
@@ -208,19 +257,24 @@ struct PlayerCardContentView: View {
     }
 
     private func trackTitleRow(_ track: PlaybackTrack) -> some View {
-        HStack(spacing: 12) {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+        return layout {
             Text(track.title)
                 .font(.callout.weight(.semibold))
                 .foregroundStyle(.primary)
-                .lineLimit(1)
+                .fixedSize(horizontal: false, vertical: true)
 
-            Spacer(minLength: 8)
+            if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 8) }
 
             Text(formatTime(controller.preparedDuration ?? track.duration ?? 0))
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
+                .fixedSize(horizontal: true, vertical: false)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
         .background {
@@ -274,25 +328,14 @@ struct PlayerCardContentView: View {
     private func displayedAudioFormat(
         for item: PlaybackQueueItem
     ) -> PlaybackAudioFormat? {
-        if isNavidromeSource(item.source) {
+        if item.source.isNavidrome {
             return controller.preparedAudioFormat
         }
         return controller.preparedAudioFormat ?? item.track.audioFormat
     }
 
-    private func isNavidromeSource(_ source: PlaybackSource) -> Bool {
-        switch source {
-        case .remoteAudio(let asset):
-            return asset.source == .navidrome
-        case .libraryAsset(let reference):
-            return reference.source == .navidrome
-        case .localFile:
-            return false
-        }
-    }
-
     private func sourceName(_ source: PlaybackSource) -> String {
-        isNavidromeSource(source) ? "Navidrome" : "This device"
+        source.isNavidrome ? "Navidrome" : "This device"
     }
 
     private func audioFormatText(_ format: PlaybackAudioFormat?) -> String {
@@ -331,7 +374,8 @@ struct PlayerCardContentView: View {
 
     #if os(iOS)
     private let artworkSize: CGFloat = 132
-    private let expandedTransportHeight: CGFloat = 70
+    @ScaledMetric(relativeTo: .subheadline) private var transportRowHeight = 17.0
+    private var expandedTransportHeight: CGFloat { 70 + max(0, transportRowHeight - 17) * 2 }
     private let releaseIdentityTopInset: CGFloat = 0
     #else
     private let artworkSize: CGFloat = 116
@@ -342,7 +386,7 @@ struct PlayerCardContentView: View {
 
     private func formatTime(_ time: TimeInterval) -> String {
         let seconds = max(Int(time.rounded(.down)), 0)
-        return String(format: "%d:%02d", seconds / 60, seconds % 60)
+        return MBTextFormatter.minutesAndSeconds(seconds)
     }
 }
 

@@ -46,12 +46,114 @@ statements rather than appending another contradictory checkpoint.
 
 ## Most recent application work and evidence
 
+- Sync rejects mounted volume roots and standard personal folder roots as
+  local destinations. Dedicated subfolders remain selectable and remote
+  validation is unchanged. The production validator rejected the root of a
+  disposable mounted HFS+ image and accepted its Music subfolder.
+  `./Tools/verify.sh` passed (89 Sync tests, MusiCards macOS tests and unsigned
+  generic iOS build).
+- Sync rechecks the approved preview immediately before destination index
+  invalidation and requires fresh confirmation for new destructive operations.
+  Destination removal and replacement paths are expandable, the Check log
+  reopens, and destructive confirmation defaults to Cancel. Sync totals
+  come from completed rsync records. Disposable tests covered a changed
+  deletion list with the same counts, an unexpected overwrite and protection
+  of the destination index. The dry run and execution remain separate.
+  `./Tools/verify.sh` passed (84 Sync tests, MusiCards macOS tests and unsigned
+  generic iOS build). The confirmation keyboard behavior was not tried live.
+- Sync preview and progress distinguish new and modified symbolic links and
+  file type replacements. A disposable bundled-rsync fixture matched the
+  preview to the actual transfer for all six transitions between files,
+  folders and links, then verified that no changes remained.
+  `./Tools/verify.sh` passed (81 Sync tests, MusiCards macOS tests and
+  unsigned generic iOS build).
+- Sync uses a single window and confirms quit during active work. Confirmed
+  quit waits for tracked operations and the local rsync/SSH transport processes
+  to stop. Disposable regressions covered a stalled metadata worker and a
+  TERM-resistant transport child. `./Tools/verify.sh` passed (80 Sync tests,
+  MusiCards macOS tests and unsigned generic iOS build). The quit dialog and
+  shutdown against a real SSH server were not checked interactively.
+- Sync rejects sources with no supported audio at Check and at execution.
+  Stopping Sync during indexing cancels its metadata worker before destination
+  index invalidation. The standalone index action still accepts empty folders.
+  Disposable-folder regressions and `./Tools/verify.sh` passed.
+
+- SOURCE and OUTPUT share the iOS glass picker. Track time formatting, section
+  headings, release result rows and Home controls share their implementations.
+  The root presents folder selection for connection and index creation. Both
+  Mac entry points opened and dismissed the folder picker in a running build.
+  The Navidrome partial verification notice uses typed state. The iOS drag
+  cleanup timer and post-dismissal presentation handoffs still need device
+  verification before changing their timing. `./Tools/verify.sh` passed (375
+  MusiCards macOS tests, unsigned generic iOS build, 76 Sync macOS tests).
+- MusicBrainz date formatting reuses fixed formatters. Discography category
+  grouping avoids per-group sets. Optimized Swift microbenchmarks measured
+  both changes with equivalent output. `./Tools/verify.sh` passed (375
+  MusiCards macOS tests, unsigned generic iOS build, 76 Sync macOS tests).
+- For 76-point search rows, an AppKit microbenchmark on M1 Max with 36
+  generated JPEG/PNG image pairs measured 1.64 to 0.74 ms median for first
+  load and draw at 2× when switching the source from 500 px to 250 px.
+  Encoded fixture size fell by 73%, while cached redraw medians changed
+  little. All search results now request 250 px images, including playable
+  editions. The release card still requests 500 px artwork. Live CDN latency,
+  end-to-end search time and physical iOS performance remain unmeasured.
+  The owned and unowned release-version regression and `./Tools/verify.sh`
+  passed.
+- The navigation spinner allows card changes during loading. Late release and
+  artist lookups respect newer card selections. `./Tools/verify.sh` passed
+  (374 MusiCards macOS tests, unsigned generic iOS build, 76 Sync macOS tests).
+- Tracks renders MusicBrainz annotation wiki formatting and makes HTTP and
+  HTTPS links clickable. Formatter regressions and `./Tools/verify.sh` passed
+  (372 MusiCards macOS tests, unsigned generic iOS build, 76 Sync macOS tests).
+- Small iOS search, track-play and release service buttons have 44-point touch
+  targets. The Home setup and expanded cards scroll at accessibility sizes,
+  metadata columns stack, and the deck reserves more space for its card labels.
+  Layout snapshots used an iPhone 17e simulator at standard and maximum
+  accessibility text sizes. `./Tools/verify.sh` passed (370 MusiCards macOS
+  tests, unsigned generic iOS build, 76 Sync macOS tests).
+- Expanded Tracks rows and the Player title wrap long track names. Service
+  buttons announce the service name and any borrowed edition's title and date.
+  A Mac fixture verified long titles and the borrowed Spotify label. The
+  Tracks and Search playback indicators stay still with Reduce Motion enabled.
+- Search supplies VoiceOver labels for Shazam, barcode scanning and clearing the
+  query. Track play buttons distinguish local tracks from Navidrome tracks.
+- The MusicBrainz logo on iOS and Mac is a labeled Help & support button. The
+  running Mac app exposed the button in its accessibility tree and opened the
+  About sheet from it.
+- The shared Player seek bar exposes VoiceOver adjustments in ten-second steps
+  for a prepared item with a known duration and a seek-capable engine. A Mac
+  accessibility fixture verified increment and decrement while paused and their
+  absence before preparation and after Stop.
+- Card headers expose accessibility buttons. Covered iOS card bodies are hidden
+  from the accessibility tree. The Mac Cards menu selects cards with ⌘1–⌘6.
+  The running Mac app was checked through its accessibility tree and keyboard
+  shortcuts. Physical iOS VoiceOver was not tested.
+- The expanded Player retains a decoded bitmap for its current artwork payload,
+  including late-arriving covers. In a macOS-hosted SwiftUI measurement, 12
+  scripted position ticks triggered 12 image loads before and 0 after, both
+  with initial artwork and after a late cover arrived. The late cover itself
+  decoded once.
+- Tracks observes current track identity and playing state. In a macOS-hosted
+  SwiftUI measurement with 12 scripted ticks at 10 Hz per scenario, body
+  evaluations fell from 12 to 0 for position, signal level and both together.
+  Pausing still caused one evaluation.
+- My Library discography continues through pages without owned albums and retries
+  a failed page at the same offset. Visible groups use first-release dates and
+  types from MusicBrainz, with exact group-ID enrichment for missing fields.
+- The classical Tracks layout separates same-title works when their composers
+  differ, labels unresolved composer credits, and closes work groups before
+  standalone tracks. The title heuristic keeps `Live:` tracks standalone,
+  even across consecutive tracks or when a title contains a Roman numeral.
+  The formatter regression and `./Tools/verify.sh` passed.
+- Artist credit links and plain text preserve MusicBrainz join phrases, including
+  their spacing. Shazam errors appear below the iOS search field while the
+  search text stays visible. Shazam error presentation has yet to be checked
+  on a physical iPhone.
 - Native indexing enforces a 45-second per-file deadline using bundled metadata
   workers. Timeout stops the worker, reports the path and allows later files
   into the manifest. A FIFO fixture verifies termination and continuation.
-  `./Tools/verify.sh` passed (354 MusiCards macOS tests, unsigned generic iOS
-  build, 76 Sync macOS tests). Signed Sync index tests and a signed sandbox
-  smoke test of the embedded MusiCards worker also passed.
+  Signed Sync index tests and a signed sandbox smoke test of the embedded
+  MusiCards worker passed.
 - Navidrome releases with several album candidates play from a single verified
   copy. Track coverage determines the choice, with album ID ordering for
   equivalent copies. Release and Tracks show an issue for conflicting or

@@ -29,7 +29,18 @@ final class RsyncFileProgressTests: XCTestCase {
         XCTAssertNil(parser.parse(">f+++++++++|album/track.m4a|unknown"))
     }
 
-    func testTrackerBuildsCompletedAndPlannedSummaries() {
+    func testDestructivePreviewComparisonPreservesExactDeletionPaths() {
+        let parser = RsyncPreviewParser()
+        let approved = parser.parse("*deleting  |album/*deleting.flac")
+        let fresh = parser.parse("*deleting  |album/*deleting.flac ")
+
+        XCTAssertEqual(approved.deletedFiles, ["album/*deleting.flac"])
+        XCTAssertEqual(fresh.deletedFiles, ["album/*deleting.flac "])
+        XCTAssertTrue(fresh.hasNewDestructiveChanges(comparedTo: approved))
+        XCTAssertFalse(approved.hasNewDestructiveChanges(comparedTo: approved))
+    }
+
+    func testTrackerBuildsCompletedAndPlannedSummaries() throws {
         var preview = SyncPreview()
         preview.newFiles = ["new.m4a"]
         preview.modifiedFiles = ["modified.m4a"]
@@ -40,18 +51,22 @@ final class RsyncFileProgressTests: XCTestCase {
 
         var tracker = RsyncProgressTracker(preview: preview)
 
-        XCTAssertTrue(tracker.recordCompletion(for: "new.m4a"))
-        XCTAssertTrue(tracker.recordCompletion(for: "new-album/"))
-        XCTAssertTrue(tracker.recordCompletion(for: "._cover.jpg"))
-        XCTAssertFalse(tracker.recordCompletion(for: "new.m4a"))
-        XCTAssertFalse(tracker.recordCompletion(for: "unplanned.m4a"))
-        XCTAssertEqual(tracker.completedCount, 2)
+        func record(_ line: String) throws -> Bool {
+            tracker.recordCompletion(try XCTUnwrap(parser.parse(line)))
+        }
+
+        XCTAssertTrue(try record(">f+++++++++|new.m4a|100"))
+        XCTAssertTrue(try record("cd+++++++++|new-album/|0"))
+        XCTAssertTrue(try record("*deleting  |._cover.jpg|0"))
+        XCTAssertFalse(try record(">f+++++++++|new.m4a|100"))
+        XCTAssertTrue(try record(">f+++++++++|unplanned.m4a|100"))
+        XCTAssertEqual(tracker.completedCount, 3)
         XCTAssertEqual(tracker.totalCount, 4)
-        XCTAssertEqual(tracker.progress, 0.5)
+        XCTAssertEqual(tracker.progress, 0.75)
         XCTAssertEqual(
             tracker.completedSummary,
             SyncSummary(
-                newFiles: 1,
+                newFiles: 2,
                 modifiedFiles: 0,
                 newFolders: 1,
                 deletedFiles: 0,
@@ -60,10 +75,5 @@ final class RsyncFileProgressTests: XCTestCase {
             )
         )
         XCTAssertEqual(tracker.plannedSummary, SyncSummary(preview: preview))
-
-        tracker.markAllCompleted()
-        XCTAssertEqual(tracker.completedCount, 4)
-        XCTAssertEqual(tracker.progress, 1)
-        XCTAssertEqual(tracker.completedSummary, tracker.plannedSummary)
     }
 }

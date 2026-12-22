@@ -42,7 +42,8 @@ enum LocalLibraryScanner {
     ]
 
     nonisolated static func enumerateAudioFiles(
-        in rootURL: URL
+        in rootURL: URL,
+        stopAfterFirst: Bool = false
     ) throws -> [LocalAudioFileCandidate] {
         let keys: [URLResourceKey] = [
             .isRegularFileKey,
@@ -59,6 +60,7 @@ enum LocalLibraryScanner {
 
         var candidates: [LocalAudioFileCandidate] = []
         while let url = enumerator.nextObject() as? URL {
+            try Task.checkCancellation()
             guard supportedExtensions.contains(url.pathExtension.lowercased()) else {
                 continue
             }
@@ -74,6 +76,7 @@ enum LocalLibraryScanner {
                     modificationDate: values.contentModificationDate ?? .distantPast
                 )
             )
+            if stopAfterFirst { break }
         }
         return candidates.sorted { $0.relativePath < $1.relativePath }
     }

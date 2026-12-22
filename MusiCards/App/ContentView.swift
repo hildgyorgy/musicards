@@ -15,29 +15,13 @@ import AppKit
 struct ContentView: View {
 
     private var cards: [DeckCard<MusiCardID>] {
-
-        let releaseTitle = appModel.selectedRelease?.title ?? "Release"
-
-        let releaseSubtitle =
-            appModel.selectedRelease?.artistCredit?
-            .compactMap { $0.name }
-            .joined(separator: ", ") ?? ""
-
-        let artistTitle = appModel.selectedArtist?.name ?? "Artist"
-
-        let artistSubtitle = MBTextFormatter.lifeSpanTextOrEmpty(
-            from: appModel.selectedArtist?.lifeSpan
-        )
-
         var result: [DeckCard<MusiCardID>] = []
         #if os(macOS)
             result.append(
                 DeckCard(
                     id: .home,
                     slotIndex: MusiCardID.home.slotIndex,
-                    cardLabel: "MusiCards",
-                    title: "...",
-                    subtitle: "..."
+                    cardLabel: "MusiCards"
                 )
             )
         #endif
@@ -46,37 +30,31 @@ struct ContentView: View {
                 id: .search,
                 slotIndex: MusiCardID.search.slotIndex,
                 cardLabel: searchViewModel.mode.cardLabel,
-                title: "",
-                subtitle: ""
+                scrollsHeaderAtAccessibilitySizes: true
             ),
             DeckCard(
                 id: .release,
                 slotIndex: MusiCardID.release.slotIndex,
                 cardLabel: "Release",
-                title: releaseTitle,
-                subtitle: releaseSubtitle,
-                scrollsHeaderInCompactLayout: true
+                scrollsHeaderInCompactLayout: true,
+                scrollsHeaderAtAccessibilitySizes: true
             ),
             DeckCard(
                 id: .tracks,
                 slotIndex: MusiCardID.tracks.slotIndex,
                 cardLabel: "Tracks",
-                title: releaseTitle,
-                subtitle: releaseSubtitle
+                scrollsHeaderAtAccessibilitySizes: true
             ),
             DeckCard(
                 id: .artist,
                 slotIndex: MusiCardID.artist.slotIndex,
                 cardLabel: "Artist & Discography",
-                title: artistTitle,
-                subtitle: artistSubtitle
+                scrollsHeaderAtAccessibilitySizes: true
             ),
             DeckCard(
                 id: .player,
                 slotIndex: MusiCardID.player.slotIndex,
                 cardLabel: "Player",
-                title: "",
-                subtitle: "",
                 usesTightHeaderSpacing: true
             ),
         ])
@@ -94,6 +72,12 @@ struct ContentView: View {
     @State private var isShowingLibraryConnection = false
     @State private var isFolderImporterPresented = false
     @State private var openFolderImporterAfterSourceDismissal = false
+    @State private var folderImportPurpose: FolderImportPurpose = .connect
+
+    private enum FolderImportPurpose {
+        case connect
+        case buildIndex
+    }
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
@@ -193,14 +177,9 @@ struct ContentView: View {
                     playbackController: appModel.playbackController,
                     rendererBrowser: appModel.rendererBrowser,
                     activeLibrarySource: $appModel.activeLibrarySource,
-                onSelectMusicFolder: { url in
-                    appModel.selectMusicFolder(url)
-                },
-                onCreateOrUpdateLibraryIndex: { url in
-                    appModel.createOrUpdateLibraryIndex(url)
-                },
-                onDisconnectLibrary: {
-                    appModel.disconnectMusicLibrary()
+                onCreateOrUpdateLibraryIndex: {
+                    folderImportPurpose = .buildIndex
+                    isFolderImporterPresented = true
                 },
                 onShowAbout: {
                     isShowingAbout = true
@@ -274,7 +253,7 @@ struct ContentView: View {
                     selectArtistAfterViewUpdate(id: artistID)
                 },
                 libraryManager: appModel.libraryManager,
-                playbackController: appModel.playbackController,
+                trackListPlayback: appModel.playbackController.trackListPlayback,
                 onPlayTrack: { releaseTrackID, recordingID in
                     appModel.playIndexedTrack(
                         releaseTrackID: releaseTrackID,
@@ -305,12 +284,16 @@ struct ContentView: View {
                     isLoadingDiscography: appModel.isLoadingArtistDiscography,
                     artistError: appModel.artistError,
                     onRetryArtist: { appModel.retryArtist() },
+                    isActive: appModel.deckSelection.activeID == .artist,
+                    hasMore: appModel.hasMoreReleaseGroups,
                     isLoadingMore: appModel.isLoadingMoreReleaseGroups,
+                    paginationError: appModel.releaseGroupPaginationError,
                     onLoadMoreIfNeeded: { group in
                         appModel.loadMoreReleaseGroupsIfNeeded(
                             currentItem: group
                         )
-                    }
+                    },
+                    onRetryPagination: { appModel.retryReleaseGroupPagination() }
             )
         case .player:
             EmptyView()
@@ -328,6 +311,8 @@ struct ContentView: View {
     }
 
     #if os(iOS)
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     private func iosHome(showsExplorePrompt: Bool = true) -> some View {
         DeckBackgroundView(
             localLibrary: appModel.localLibrary,
@@ -336,9 +321,7 @@ struct ContentView: View {
             playbackController: appModel.playbackController,
             rendererBrowser: appModel.rendererBrowser,
             activeLibrarySource: $appModel.activeLibrarySource,
-            onSelectMusicFolder: { appModel.selectMusicFolder($0) },
-            onCreateOrUpdateLibraryIndex: { appModel.createOrUpdateLibraryIndex($0) },
-            onDisconnectLibrary: { appModel.disconnectMusicLibrary() },
+            onShowLibraryConnection: { isShowingLibraryConnection = true },
             showsExplorePrompt: showsExplorePrompt
         )
     }
@@ -356,12 +339,10 @@ struct ContentView: View {
             headerProvider: { card in headerContent(card) },
             contentProvider: { card in cardContent(card) },
             background: {
-                ZStack {
-                    boxBackground
-                    if showsHome { iosHome() }
-                }
+                if showsHome { iosHome() }
             }
         )
+        .background(boxBackground)
     }
 
     private func sideMeterLandscape() -> some View {
@@ -373,7 +354,7 @@ struct ContentView: View {
             HStack(spacing: 0) {
                 ScrollView {
                     iosHome(showsExplorePrompt: false)
-                        .frame(height: fullViewport.size.height)
+                        .frame(height: dynamicTypeSize.isAccessibilitySize ? nil : fullViewport.size.height)
                 }
                 .environment(\.compactDeckLayout, true)
                 .frame(maxWidth: .infinity)
@@ -440,26 +421,6 @@ struct ContentView: View {
                         cardContent(card)
                     }
                 )
-                .fileImporter(
-                    isPresented: $isFolderImporterPresented,
-                    allowedContentTypes: [.folder],
-                    allowsMultipleSelection: false,
-                    onCompletion: handleFolderImport
-                )
-                .sheet(
-                    isPresented: $isShowingLibraryConnection,
-                    onDismiss: handleSourceSheetDismissal
-                ) {
-                    LibraryConnectionView(
-                        localLibrary: appModel.localLibrary,
-                        navidromeConnection: appModel.navidromeConnection,
-                        activeLibrarySource: $appModel.activeLibrarySource,
-                        onConnectExisting: beginFolderImport,
-                        onDisconnect: {
-                            appModel.disconnectMusicLibrary()
-                        }
-                    )
-                }
                 .sheet(isPresented: $isShowingAbout) {
                     AboutSheetView()
                 }
@@ -475,18 +436,40 @@ struct ContentView: View {
             #endif
 
             #if os(iOS)
-                if appModel.isBlockingNavigationLoad {
+                if appModel.showsNavigationLoadingIndicator {
                     ZStack {
                         MusiCardsSpinner()
                     }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
                     .zIndex(999)
                     .transition(.opacity)
                 }
             #endif
         }
+        .fileImporter(
+            isPresented: $isFolderImporterPresented,
+            allowedContentTypes: [.folder],
+            allowsMultipleSelection: false,
+            onCompletion: handleFolderImport
+        )
+        .sheet(
+            isPresented: $isShowingLibraryConnection,
+            onDismiss: handleSourceSheetDismissal
+        ) {
+            LibraryConnectionView(
+                localLibrary: appModel.localLibrary,
+                navidromeConnection: appModel.navidromeConnection,
+                activeLibrarySource: $appModel.activeLibrarySource,
+                onConnectExisting: beginFolderImport,
+                onDisconnect: {
+                    appModel.disconnectMusicLibrary()
+                }
+            )
+        }
         .animation(
             .easeInOut(duration: 0.15),
-            value: appModel.isBlockingNavigationLoad
+            value: appModel.showsNavigationLoadingIndicator
         )
         .onAppear {
             appModel.refreshActiveLibraryIfNeeded()
@@ -508,6 +491,7 @@ struct ContentView: View {
     }
 
     private func beginFolderImport() {
+        folderImportPurpose = .connect
         openFolderImporterAfterSourceDismissal = true
         isShowingLibraryConnection = false
     }
@@ -548,13 +532,19 @@ struct ContentView: View {
     private func handleFolderImport(
         _ result: Result<[URL], Error>
     ) {
-        if case .success(let urls) = result,
-           let url = urls.first {
-            appModel.selectMusicFolder(url)
-        }
-        Task { @MainActor in
-            await Task.yield()
-            isShowingLibraryConnection = true
+        let url = (try? result.get())?.first
+        switch folderImportPurpose {
+        case .buildIndex:
+            if let url { appModel.createOrUpdateLibraryIndex(url) }
+        case .connect:
+            if let url { appModel.selectMusicFolder(url) }
+            #if os(iOS)
+            guard url != nil else { return }
+            #endif
+            Task { @MainActor in
+                await Task.yield()
+                isShowingLibraryConnection = true
+            }
         }
     }
 }

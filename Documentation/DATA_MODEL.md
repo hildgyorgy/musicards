@@ -45,6 +45,10 @@ relationships, edition ownership, output formats or credits.
   whose MusicBrainz release credits contain the selected artist's MBID. Release
   Versions reuses verified release-to-group membership to promote owned editions
   even when the group title or artist credit differs from the catalog text.
+  Discography takes types and first-release dates from release-group metadata.
+  When those fields are missing, it can enrich visible groups using exact
+  Release Group MBIDs. The date of an owned edition does not replace the first
+  release date of its group.
 - Picard is the supported tagging workflow. The technical contract is the required
   identifiers in tags/index/catalog, not a check of which tagger wrote the file.
 

@@ -2,7 +2,7 @@
 //  ClassicalTrackFormatter.swift
 //  MusiCards
 //
-//  Ported from MBViewer. Logic unchanged.
+//  Ported from MBViewer.
 //
 
 import Foundation
@@ -28,8 +28,9 @@ private struct PreparedTrackTitle {
 }
 
 enum TrackDisplayRow: Hashable {
-    case composerHeader(String)
+    case composerHeader(String?)
     case workHeader(String)
+    case standaloneSeparator
     case track(
         releaseTrackID: String?,
         position: Int?,
@@ -41,6 +42,10 @@ enum TrackDisplayRow: Hashable {
 }
 
 enum ClassicalTrackFormatter {
+    private struct WorkGroup: Equatable {
+        let title: String
+        let composer: String?
+    }
 
     static func buildRows(
         from tracks: [MBTrack],
@@ -50,8 +55,7 @@ enum ClassicalTrackFormatter {
         let runLengths = computeRunLengths(prepared)
 
         var rows: [TrackDisplayRow] = []
-        var lastWork = ""
-        var lastComposer = ""
+        var previousGroup: WorkGroup?
 
         for (index, item) in prepared.enumerated() {
             let hasBaseSplit = !item.baseWork.isEmpty && !item.baseMov.isEmpty
@@ -74,31 +78,29 @@ enum ClassicalTrackFormatter {
             let work = workLine.trimmingCharacters(in: .whitespacesAndNewlines)
             let mov = movLine.trimmingCharacters(in: .whitespacesAndNewlines)
 
-            let isClassicalGroup = hasBaseSplit || usedColonGate
-            let showWorkHeader = isClassicalGroup && !work.isEmpty && work != lastWork
-
-            if showWorkHeader {
-                let composer = cleaned(composerForTrack?(item.track))
-
-                if !composer.isEmpty && composer != lastComposer {
-                    rows.append(.composerHeader(composer))
-                    lastComposer = composer
+            let isMovement = (hasBaseSplit || usedColonGate) && !work.isEmpty && !mov.isEmpty
+            if isMovement {
+                let group = WorkGroup(title: work, composer: cleaned(composerForTrack?(item.track)))
+                if group != previousGroup {
+                    if previousGroup == nil || group.composer != previousGroup?.composer {
+                        rows.append(.composerHeader(group.composer))
+                    }
+                    rows.append(.workHeader(group.title))
                 }
-
-                rows.append(.workHeader(work))
-                lastWork = work
+                previousGroup = group
+            } else if previousGroup != nil {
+                rows.append(.standaloneSeparator)
+                previousGroup = nil
             }
-
-            let visibleTitle = (isClassicalGroup && !mov.isEmpty) ? mov : item.rawTitle
 
             rows.append(
                 .track(
                     releaseTrackID: item.track.id,
                     position: item.track.position,
-                    title: visibleTitle,
+                    title: isMovement ? mov : item.rawTitle,
                     length: formatTrackLength(item.track.length),
                     recordingID: item.track.recording?.id,
-                    isMovement: isClassicalGroup && !mov.isEmpty
+                    isMovement: isMovement
                 )
             )
         }
@@ -134,6 +136,8 @@ enum ClassicalTrackFormatter {
         let left = String(s[..<colonIndex]).trimmingCharacters(in: .whitespacesAndNewlines)
         let right = String(s[s.index(after: colonIndex)...]).trimmingCharacters(in: .whitespacesAndNewlines)
 
+        // A live-performance label is not a work title.
+        guard left.caseInsensitiveCompare("Live") != .orderedSame else { return nil }
         return ColonSplit(left: left, right: right)
     }
 
@@ -141,14 +145,14 @@ enum ClassicalTrackFormatter {
         tracks.map { track in
             let rawTitle = String(track.title).trimmingCharacters(in: .whitespacesAndNewlines)
 
-            let base = splitClassicalTitle(rawTitle)
             let colon = splitFirstColon(rawTitle)
+            let base = colon == nil ? nil : splitClassicalTitle(rawTitle)
 
             return PreparedTrackTitle(
                 track: track,
                 rawTitle: rawTitle,
-                baseWork: base.workLine.trimmingCharacters(in: .whitespacesAndNewlines),
-                baseMov: base.movLine.trimmingCharacters(in: .whitespacesAndNewlines),
+                baseWork: base?.workLine.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
+                baseMov: base?.movLine.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
                 hasColon: colon != nil,
                 colonWork: colon?.left.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
                 colonMov: colon?.right.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -198,17 +202,17 @@ enum ClassicalTrackFormatter {
         ).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static func cleaned(_ text: String?) -> String {
-        text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    private static func cleaned(_ text: String?) -> String? {
+        guard let name = text?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else {
+            return nil
+        }
+        return name
     }
 
     private static func formatTrackLength(_ milliseconds: Int?) -> String? {
         guard let milliseconds, milliseconds > 0 else { return nil }
 
-        let totalSeconds = milliseconds / 1000
-        let minutes = totalSeconds / 60
-        let seconds = totalSeconds % 60
 
-        return String(format: "%d:%02d", minutes, seconds)
+        return MBTextFormatter.minutesAndSeconds(milliseconds / 1000)
     }
 }

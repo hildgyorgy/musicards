@@ -16,6 +16,7 @@ struct ReleaseHeaderView: View {
     let onSelectArtist: (String) -> Void
     
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var hoveredService: String?
     @Environment(\.openURL) private var openURL
     #if os(iOS)
@@ -74,7 +75,7 @@ struct ReleaseHeaderView: View {
                         Text(release.title)
                             .font(AppStyle.primaryHeaderFont.weight(.bold))
                             .foregroundStyle(.primary)
-                            .lineLimit(3)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 3)
 
                         ArtistCreditLinksView(
                             artistCredits: release.artistCredit,
@@ -113,54 +114,27 @@ struct ReleaseHeaderView: View {
                     release.discogsURL
                 ].contains(where: { $0 != nil }) {
                     HStack(spacing: 12) {
-                        if let url = release.discogsURL {
-                            externalLinkButton(
-                                url: url,
-                                imageName: "discogs_logo"
-                            )
-                        }
-
-                        if let url = release.appleMusicURL {
-                            externalLinkButton(
-                                url: url,
-                                imageName: "apple_music_logo"
-                            )
-                        } else if let link = borrowedStreamingLinks.appleMusic {
-                            externalLinkButton(url: link.url, imageName: "apple_music_logo", borrowed: link)
-                        }
-
-                        if let url = release.spotifyURL {
-                            externalLinkButton(
-                                url: url,
-                                imageName: "spotify_logo"
-                            )
-                        } else if let link = borrowedStreamingLinks.spotify {
-                            externalLinkButton(url: link.url, imageName: "spotify_logo", borrowed: link)
-                        }
-
-                        if let url = release.tidalURL {
-                            externalLinkButton(
-                                url: url,
-                                imageName: "tidal_logo"
-                            )
-                        } else if let link = borrowedStreamingLinks.tidal {
-                            externalLinkButton(url: link.url, imageName: "tidal_logo", borrowed: link)
-                        }
-
-                        if let url = release.qobuzURL {
-                            externalLinkButton(
-                                url: url,
-                                imageName: "qobuz_logo"
-                            )
-                        } else if let link = borrowedStreamingLinks.qobuz {
-                            externalLinkButton(url: link.url, imageName: "qobuz_logo", borrowed: link)
-                        }
-
+                        externalLinkButton(url: release.discogsURL, serviceName: "Discogs", imageName: "discogs_logo")
+                        externalLinkButton(
+                            url: release.appleMusicURL, serviceName: "Apple Music", imageName: "apple_music_logo",
+                            fallback: borrowedStreamingLinks.appleMusic
+                        )
+                        externalLinkButton(
+                            url: release.spotifyURL, serviceName: "Spotify", imageName: "spotify_logo",
+                            fallback: borrowedStreamingLinks.spotify
+                        )
+                        externalLinkButton(
+                            url: release.tidalURL, serviceName: "TIDAL", imageName: "tidal_logo",
+                            fallback: borrowedStreamingLinks.tidal
+                        )
+                        externalLinkButton(
+                            url: release.qobuzURL, serviceName: "Qobuz", imageName: "qobuz_logo",
+                            fallback: borrowedStreamingLinks.qobuz
+                        )
                     }
                     .frame(maxWidth: .infinity, alignment: .center)
                 #if os(iOS)
                     .padding(.top, 6)
-                    .padding(.bottom, -10)
                 #else
                     .padding(.top, 0)
                     .padding(.bottom, -10)
@@ -170,33 +144,50 @@ struct ReleaseHeaderView: View {
         }
         .fixedSize(horizontal: false, vertical: true)
     }
+    @ViewBuilder
     private func externalLinkButton(
-        url: URL,
+        url: URL?,
+        serviceName: String,
         imageName: String,
-        borrowed: BorrowedStreamingLink? = nil
+        fallback: BorrowedStreamingLink? = nil
     ) -> some View {
-        Button {
-            openURL(url)
-        } label: {
-            Image(imageName)
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-    #if os(iOS)
-                .frame(width: 20, height: 20)
-    #else
-                .frame(width: 18, height: 18)
-    #endif
-                .foregroundStyle(
-                    borrowed != nil || hoveredService == imageName ? Color.blue : .primary
-                )
+        if let destination = url ?? fallback?.url {
+            let borrowed = url == nil ? fallback : nil
+            Button {
+                openURL(destination)
+            } label: {
+                Image(imageName)
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                #if os(iOS)
+                    .frame(width: 20, height: 20)
+                #else
+                    .frame(width: 18, height: 18)
+                #endif
+                    .foregroundStyle(
+                        borrowed != nil || hoveredService == imageName ? Color.blue : .primary
+                    )
+                #if os(iOS)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+                #endif
+            }
+            .buttonStyle(.plain)
+            #if os(macOS)
+            .onHover { hovering in
+                hoveredService = hovering ? imageName : nil
+            }
+            #endif
+            .accessibilityLabel(externalLinkLabel(serviceName: serviceName, borrowed: borrowed))
         }
-        .buttonStyle(.plain)
-    #if os(macOS)
-        .onHover { hovering in
-            hoveredService = hovering ? imageName : nil
-        }
-    #endif
-        .accessibilityLabel(imageName)
+    }
+
+    private func externalLinkLabel(serviceName: String, borrowed: BorrowedStreamingLink?) -> String {
+        let action = "Open in \(serviceName)"
+        guard let borrowed else { return action }
+        return [action, "Different edition", borrowed.releaseTitle, MBTextFormatter.displayDate(from: borrowed.releaseDate)]
+            .filter { !$0.isEmpty }
+            .joined(separator: ", ")
     }
 }

@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 nonisolated final class RsyncOutputState: @unchecked Sendable {
@@ -135,10 +136,43 @@ nonisolated private final class RsyncProcessState: @unchecked Sendable {
 
     func cancel() {
         lock.lock()
+        defer { lock.unlock() }
+        guard !cancellationRequested else { return }
         cancellationRequested = true
-        let runningProcess = process
+        guard let process else { return }
+        signalGroup(of: process, with: SIGTERM)
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + .seconds(1)) {
+            self.lock.lock()
+            defer { self.lock.unlock() }
+            guard self.process === process else { return }
+            self.signalGroup(of: process, with: SIGKILL)
+        }
+    }
+
+    func finish(_ process: Process) {
+        lock.lock()
+        if !cancellationRequested {
+            self.process = nil
+            lock.unlock()
+            return
+        }
         lock.unlock()
-        if let runningProcess, runningProcess.isRunning { runningProcess.terminate() }
+
+        // Foundation launches Process in its own group. rsync's local SSH
+        // child can outlive the rsync leader, so wait for the group as well.
+        while kill(-process.processIdentifier, 0) == 0 || errno == EPERM {
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+        clearProcess()
+    }
+
+    private func signalGroup(of process: Process, with signal: Int32) {
+        let pid = process.processIdentifier
+        if getpgid(pid) == pid || !process.isRunning {
+            _ = kill(-pid, signal)
+        } else if process.isRunning {
+            _ = kill(pid, signal)
+        }
     }
 
     func wasCancelled() -> Bool {
@@ -147,7 +181,7 @@ nonisolated private final class RsyncProcessState: @unchecked Sendable {
     }
 }
 
-nonisolated final class SyncEngine {
+nonisolated final class SyncEngine: Sendable {
 
     let configuration: SyncConfiguration
     private let rsyncExecutableURL: URL?
@@ -227,11 +261,13 @@ nonisolated final class SyncEngine {
         process.standardOutput = pipe
         process.standardError = pipe
 
-        try process.run()
+        try processState.start(process)
+        defer { processState.finish(process) }
         process.waitUntilExit()
 
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         let output = String(decoding: data, as: UTF8.self)
+        if processState.wasCancelled() { throw SyncEngineError.cancelled }
         guard process.terminationStatus == 0 else {
             throw SyncEngineError.rsyncNotFound
         }
@@ -267,17 +303,23 @@ nonisolated final class SyncEngine {
         }
     }
 
-    func parsePreview(_ output: String) -> SyncPreview {
-        RsyncPreviewParser().parse(output)
-    }
-
     func preview(
         onOutput: @escaping @Sendable ([String]) -> Void = { _ in }
-    ) async throws -> String {
-        try await runRsync(
+    ) async throws -> SyncPreview {
+        let output = try await runRsync(
             dryRun: true,
             onOutput: onOutput
         )
+        let parser = RsyncPreviewParser()
+        let preview = parser.parse(output)
+        guard !preview.newFiles.isEmpty || !preview.newFolders.isEmpty || !preview.newLinks.isEmpty else {
+            return preview
+        }
+
+        // Itemized output uses the same "+" code for new items and type
+        // replacements. Ask the receiver which existing paths differ in type.
+        let probe = try await runRsync(dryRun: true, probesTypeChanges: true, onOutput: { _ in })
+        return parser.parse(output, replacingTypesAt: parser.typeReplacementPaths(in: probe))
     }
 
     func sync(
@@ -315,6 +357,7 @@ nonisolated final class SyncEngine {
 
     private func runRsync(
         dryRun: Bool,
+        probesTypeChanges: Bool = false,
         invalidatesLibraryIndex: Bool = false,
         publishesLibraryIndex: Bool = false,
         onOutput: @escaping @Sendable ([String]) -> Void
@@ -331,6 +374,7 @@ nonisolated final class SyncEngine {
                         configuration: configuration,
                         rsyncExecutableURL: rsyncExecutableURL,
                         dryRun: dryRun,
+                        probesTypeChanges: probesTypeChanges,
                         invalidatesLibraryIndex: invalidatesLibraryIndex,
                         publishesLibraryIndex: publishesLibraryIndex,
                         processState: processState,
@@ -350,6 +394,7 @@ nonisolated final class SyncEngine {
         configuration: SyncConfiguration,
         rsyncExecutableURL: URL?,
         dryRun: Bool,
+        probesTypeChanges: Bool,
         invalidatesLibraryIndex: Bool,
         publishesLibraryIndex: Bool,
         processState: RsyncProcessState,
@@ -394,7 +439,8 @@ nonisolated final class SyncEngine {
         } else {
             process.arguments = try rsyncArguments(
                 configuration: configuration,
-                dryRun: dryRun
+                dryRun: dryRun,
+                probesTypeChanges: probesTypeChanges
             )
         }
 
@@ -430,13 +476,13 @@ nonisolated final class SyncEngine {
         }
 
         defer {
-            processState.clearProcess()
             if let invalidationDirectoryURL {
                 try? FileManager.default.removeItem(at: invalidationDirectoryURL)
             }
         }
 
         try processState.start(process)
+        defer { processState.finish(process) }
         finished.wait()
 
         pipe.fileHandleForReading.readabilityHandler = nil
@@ -504,9 +550,8 @@ nonisolated final class SyncEngine {
         process.standardOutput = pipe
         process.standardError = pipe
 
-        defer { processState.clearProcess() }
-
         try processState.start(process)
+        defer { processState.finish(process) }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
 
@@ -555,15 +600,14 @@ nonisolated final class SyncEngine {
 
     static func rsyncArguments(
         configuration: SyncConfiguration,
-        dryRun: Bool
+        dryRun: Bool,
+        probesTypeChanges: Bool = false
     ) throws -> [String] {
 
         var arguments: [String] = [
             "-av",
             "--itemize-changes",
             "--8-bit-output",
-            "--delete",
-            "--delete-excluded",
             "--iconv=UTF-8-MAC,UTF-8",
             "--secluded-args",
 
@@ -575,6 +619,11 @@ nonisolated final class SyncEngine {
             "--exclude=/\(LocalLibraryManifestLoader.fileName)",
 
         ]
+        if probesTypeChanges {
+            arguments.append(contentsOf: ["--ignore-existing", "--info=skip2"])
+        } else {
+            arguments.append(contentsOf: ["--delete", "--delete-excluded"])
+        }
         switch configuration.destination.kind {
 
         case .remote:

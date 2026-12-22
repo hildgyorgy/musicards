@@ -1,6 +1,20 @@
 import Combine
 import Foundation
 
+private extension MBReleaseGroupSummary {
+    var hasNoFirstReleaseDate: Bool { firstReleaseDate?.isEmpty != false }
+
+    func fillingMissingMetadata(from details: Self) -> Self {
+        Self(
+            id: id, title: title,
+            primaryType: primaryType ?? details.primaryType,
+            secondaryTypes: secondaryTypes ?? details.secondaryTypes,
+            firstReleaseDate: hasNoFirstReleaseDate ? details.firstReleaseDate : firstReleaseDate,
+            disambiguation: disambiguation ?? details.disambiguation
+        )
+    }
+}
+
 /// Source-independent availability facade used by Search and library-aware UI.
 ///
 @MainActor
@@ -12,6 +26,7 @@ final class LibraryManager: ObservableObject {
     private let metadataService: any MusicBrainzSearchServing
     private var releaseMetadata: [String: MBReleaseSearchResult] = [:]
     private var releasesByGroup: [String: Set<String>] = [:]
+    private var releaseGroupMetadata: [String: MBReleaseGroupSummary] = [:]
 
     init(
         provider: any LibraryProvider,
@@ -155,23 +170,60 @@ final class LibraryManager: ObservableObject {
         var groups = musicBrainzGroups.filter {
             containsReleaseGroup(id: $0.id) && seen.insert($0.id.lowercased()).inserted
         }
-        guard let artistID else { return groups }
-
         // The release's credits can include an artist absent from the
         // release group's own credits. The release MBID proves ownership.
-        let ownedReleases = releaseMetadata.values.sorted { $0.id < $1.id }
-        for release in ownedReleases {
-            guard let group = release.releaseGroup,
-                  hasArtistCredit(artistID, on: release),
-                  provider.containsRelease(release.id),
-                  seen.insert(group.id.lowercased()).inserted else { continue }
-            groups.append(MBReleaseGroupSummary(
-                id: group.id, title: group.title ?? release.title,
-                primaryType: nil, secondaryTypes: nil,
-                firstReleaseDate: nil, disambiguation: nil
-            ))
+        if let artistID {
+            var groupIndices = Dictionary(uniqueKeysWithValues: groups.enumerated().map {
+                ($0.element.id.lowercased(), $0.offset)
+            })
+            for release in releaseMetadata.values.sorted(by: { $0.id < $1.id }) {
+                guard let group = release.releaseGroup,
+                      hasArtistCredit(artistID, on: release),
+                      provider.containsRelease(release.id) else { continue }
+                let summary = MBReleaseGroupSummary(
+                    id: group.id, title: group.title ?? release.title,
+                    primaryType: group.primaryType, secondaryTypes: group.secondaryTypes,
+                    firstReleaseDate: group.firstReleaseDate, disambiguation: nil
+                )
+                let id = group.id.lowercased()
+                if let index = groupIndices[id] {
+                    groups[index] = groups[index].fillingMissingMetadata(from: summary)
+                } else {
+                    groupIndices[id] = groups.count
+                    groups.append(summary)
+                }
+            }
         }
-        return groups
+        return groups.map { group in
+            guard let details = releaseGroupMetadata[group.id.lowercased()] else { return group }
+            return group.fillingMissingMetadata(from: details)
+        }
+    }
+
+    func prepareDiscographyMetadata(for groups: [MBReleaseGroupSummary]) async {
+        let missing = Set(groups.filter {
+            $0.primaryType == nil || $0.secondaryTypes == nil || $0.hasNoFirstReleaseDate
+        }.map { $0.id.lowercased() }).filter {
+            MBIdentifiers.isMBID($0) && releaseGroupMetadata[$0] == nil
+        }.sorted()
+        let batchSize = 25
+        for start in stride(from: 0, to: missing.count, by: batchSize) {
+            guard !Task.isCancelled else { return }
+            let batch = Array(missing[start..<min(start + batchSize, missing.count)])
+            do {
+                let results = try await metadataService.searchReleaseGroups(ids: batch)
+                try Task.checkCancellation()
+                let requested = Set(batch)
+                let accepted = results.filter { requested.contains($0.id.lowercased()) }
+                if !accepted.isEmpty { objectWillChange.send() }
+                for group in accepted {
+                    releaseGroupMetadata[group.id.lowercased()] = group
+                }
+            } catch {
+                // The known fields remain usable and missing metadata can retry later.
+                return
+            }
+        }
     }
 
     func ownedReleases(inReleaseGroup id: String) -> [LibraryCatalogRelease] {

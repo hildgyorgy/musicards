@@ -10,7 +10,8 @@ universal compatibility promises. See [Decisions](DECISIONS.md) for rationale.
   Retries are bounded and distinguish cancellation, timeout, rate limiting,
   server unavailability and no-results. Reuse that service for new background
   metadata requests; do not bypass the limiter with independent URLSession calls.
-- Cover Art Archive requests use `front-250` thumbnails or `front-500` artwork.
+- Cover Art Archive requests use `front-250` thumbnails for all search result
+  rows, including playable editions, and `front-500` artwork for release details.
   `CoverArtCache` bounds memory and coalesces identical requests. Artwork can be
   absent; the viewer and playback must still work. Do not apply Navidrome's
   authenticated redirect restrictions blindly to public cover-image redirects.

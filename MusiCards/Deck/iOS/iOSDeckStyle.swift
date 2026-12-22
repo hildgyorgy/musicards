@@ -75,8 +75,8 @@ enum DeckStyle {
 
     // MARK: - Card border
 
-    static let strokeLight = Color.black.opacity(0.2)
-    static let strokeDark: Color = Color(UIColor.opaqueSeparator)
+    static let strokeLight = AppStyle.strokeLight
+    static let strokeDark: Color = AppStyle.strokeDark
     static let strokeWidth: CGFloat = 1
 
     // Dark-mode neon tube: a uniform sharp core with a soft outer glow.
@@ -109,13 +109,9 @@ enum DeckStyle {
     static let contentTopSpacing: CGFloat = 24
     static let contentHorizontalPadding: CGFloat = 32
 
-    // MARK: - Interaction
-
-    static let dragThreshold: CGFloat = 80
-
     // MARK: - Animation
 
-    static let animation = Animation.spring(response: 0.32, dampingFraction: 0.82)
+    static let animation = AppStyle.animation
 
     // MARK: - Container (box / base)
 
@@ -124,14 +120,11 @@ enum DeckStyle {
 
     // MARK: - Card background
 
-    static let lightCardBackgroundColor: Color = Color(UIColor.systemBackground)
-    static let darkCardBackgroundColor: Color = Color(UIColor.secondarySystemBackground)
+    static let lightCardBackgroundColor: Color = AppStyle.lightCardBackgroundColor
+    static let darkCardBackgroundColor: Color = AppStyle.darkCardBackgroundColor
 
     // MARK: - Content area
 
-    static let contentBackgroundLight: Color = Color(UIColor.secondarySystemFill)
-    static let contentBackgroundDark: Color = Color(UIColor.secondarySystemFill)
-    
     static let primaryHeaderFont: Font = .title2
     static let secondaryHeaderFont: Font = .body
 

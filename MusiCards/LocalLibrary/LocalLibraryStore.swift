@@ -258,21 +258,6 @@ final class LocalLibraryStore: ObservableObject {
         rootURLs[file.rootID]?.appendingPathComponent(file.relativePath)
     }
 
-    private func refresh(rootID: String) async {
-        guard !isScanning else {
-            _ = await refreshRoot(rootID: rootID)
-            rebuildLookup()
-            return
-        }
-        isScanning = true
-        connectionErrorMessage = nil
-        statusMessage = "Reading library.json…"
-        defer { isScanning = false }
-        let succeeded = await refreshRoot(rootID: rootID)
-        rebuildLookup()
-        if succeeded { statusMessage = "Library index updated" }
-    }
-
     private func refreshRoot(rootID: String) async -> Bool {
         guard let rootURL = rootURLs[rootID] else { return false }
 

@@ -13,6 +13,8 @@ nonisolated struct SyncConfigurationValidator: Sendable {
         case invalidRemoteHostname
         case invalidSSHKeyPath
         case unsafeDestinationPath
+        case localVolumeRoot
+        case localPersonalFolder
 
         var errorDescription: String? {
             switch self {
@@ -36,6 +38,10 @@ nonisolated struct SyncConfigurationValidator: Sendable {
                 return "Remote hostname is invalid. Use a DNS name, .local name, or IPv4 address."
             case .unsafeDestinationPath:
                 return "Choose a dedicated music destination, not a system folder or user home folder. Synchronization deletes destination files that are absent from the source."
+            case .localVolumeRoot:
+                return "Choose a dedicated music folder inside the volume. Synchronizing to the volume root could delete unrelated files."
+            case .localPersonalFolder:
+                return "Choose a dedicated music folder instead of a personal folder such as Desktop or Documents. Synchronization deletes destination files that are absent from the source."
             case .invalidSSHKeyPath:
                 return "SSH private-key path is invalid."
             }
@@ -43,6 +49,7 @@ nonisolated struct SyncConfigurationValidator: Sendable {
     }
 
     private let directoryExists: @Sendable (String) -> Bool
+    private let isVolumeRoot: @Sendable (URL) -> Bool
 
     init(
         directoryExists: @escaping @Sendable (String) -> Bool = { path in
@@ -51,9 +58,13 @@ nonisolated struct SyncConfigurationValidator: Sendable {
                 atPath: path,
                 isDirectory: &isDirectory
             ) && isDirectory.boolValue
+        },
+        isVolumeRoot: @escaping @Sendable (URL) -> Bool = { url in
+            (try? url.resourceValues(forKeys: [.isVolumeKey]).isVolume) == true
         }
     ) {
         self.directoryExists = directoryExists
+        self.isVolumeRoot = isVolumeRoot
     }
 
     func validate(_ configuration: SyncConfiguration) throws {
@@ -73,7 +84,9 @@ nonisolated struct SyncConfigurationValidator: Sendable {
             guard destination.path.hasPrefix("/") else {
                 throw ValidationError.invalidRemotePath
             }
-            try validateDestinationSafety(destination.path, isRemote: true)
+            // Normalize remote dot components without resolving local symlinks.
+            let components = URL(fileURLWithPath: destination.path).standardizedFileURL.pathComponents
+            try validateDestinationSafety(components, isRemote: true)
             do {
                 try SSHInvocation.validate(username: user, hostname: host)
                 _ = try SSHInvocation.rsyncRemoteShell(
@@ -99,9 +112,9 @@ nonisolated struct SyncConfigurationValidator: Sendable {
         let sourceComponents = canonicalPathComponents(
             configuration.sourcePath
         )
-        let destinationComponents = canonicalPathComponents(
-            configuration.destination.path
-        )
+        let destinationURL = canonicalFileURL(configuration.destination.path)
+        let destinationComponents = destinationURL.pathComponents
+        try validateLocalDestinationSafety(destinationURL)
 
         if componentsEqual(sourceComponents, destinationComponents) {
             throw ValidationError.sameSourceAndDestination
@@ -115,8 +128,6 @@ nonisolated struct SyncConfigurationValidator: Sendable {
             throw ValidationError.sourceInsideDestination
         }
 
-        try validateDestinationSafety(configuration.destination.path, isRemote: false)
-
         guard isLocalDestinationAvailable(configuration.destination) else {
             throw ValidationError.localDestinationUnavailable(
                 configuration.destination.path
@@ -124,12 +135,41 @@ nonisolated struct SyncConfigurationValidator: Sendable {
         }
     }
 
-    private func validateDestinationSafety(_ path: String, isRemote: Bool) throws {
-        // Remote paths belong to another filesystem: normalize dot components,
-        // but never resolve them against symlinks on this Mac.
-        let components = isRemote
-            ? URL(fileURLWithPath: path).standardizedFileURL.pathComponents
-            : canonicalPathComponents(path)
+    func validateLocalDestinationSafety(_ path: String) throws {
+        try validateLocalDestinationSafety(canonicalFileURL(path))
+    }
+
+    private func validateLocalDestinationSafety(_ destination: URL) throws {
+        if isVolumeRoot(destination) {
+            throw ValidationError.localVolumeRoot
+        }
+        let components = destination.pathComponents
+        try validateDestinationSafety(components, isRemote: false)
+
+        let folders: [FileManager.SearchPathDirectory] = [
+            .desktopDirectory, .documentDirectory, .downloadsDirectory,
+            .musicDirectory, .moviesDirectory, .picturesDirectory,
+            .sharedPublicDirectory, .applicationDirectory, .libraryDirectory
+        ]
+        let currentUserFolders = folders.flatMap {
+            FileManager.default.urls(for: $0, in: .userDomainMask)
+        }
+        let isCurrentUserFolder = currentUserFolders.contains {
+            componentsEqual(components, canonicalPathComponents($0.path))
+        }
+        let personalFolderNames: Set<String> = [
+            "desktop", "documents", "downloads", "music", "movies", "pictures",
+            "public", "applications", "library"
+        ]
+        let isStandardPersonalFolder = components.count == 4 &&
+            ["users", "home"].contains(components[1].lowercased()) &&
+            personalFolderNames.contains(components[3].lowercased())
+        if isCurrentUserFolder || isStandardPersonalFolder {
+            throw ValidationError.localPersonalFolder
+        }
+    }
+
+    private func validateDestinationSafety(_ components: [String], isRemote: Bool) throws {
         let normalized = components.map { $0.lowercased() }
         let topLevel = normalized.dropFirst().first ?? ""
         let systemTrees: Set<String> = [
@@ -169,10 +209,13 @@ nonisolated struct SyncConfigurationValidator: Sendable {
     }
 
     private func canonicalPathComponents(_ path: String) -> [String] {
-        URL(fileURLWithPath: path)
+        canonicalFileURL(path).pathComponents
+    }
+
+    private func canonicalFileURL(_ path: String) -> URL {
+        URL(fileURLWithPath: path, isDirectory: true)
             .standardizedFileURL
             .resolvingSymlinksInPath()
-            .pathComponents
     }
 
     private func isAncestor(

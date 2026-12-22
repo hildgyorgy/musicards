@@ -57,6 +57,16 @@ struct DeckView<ID: Hashable, BackgroundContent: View, CollapsedHeaderContent: V
     let viewportSafeAreaBottom: CGFloat
     @Binding var selection: DeckSelection<ID>
     @Environment(\.usesSideSignalMeter) private var usesSideSignalMeter
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .subheadline) private var transportRowHeight = 17.0
+
+    private var collapsedPlayerHeight: CGFloat {
+        DeckStyle.collapsedPlayerHeight + max(0, transportRowHeight - 17) * 2
+    }
+
+    private var cardPeek: CGFloat {
+        dynamicTypeSize.isAccessibilitySize ? 48 : DeckStyle.peek
+    }
 
     private var activeSlotIndex: Int {
         selection.activeSlotIndex
@@ -132,6 +142,18 @@ struct DeckView<ID: Hashable, BackgroundContent: View, CollapsedHeaderContent: V
                 proxy.size.height - verticalDeckInset
             )
             let deckSafeAreaTop = viewportSafeAreaTop + verticalDeckInset
+            let homeTopInset = dynamicTypeSize.isAccessibilitySize ? viewportSafeAreaTop : 0
+            let homeHeight = dynamicTypeSize.isAccessibilitySize
+                ? DeckLayout.yPosition(
+                    index: cards.first?.slotIndex ?? 1,
+                    activeSlotIndex: 0,
+                    totalCards: cards.count,
+                    containerHeight: deckContainerHeight,
+                    safeAreaTop: deckSafeAreaTop,
+                    collapsedPlayerHeight: collapsedPlayerHeight,
+                    peek: cardPeek
+                )
+                : proxy.size.height
 
             let bottomCornerRadius = DeckStyle.bottomCornerRadius(
                 viewportWidth: proxy.size.width,
@@ -148,10 +170,12 @@ struct DeckView<ID: Hashable, BackgroundContent: View, CollapsedHeaderContent: V
 
                 backgroundProvider()
                     .environment(\.compactDeckLayout, isCompact)
+                    .accessibilityHidden(activeSlotIndex != 0)
                     .frame(
                         width: proxy.size.width,
-                        height: proxy.size.height
+                        height: max(1, homeHeight - homeTopInset)
                     )
+                    .padding(.top, homeTopInset)
 
                 ForEach(Array(cards.enumerated()), id: \.element.id) { _, card in
                     let index = card.slotIndex
@@ -161,7 +185,9 @@ struct DeckView<ID: Hashable, BackgroundContent: View, CollapsedHeaderContent: V
                         activeSlotIndex: activeSlotIndex,
                         totalCards: cards.count,
                         containerHeight: deckContainerHeight,
-                        safeAreaTop: deckSafeAreaTop
+                        safeAreaTop: deckSafeAreaTop,
+                        collapsedPlayerHeight: collapsedPlayerHeight,
+                        peek: cardPeek
                     )
 
                     let cardTop = y + interactiveOffset(for: index)
@@ -180,6 +206,7 @@ struct DeckView<ID: Hashable, BackgroundContent: View, CollapsedHeaderContent: V
                         cardWidth: cardWidth,
                         cardHeight: cardHeight,
                         bottomCornerRadius: bottomCornerRadius,
+                        collapsedPlayerHeight: collapsedPlayerHeight,
                         isActive: index == activeSlotIndex,
                         showsCollapsedHeader: showsCollapsedHeader(card),
                         onTap: {
@@ -316,7 +343,9 @@ struct DeckView<ID: Hashable, BackgroundContent: View, CollapsedHeaderContent: V
             activeSlotIndex: activeSlotIndex,
             totalCards: cards.count,
             containerHeight: containerHeight,
-            safeAreaTop: safeAreaTop
+            safeAreaTop: safeAreaTop,
+            collapsedPlayerHeight: collapsedPlayerHeight,
+            peek: cardPeek
         )
 
         return max(

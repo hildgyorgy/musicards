@@ -609,7 +609,7 @@ final class NavidromeConnectionTests: XCTestCase {
         XCTAssertEqual(store.homeBaseURL?.host, "umbrel.local")
         XCTAssertEqual(store.remoteBaseURL?.host, "music.example.com")
         XCTAssertEqual(store.identity, identity)
-        XCTAssertTrue(store.statusMessage?.contains("other address") == true)
+        XCTAssertEqual(store.connectionStatus, .partiallyVerified)
     }
 
     @MainActor

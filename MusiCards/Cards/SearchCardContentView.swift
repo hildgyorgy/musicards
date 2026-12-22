@@ -30,7 +30,7 @@ struct SearchCardContentView: View {
     }
 
     var body: some View {
-        ScrollView {
+        DeckContentScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 contentView
                     .frame(
@@ -63,7 +63,7 @@ struct SearchCardContentView: View {
                 EmptyStateView.searchNoResults
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                releaseVersionsList
+                releaseList()
             }
         } else {
             if viewModel.isSearching {
@@ -102,8 +102,10 @@ struct SearchCardContentView: View {
 
     // MARK: - Release-group versions list (now paginated)
 
-    private var releaseVersionsList: some View {
-        LazyVStack(alignment: .leading, spacing: 15) {
+    private func releaseList(sectionLabel label: String? = nil) -> some View {
+        let showsVersions = label == nil
+        return LazyVStack(alignment: .leading, spacing: 15) {
+            if let label { sectionLabel(label) }
 
             ForEach(viewModel.releaseResults) { release in
                 Button {
@@ -114,39 +116,15 @@ struct SearchCardContentView: View {
                 }
                 .buttonStyle(.plain)
                 .onAppear {
-                    viewModel.loadMoreIfNeededForReleaseVersion(currentItem: release)
+                    if showsVersions {
+                        viewModel.loadMoreIfNeededForReleaseVersion(currentItem: release)
+                    } else {
+                        viewModel.loadMoreIfNeededForRelease(currentItem: release)
+                    }
                 }
             }
 
-            // Loading indicator at the bottom when fetching next page
-            if viewModel.isLoadingMoreVersions {
-                MusiCardsSpinner()
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-            }
-        }
-    }
-
-    // MARK: - Search results
-
-    private func releaseList(sectionLabel label: String) -> some View {
-        LazyVStack(alignment: .leading, spacing: 15) {
-            sectionLabel(label)
-
-            ForEach(viewModel.releaseResults) { release in
-                Button {
-                    dismissKeyboard()
-                    onSelectRelease(release)
-                } label: {
-                    releaseRow(release)
-                }
-                .buttonStyle(.plain)
-                .onAppear {
-                    viewModel.loadMoreIfNeededForRelease(currentItem: release)
-                }
-            }
-
-            if viewModel.isLoadingMore {
+            if showsVersions ? viewModel.isLoadingMoreVersions : viewModel.isLoadingMore {
                 MusiCardsSpinner()
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
@@ -211,8 +189,7 @@ struct SearchCardContentView: View {
         HStack(alignment: .top, spacing: 12) {
             ReleaseThumbnailView(
                 releaseID: release.id,
-                hasCoverArt: release.hasCoverArt,
-                isPlayable: libraryManager.containsRelease(release.id)
+                hasCoverArt: release.hasCoverArt
             )
                 .frame(width: 76, height: 76)
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -355,24 +332,27 @@ struct SearchCardContentView: View {
     }
 
     private struct LiveWaveformIcon: View {
-        @State private var isAnimating = false
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
         var body: some View {
-            HStack(spacing: 2) {
-                bar(height: isAnimating ? 5 : 11)
-                bar(height: isAnimating ? 12 : 6)
-                bar(height: isAnimating ? 7 : 13)
-            }
-            .frame(height: 14)
-            .foregroundStyle(.secondary)
-            .onAppear {
-                withAnimation(
+            if reduceMotion {
+                waveform(alternate: false)
+            } else {
+                PhaseAnimator([false, true]) { alternate in
+                    waveform(alternate: alternate)
+                } animation: { _ in
                     .easeInOut(duration: 0.7)
-                    .repeatForever(autoreverses: true)
-                ) {
-                    isAnimating = true
                 }
             }
+        }
+
+        private func waveform(alternate: Bool) -> some View {
+            HStack(spacing: 2) {
+                bar(height: alternate ? 5 : 11)
+                bar(height: alternate ? 12 : 6)
+                bar(height: alternate ? 7 : 13)
+            }
+            .frame(height: 14)
         }
 
         private func bar(height: CGFloat) -> some View {

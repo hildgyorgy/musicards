@@ -37,6 +37,12 @@ A user can explore an unrelated release while the Player follows the selected
 renderer. Playback adoption may preload release/artist context lazily only when
 it does not replace an unrelated browsing selection. Player artwork is loaded
 independently and patches matching queue metadata without preparing audio again.
+The expanded Player retains one decoded cover keyed by its artwork data. When
+the payload changes, including when a cover arrives late, it refreshes the bitmap
+independently of transport progress.
+The Tracks card observes a deduplicated playback snapshot containing the current
+track identifiers and whether playback is active. Position, signal level and
+artwork updates stay on the playback surfaces that display them.
 
 ## Async work and errors
 

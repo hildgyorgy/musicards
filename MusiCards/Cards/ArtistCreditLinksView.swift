@@ -48,8 +48,7 @@ struct ArtistCreditLinksView: View {
             result += artistText
 
             if index < credits.count - 1 {
-                let join = credit.joinPhrase?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                var joinText = AttributedString(join.isEmpty ? ", " : join)
+                var joinText = AttributedString(MBTextFormatter.artistCreditSeparator(after: credit))
                 joinText.foregroundColor = .primary
                 result += joinText
             }

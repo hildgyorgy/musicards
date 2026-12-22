@@ -78,7 +78,7 @@ struct CollapsedPlayerBar: View {
                         .foregroundStyle(.secondary)
                 }
                 .allowsHitTesting(false)
-                .frame(height: metadataRowHeight)
+                .frame(minHeight: metadataRowHeight)
 
                 if isPlaceholder {
                     Capsule(style: .continuous)
@@ -86,14 +86,7 @@ struct CollapsedPlayerBar: View {
                         .frame(height: idleSeekHeight)
                         .frame(height: seekHitHeight)
                 } else {
-                    interactiveSeekBar
-                        .accessibilityLabel("Playback position")
-                        .accessibilityValue(formatTime(displayedPosition))
-                        .accessibilityHint(
-                            controller.canSeek
-                                ? "Drag to seek"
-                                : "Seeking is unavailable for this track"
-                        )
+                    accessibleSeekBar
                 }
 
                 if !isPlaceholder && showsOutputStatus {
@@ -111,7 +104,7 @@ struct CollapsedPlayerBar: View {
                     .font(.caption2)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .frame(height: metadataRowHeight)
+                    .frame(minHeight: metadataRowHeight)
                 } else if !isPlaceholder && !showsOutputStatus && !reduceMotion && !usesSideSignalMeter,
                           controller.externalOutputDisplayName == nil,
                           let levels = controller.signalLevels {
@@ -160,6 +153,10 @@ struct CollapsedPlayerBar: View {
         controller.preparedDuration ?? controller.currentItem?.track.duration
     }
 
+    private var isSeekEnabled: Bool {
+        duration != nil && controller.canSeek
+    }
+
     private var seekUpperBound: TimeInterval {
         max(duration ?? 0, 0.001)
     }
@@ -171,6 +168,34 @@ struct CollapsedPlayerBar: View {
     private var seekProgress: CGFloat {
         guard seekUpperBound > 0 else { return 0 }
         return CGFloat(min(max(displayedPosition / seekUpperBound, 0), 1))
+    }
+
+    @ViewBuilder
+    private var accessibleSeekBar: some View {
+        let bar = interactiveSeekBar
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Playback position")
+            .accessibilityValue(formatTime(displayedPosition))
+
+        if isSeekEnabled {
+            bar.accessibilityAdjustableAction(adjustSeek)
+                .accessibilityHint("Adjust by \(accessibilitySeekStep) seconds")
+        } else {
+            bar.accessibilityHint("Seeking is unavailable for this track")
+        }
+    }
+
+    private let accessibilitySeekStep = 10
+
+    private func adjustSeek(_ direction: AccessibilityAdjustmentDirection) {
+        guard isSeekEnabled, let itemID = controller.currentItem?.id else { return }
+        let offset: TimeInterval
+        switch direction {
+        case .increment: offset = TimeInterval(accessibilitySeekStep)
+        case .decrement: offset = -TimeInterval(accessibilitySeekStep)
+        @unknown default: return
+        }
+        Task { await controller.seek(by: offset, for: itemID) }
     }
 
     private var interactiveSeekBar: some View {
@@ -191,7 +216,7 @@ struct CollapsedPlayerBar: View {
 
                 #if os(macOS)
                 MacSeekInteractionView(
-                    isEnabled: duration != nil && controller.canSeek,
+                    isEnabled: isSeekEnabled,
                     onBegan: beginSeek,
                     onChanged: updateSeek,
                     onEnded: finishSeek
@@ -225,11 +250,11 @@ struct CollapsedPlayerBar: View {
             }
         }
         .frame(height: seekHitHeight)
-        .allowsHitTesting(duration != nil && controller.canSeek)
+        .allowsHitTesting(isSeekEnabled)
     }
 
     private func beginSeek(at fraction: CGFloat) {
-        guard duration != nil, controller.canSeek else { return }
+        guard isSeekEnabled else { return }
         isScrubbing = true
         updateSeek(to: fraction)
     }
@@ -263,7 +288,7 @@ struct CollapsedPlayerBar: View {
 
     private func formatTime(_ time: TimeInterval) -> String {
         let seconds = max(Int(time.rounded(.down)), 0)
-        return String(format: "%d:%02d", seconds / 60, seconds % 60)
+        return MBTextFormatter.minutesAndSeconds(seconds)
     }
 
     #if os(macOS)
@@ -284,7 +309,7 @@ struct CollapsedPlayerBar: View {
     private let controlFont: Font = .title3
     private let titleFont: Font = .subheadline.weight(.medium)
     private let timeFont: Font = .caption
-    private let metadataRowHeight: CGFloat = 17
+    @ScaledMetric(relativeTo: .subheadline) private var metadataRowHeight = 17.0
     private let seekHitHeight: CGFloat = 20
     private let idleSeekHeight: CGFloat = 3
     private let activeSeekHeight: CGFloat = 7

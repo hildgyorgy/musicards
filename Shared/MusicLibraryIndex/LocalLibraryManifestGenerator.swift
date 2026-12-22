@@ -54,9 +54,15 @@ enum LocalLibraryManifestGenerator {
             throw MetadataWorkerClient.Failure.cannotStart
         }
         await progress("Finding audio files…")
-        let candidates = try await Task.detached(priority: .utility) {
+        let scanTask = Task.detached(priority: .utility) {
             try LocalLibraryScanner.enumerateAudioFiles(in: rootURL)
-        }.value
+        }
+        let candidates = try await withTaskCancellationHandler {
+            try await scanTask.value
+        } onCancel: {
+            scanTask.cancel()
+        }
+        try Task.checkCancellation()
 
         let existingAlbums = loadExistingManifest(from: rootURL)
         let existingByFolder = Dictionary(grouping: existingAlbums, by: \.folderPath)

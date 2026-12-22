@@ -21,20 +21,6 @@ func groupedDiscographySections(from releaseGroups: [MBReleaseGroupSummary]) -> 
         releaseGroupCategory(group)
     }
 
-    let preferredOrder = [
-        "Album", "Album + Live",
-        "EP", "EP + Live",
-        "Single", "Single + Live",
-        "Compilation", "Compilation + Live",
-        "Soundtrack", "Soundtrack + Live",
-        "Live", "Remix", "Remix + Live",
-        "DJ Mix", "DJ Mix + Live",
-        "Mixtape", "Mixtape + Live",
-        "Demo", "Demo + Live",
-        "Broadcast", "Broadcast + Live",
-        "Other"
-    ]
-
     return preferredOrder.compactMap { title in
         guard let items = grouped[title], !items.isEmpty else { return nil }
 
@@ -48,16 +34,30 @@ func groupedDiscographySections(from releaseGroups: [MBReleaseGroupSummary]) -> 
 
 private func releaseGroupCategory(_ group: MBReleaseGroupSummary) -> String {
     let primary = normalizedType(group.primaryType ?? "")
-    let secondary = Set((group.secondaryTypes ?? []).map(normalizedType).filter { !$0.isEmpty })
-    let isLive = primary == "live" || secondary.contains("live")
-    let featuredType = secondaryTypeOrder.first { secondary.contains($0.key) }
-    if let featuredType {
-        return isLive ? "\(featuredType.title) + Live" : featuredType.title
-    }
-    guard secondary.subtracting(["live"]).isEmpty else { return "Other" }
+    var isLive = primary == "live"
+    var hasSecondaryType = false
+    var bestTypeIndex: Int?
 
-    let primaryTitles = ["album": "Album", "ep": "EP", "single": "Single", "broadcast": "Broadcast"]
-    let base = primaryTitles[primary] ?? secondaryTypeOrder.first { $0.key == primary }?.title
+    for rawType in group.secondaryTypes ?? [] {
+        let type = normalizedType(rawType)
+        switch type {
+        case "": continue
+        case "live": isLive = true
+        default:
+            hasSecondaryType = true
+            if let index = secondaryTypeIndices[type], index < (bestTypeIndex ?? secondaryTypeOrder.count) {
+                bestTypeIndex = index
+            }
+        }
+    }
+
+    if let bestTypeIndex {
+        let title = secondaryTypeOrder[bestTypeIndex].title
+        return isLive ? "\(title) + Live" : title
+    }
+    guard !hasSecondaryType else { return "Other" }
+
+    let base = primaryTitles[primary] ?? secondaryTypeIndices[primary].map { secondaryTypeOrder[$0].title }
     if let base {
         return isLive ? "\(base) + Live" : base
     }
@@ -70,6 +70,25 @@ private let secondaryTypeOrder: [(key: String, title: String)] = [
     ("mixtape", "Mixtape"), ("remix", "Remix"), ("demo", "Demo"),
     ("compilation", "Compilation")
 ]
+
+private let preferredOrder = [
+    "Album", "Album + Live",
+    "EP", "EP + Live",
+    "Single", "Single + Live",
+    "Compilation", "Compilation + Live",
+    "Soundtrack", "Soundtrack + Live",
+    "Live", "Remix", "Remix + Live",
+    "DJ Mix", "DJ Mix + Live",
+    "Mixtape", "Mixtape + Live",
+    "Demo", "Demo + Live",
+    "Broadcast", "Broadcast + Live",
+    "Other"
+]
+
+private let primaryTitles = ["album": "Album", "ep": "EP", "single": "Single", "broadcast": "Broadcast"]
+private let secondaryTypeIndices = Dictionary(uniqueKeysWithValues:
+    secondaryTypeOrder.enumerated().map { ($0.element.key, $0.offset) }
+)
 
 private func normalizedType(_ value: String) -> String {
     value.trimmingCharacters(in: .whitespacesAndNewlines)

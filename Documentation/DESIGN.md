@@ -17,11 +17,20 @@ In classical track lists, track numbers sit 12 pt inside the leading edge. Compo
 work headings and standalone track titles share the next alignment. Movement
 titles sit one step farther in, so a standalone work represented by one track
 needs only one row for its number, title and duration.
+Works with missing composer credits have an Unknown composer header. Standalone
+tracks close the preceding work group and are visually separated from it.
+Tracks prefixed with `Live:` keep their full titles and do not trigger the
+classical layout on their own.
 Creator, performer and technical credits are structured views of actual relations.
 Artist search shows MusicBrainz disambiguation alongside names and life dates.
+Artist credits preserve MusicBrainz join phrases and their spacing. Shazam errors
+appear below the iOS search field so the current search text and error can both
+be read.
 Discography sections prefer specific secondary types over the album/single/EP
 type. Soundtrack takes precedence over Compilation when both apply; supported
 categories keep their live variants, and unrecognized combinations go in Other.
+My Library discography continues through pages with no owned albums. If a page
+fails to load, its retry preserves the groups already displayed.
 Metadata labels are quieter than titles; a long technical string should not win
 visual hierarchy. System fonts, restrained tracking and secondary colors support
 this. Help uses semibold inline control/option names and code styling for filenames.
@@ -105,6 +114,30 @@ Preserve Dynamic Type, readable contrast and accessible control names. Hidden
 switch labels still need an accessible label. iOS profile actions retain 44 pt
 minimum touch targets and can expand for accessibility text; Mac uses denser rows.
 Evaluate clipping, long titles, missing artwork and narrow/rotated windows.
+
+Card headers are accessibility buttons with an expanded or collapsed state.
+Only the expanded card exposes its body, and the visible compact Player controls
+remain independently accessible. On Mac, the Cards menu offers ⌘1 through ⌘6
+for Home, Search, Release, Tracks, Artist & Discography and Player.
+The compact and expanded Player seek bars expose the current playback position
+to VoiceOver. Increment and decrement seek in ten-second steps when the current
+item is prepared and its duration and seek support are available.
+The home screen MusicBrainz logo is a labeled button that opens Help & support
+on iOS and macOS.
+Search identifies the Shazam, barcode scanner and clear-search buttons for
+VoiceOver. Track play buttons name the active music source.
+Expanded track rows and the Player title wrap long track names. Release service
+buttons announce the service and, for links from another edition, the edition
+title and available date. The Tracks now-playing indicator and Search waveform
+remain still when Reduce Motion is on.
+On iOS, small search, track-play and release service buttons have 44-point
+touch targets. Accessibility text sizes use scrolling for the Home setup and
+expanded card content. Release metadata, discography dates and track credits
+stack where fixed columns would leave too little room for their text.
+Release annotations display MusicBrainz wiki formatting in Tracks and open
+web links on activation.
+Loading indicators leave card navigation available. A pending release or artist
+lookup can open a card only while the selection that started it is still current.
 
 ## Visual reference policy
 

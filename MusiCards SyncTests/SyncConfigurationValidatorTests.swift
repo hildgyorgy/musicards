@@ -52,9 +52,70 @@ final class SyncConfigurationValidatorTests: XCTestCase {
     func testAllowsSeparateLocalFolders() throws {
         XCTAssertNoThrow(
             try validator.validate(
-                configuration(source: "/Volumes/Music", destination: "/Volumes/Backup")
+                configuration(source: "/Volumes/Music", destination: "/Volumes/Backup/Music")
             )
         )
+    }
+
+    func testRejectsVolumeRootsAndAllowsTheirMusicSubfolders() throws {
+        let mountPoints = ["/Volumes/Backup", "/Users/listener/mounts/archive"]
+        let validator = SyncConfigurationValidator(
+            directoryExists: { _ in true },
+            isVolumeRoot: { mountPoints.contains($0.path) }
+        )
+        for root in mountPoints {
+            XCTAssertThrowsError(try validator.validate(configuration(
+                source: "/Volumes/Source", destination: root + "/Music/../"
+            ))) { error in
+                XCTAssertEqual(error as? SyncConfigurationValidator.ValidationError, .localVolumeRoot)
+            }
+            XCTAssertNoThrow(try validator.validate(configuration(
+                source: "/Volumes/Source", destination: root + "/Music"
+            )))
+        }
+        XCTAssertThrowsError(try SyncConfigurationValidator().validateLocalDestinationSafety("/")) { error in
+            XCTAssertEqual(error as? SyncConfigurationValidator.ValidationError, .localVolumeRoot)
+        }
+    }
+
+    func testRejectsSymlinkToVolumeRoot() throws {
+        let manager = FileManager.default
+        let fixture = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let mount = fixture.appendingPathComponent("Mounted disk")
+        let link = fixture.appendingPathComponent("Backup")
+        try manager.createDirectory(at: mount, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: fixture) }
+        try manager.createSymbolicLink(at: link, withDestinationURL: mount)
+        let resolvedMount = mount.resolvingSymlinksInPath().path
+        let validator = SyncConfigurationValidator(isVolumeRoot: { $0.path == resolvedMount })
+
+        XCTAssertThrowsError(try validator.validateLocalDestinationSafety(link.path)) { error in
+            XCTAssertEqual(error as? SyncConfigurationValidator.ValidationError, .localVolumeRoot)
+        }
+    }
+
+    func testRejectsPersonalFolderRootsButAllowsDedicatedSubfolders() {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        for path in ["\(home)/Desktop", "\(home)/Downloads", "\(home)/Pictures",
+                     "/Users/listener/Documents", "/Users/listener/Music", "/home/listener/Movies"] {
+            XCTAssertThrowsError(try validator.validate(configuration(
+                source: "/Volumes/Source", destination: path
+            )), path) { error in
+                XCTAssertEqual(error as? SyncConfigurationValidator.ValidationError, .localPersonalFolder)
+            }
+            XCTAssertNoThrow(try validator.validate(configuration(
+                source: "/Volumes/Source", destination: path + "/Music Mirror"
+            )), path)
+        }
+    }
+
+    func testLocalOnlyRootsAreStillValidAsRemoteLocations() throws {
+        for path in ["/Volumes/ServerDisk", "/Users/listener/Documents", "/home/listener/Music"] {
+            var config = configuration(source: "/Volumes/Source", destination: "/unused")
+            config.destination = remoteDestination()
+            config.destination.path = path
+            XCTAssertNoThrow(try validator.validate(config), path)
+        }
     }
 
     func testRejectsSameLocalFolder() {
