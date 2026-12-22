@@ -239,7 +239,7 @@ nonisolated final class LibFLACCallbackContext:
     }
 
     func beginSeek() {
-        source.beginTemporaryNetworkBudget(additionalBytes: 4 * 1_024 * 1_024)
+        source.beginTemporaryNetworkBudget(additionalBytes: HTTPRandomAccessByteSource.seekNetworkByteBudget)
     }
 
     func endSeek() {

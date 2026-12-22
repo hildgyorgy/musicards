@@ -414,11 +414,7 @@ final class NavidromeConnectionStore: ObservableObject {
     ) async -> Result<NavidromeServerIdentity, Error> {
         do {
             try Task.checkCancellation()
-            return .success(try await client.identifyNavidrome(
-                profile: profile,
-                password: password,
-                allowsInsecureLocalHTTP: profile.baseURL.scheme?.lowercased() == "http"
-            ))
+            return .success(try await client.identifyNavidrome(profile: profile, password: password))
         } catch {
             return .failure(error)
         }

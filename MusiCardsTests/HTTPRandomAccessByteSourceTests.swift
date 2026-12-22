@@ -117,6 +117,12 @@ final class HTTPRandomAccessByteSourceTests: XCTestCase {
         XCTAssertEqual(requestCount, 2)
         XCTAssertEqual(source.statistics.rangeRequestCount, 2)
         XCTAssertEqual(source.statistics.networkByteCount, 512)
+        #if DEBUG
+        XCTAssertEqual(source.rangeTrace, [
+            HTTPRangeAccessTrace(start: 0, end: 255, statusCode: 206, byteCount: 256),
+            HTTPRangeAccessTrace(start: 256, end: 511, statusCode: 206, byteCount: 256)
+        ])
+        #endif
         let quality = source.takeQualityDiagnostics()
         XCTAssertEqual(quality.completedCount, 2)
         XCTAssertEqual(quality.failureCount, 0)

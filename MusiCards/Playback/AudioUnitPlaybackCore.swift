@@ -147,6 +147,14 @@ private struct SystemAudioUnitOutputDriver: AudioUnitOutputDriving {
 /// the macOS and iOS engines.
 @MainActor
 final class AudioUnitPlaybackCore {
+    // AudioFile and libFLAC pull bytes synchronously during preparation.
+    // Independent sessions must be able to prepare while an older one unwinds.
+    nonisolated private static let remotePreparationQueue = DispatchQueue(
+        label: "com.hildgyorgy.MusiCards.remote-audio-preparation",
+        qos: .userInitiated,
+        attributes: .concurrent
+    )
+
     var eventHandler: ((PlaybackEngineEvent) -> Void)?
 
     private(set) var outputUnit: AudioUnit?
@@ -253,20 +261,24 @@ final class AudioUnitPlaybackCore {
         }
         do {
             return try await withTaskCancellationHandler {
-                try await Task.detached(priority: .userInitiated) {
-                    let isFLAC = asset.suffix?.lowercased() == "flac"
-                        || asset.contentType?.lowercased().hasPrefix("audio/flac") == true
-                        || asset.contentType?.lowercased().hasPrefix("audio/x-flac") == true
-                    #if DEBUG
-                    RemotePlaybackDiagnostics.logger.notice(
-                        "Remote decoder selection codec=\(isFLAC ? "FLAC" : "ALAC", privacy: .public) backend=\(isFLAC ? "libFLAC" : "ExtAudioFile", privacy: .public) seek=supported"
-                    )
-                    #endif
-                    if isFLAC {
-                        return try LibFLACRemoteAudioDecoder.decode(asset: asset, byteSource: byteSource)
+                try await withCheckedThrowingContinuation { continuation in
+                    Self.remotePreparationQueue.async {
+                        continuation.resume(with: Result {
+                            let isFLAC = asset.suffix?.lowercased() == "flac"
+                                || asset.contentType?.lowercased().hasPrefix("audio/flac") == true
+                                || asset.contentType?.lowercased().hasPrefix("audio/x-flac") == true
+                            #if DEBUG
+                            RemotePlaybackDiagnostics.logger.notice(
+                                "Remote decoder selection codec=\(isFLAC ? "FLAC" : "ALAC", privacy: .public) backend=\(isFLAC ? "libFLAC" : "ExtAudioFile", privacy: .public) seek=supported"
+                            )
+                            #endif
+                            if isFLAC {
+                                return try LibFLACRemoteAudioDecoder.decode(asset: asset, byteSource: byteSource)
+                            }
+                            return try RemoteAudioFileDecoder.decode(asset: asset, byteSource: byteSource)
+                        })
                     }
-                    return try RemoteAudioFileDecoder.decode(asset: asset, byteSource: byteSource)
-                }.value
+                }
             } onCancel: {
                 byteSource.cancel()
             }
@@ -390,9 +402,7 @@ final class AudioUnitPlaybackCore {
         stopOutputUnit()
         do {
             try await operations.seek(operation: {
-                try await Task.detached(priority: .userInitiated) {
-                    try decodedPCM.seek(to: boundedFrame)
-                }.value
+                try await decodedPCM.seek(to: boundedFrame)
             }, resume: {
                 guard self.isCurrent(decodedPCM, generation: generation) else {
                     throw CancellationError()

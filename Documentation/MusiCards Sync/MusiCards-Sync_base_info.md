@@ -48,8 +48,9 @@ partially copied library must not be advertised with a complete stale index.
 Check `performSync` before changing this sequence. The root manifest is excluded
 from ordinary rsync copying and handled by dedicated invalidation/publication.
 Index generation reports unreadable audio metadata by relative path in the
-progress log. Readable tracks continue into the index. The music transfer still
-uses the configured rsync rules.
+progress log. If a metadata read reaches 45 seconds, the indexer stops that
+file's helper process and reports the timeout. Readable tracks continue into
+the index. The music transfer still uses the configured rsync rules.
 
 The index contract is in [Data model](../DATA_MODEL.md). Navidrome itself does not
 need library.json; its copied files still need their MusicBrainz tags/catalog scan.

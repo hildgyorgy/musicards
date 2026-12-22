@@ -139,9 +139,7 @@ struct ContentView: View {
                     release: appModel.selectedRelease,
                     borrowedStreamingLinks: appModel.borrowedStreamingLinks,
                     coverImage: appModel.selectedReleaseCover,
-                    isPlayable: appModel.selectedRelease.map {
-                        appModel.libraryManager.containsRelease($0.id)
-                    } ?? false,
+                    libraryManager: appModel.libraryManager,
                     onPlayRelease: {
                         appModel.playSelectedRelease()
                     },

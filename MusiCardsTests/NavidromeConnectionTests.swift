@@ -535,7 +535,7 @@ final class NavidromeConnectionTests: XCTestCase {
             let profile = NavidromeServerProfile(name: "Test", baseURL: url, username: "listener")
             let builder = OpenSubsonicRequestBuilder()
             XCTAssertThrowsError(try builder.rendererStreamURL(profile: profile, password: "test", salt: "abcdef", songID: "1"), host)
-            XCTAssertThrowsError(try builder.pingRequest(profile: profile, password: "test", salt: "abcdef", allowsInsecureLocalHTTP: true), host)
+            XCTAssertThrowsError(try builder.pingRequest(profile: profile, password: "test", salt: "abcdef"), host)
         }
         for host in ["192.168.1.5", "10.0.0.1", "server.local", "umbrel", "[::1]", "[fd00::1]", "[fe80::1]"] {
             XCTAssertNoThrow(try NavidromeRendererServerURL.validated("http://\(host):4533"), host)
@@ -998,14 +998,6 @@ final class NavidromeConnectionTests: XCTestCase {
             try builder.pingRequest(
                 profile: profile,
                 password: "password",
-                salt: "abcdef",
-                allowsInsecureLocalHTTP: true
-            )
-        )
-        XCTAssertNoThrow(
-            try builder.pingRequest(
-                profile: profile,
-                password: "password",
                 salt: "abcdef"
             )
         )
@@ -1246,8 +1238,7 @@ private actor PausedNavidromeIdentifier: NavidromeIdentifying {
 
     func identifyNavidrome(
         profile: NavidromeServerProfile,
-        password: String,
-        allowsInsecureLocalHTTP: Bool
+        password: String
     ) async throws -> NavidromeServerIdentity {
         try await withCheckedThrowingContinuation { continuation in
             pendingRequest = continuation
@@ -1279,7 +1270,7 @@ private actor ParallelNavidromeIdentifier: NavidromeIdentifying {
     }
 
     func identifyNavidrome(
-        profile: NavidromeServerProfile, password: String, allowsInsecureLocalHTTP: Bool
+        profile: NavidromeServerProfile, password: String
     ) async throws -> NavidromeServerIdentity {
         let host = profile.baseURL.host ?? ""
         onRequest(host)
@@ -1310,8 +1301,7 @@ actor NavidromeIdentifierStub: NavidromeIdentifying {
 
     func identifyNavidrome(
         profile: NavidromeServerProfile,
-        password: String,
-        allowsInsecureLocalHTTP: Bool
+        password: String
     ) async throws -> NavidromeServerIdentity {
         requestedHosts.append(profile.baseURL.host ?? "")
         guard let result = resultsByHost[profile.baseURL.host ?? ""] else {

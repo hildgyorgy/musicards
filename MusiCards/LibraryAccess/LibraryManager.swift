@@ -107,6 +107,10 @@ final class LibraryManager: ObservableObject {
         await provider.prepareTrackAvailability(forRelease: releaseID)
     }
 
+    func playbackIssue(forRelease releaseID: String) -> PlaybackAssetResolutionError? {
+        provider.playbackIssue(forRelease: releaseID)
+    }
+
     func prepareTrackAvailability(
         forRelease releaseID: String,
         from source: LibrarySource

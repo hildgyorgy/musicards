@@ -31,6 +31,12 @@ session is prepared again. Queue metadata does not determine seek availability.
 - Platform engines share `AudioUnitPlaybackCore` and its operation coordinator.
   The controller facade remains MainActor; decoding/feeder mutations serialize
   within the session's queue. UI and platform/session policy stay out of C.
+- Native Navidrome preparation runs on a concurrent Dispatch queue so a
+  replacement can prepare while cancelled work unwinds. During playback, seek
+  and feeder reads run on the decoder's serial Dispatch queue. Swift tasks
+  suspend while those synchronous decoder callbacks wait for HTTP ranges.
+  Both native remote decoders use the same 4 MiB additional network budget
+  for each seek.
 - Play waits for mutations requested during preparation and already pending at
   entry. Multiple pending Play requests must not start hardware twice.
 - Stop detaches logical ownership, cancels I/O, stops/disposes output, then drops

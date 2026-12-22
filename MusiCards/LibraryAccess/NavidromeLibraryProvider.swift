@@ -47,6 +47,11 @@ nonisolated private struct NavidromeTrackPositionKey: Hashable, Sendable {
     let trackNumber: Int
 }
 
+nonisolated private enum NavidromeAlbumTrack: Hashable, Sendable {
+    case positioned(NavidromeTrackPositionKey)
+    case recording(String)
+}
+
 /// Cached Navidrome availability keyed by MusicBrainz release and recording IDs.
 @MainActor
 final class NavidromeLibraryProvider: ObservableObject, LibraryProvider {
@@ -62,7 +67,9 @@ final class NavidromeLibraryProvider: ObservableObject, LibraryProvider {
     private var releaseIDs = Set<String>()
     private var albumIDsByReleaseID = [String: Set<String>]()
     private var catalogReleasesByID = [String: LibraryCatalogRelease]()
-    private var recordingIDsByReleaseID = [String: Set<String>]()
+    private var catalogProfileID: UUID?
+    private var releasesWithCurrentTrackDetails = Set<String>()
+    private var playbackIssuesByReleaseID = [String: PlaybackAssetResolutionError]()
     private var matchedSongsByReleaseID =
         [String: [String: NavidromeMatchedSong]]()
     private var positionedSongsByReleaseID =
@@ -72,6 +79,7 @@ final class NavidromeLibraryProvider: ObservableObject, LibraryProvider {
     private var catalogRefreshTask: Task<Void, Never>?
     private var detailLoadTasks = [String: Task<Void, Never>]()
     private var catalogGeneration = 0
+    private var detailGeneration = 0
     private var lastSuccessfulCatalogRefresh: Date?
     private var connectionObservation: AnyCancellable?
 
@@ -157,6 +165,7 @@ final class NavidromeLibraryProvider: ObservableObject, LibraryProvider {
             var refreshedAlbumIDsByReleaseID = [String: Set<String>]()
             var refreshedCatalogReleasesByID =
                 [String: LibraryCatalogRelease]()
+            var releasesMissingTrackLists = Set<String>()
             var refreshedArtistCredits = Set<String>()
             var refreshedArtistCreditsByAlbumTitle = [String: Set<String>]()
             var seenAlbumIDs = Set<String>()
@@ -200,6 +209,9 @@ final class NavidromeLibraryProvider: ObservableObject, LibraryProvider {
                                 releaseID: releaseID,
                                 album: album
                             )
+                        if album.listedSongs == nil {
+                            releasesMissingTrackLists.insert(releaseID)
+                        }
                     }
                     let albumTitle = Self.normalizedLibraryText(
                         album.name
@@ -218,17 +230,29 @@ final class NavidromeLibraryProvider: ObservableObject, LibraryProvider {
                 }
             }
 
+            try Task.checkCancellation()
             guard refreshGeneration == catalogGeneration else { return }
-            recordingIDsByReleaseID = recordingIDsByReleaseID.filter {
-                refreshedAlbumIDsByReleaseID[$0.key] == albumIDsByReleaseID[$0.key]
-            }
+            // A stable album ID says nothing about its songs after a server scan.
+            invalidateTrackDetailLoads()
             matchedSongsByReleaseID = matchedSongsByReleaseID.filter {
                 refreshedAlbumIDsByReleaseID[$0.key] == albumIDsByReleaseID[$0.key]
             }
             positionedSongsByReleaseID = positionedSongsByReleaseID.filter {
                 refreshedAlbumIDsByReleaseID[$0.key] == albumIDsByReleaseID[$0.key]
             }
+            // An omitted track list leaves the last known titles usable for search.
+            for releaseID in releasesMissingTrackLists {
+                if credentials.profile.id == catalogProfileID,
+                   refreshedAlbumIDsByReleaseID[releaseID] == albumIDsByReleaseID[releaseID],
+                   let refreshedRelease = refreshedCatalogReleasesByID[releaseID],
+                   let previous = catalogReleasesByID[releaseID] {
+                    refreshedCatalogReleasesByID[releaseID] = Self.withTrackMetadata(
+                        refreshedRelease, titles: previous.trackTitles, format: refreshedRelease.format ?? previous.format
+                    )
+                }
+            }
             releaseIDs = refreshedReleaseIDs
+            catalogProfileID = credentials.profile.id
             albumIDsByReleaseID = refreshedAlbumIDsByReleaseID
             catalogReleasesByID = refreshedCatalogReleasesByID
             normalizedArtistCredits = refreshedArtistCredits
@@ -254,15 +278,23 @@ final class NavidromeLibraryProvider: ObservableObject, LibraryProvider {
 
     func prepareTrackAvailability(forRelease releaseID: String) async {
         guard let releaseID = Self.releaseID(from: releaseID) else { return }
+        let connectionGeneration = catalogGeneration
+        repeat {
+            if catalogState != .ready {
+                await refreshCatalog()
+            }
+            guard !Task.isCancelled, catalogGeneration == connectionGeneration,
+                  catalogState == .ready else { return }
+            let generation = detailGeneration
+            await prepareTrackAvailability(releaseID: releaseID, generation: generation)
+            if generation == detailGeneration { return }
+        } while !Task.isCancelled && catalogGeneration == connectionGeneration
+    }
 
-        if catalogState != .ready {
-            await refreshCatalog()
-        }
-        guard catalogState == .ready,
-              recordingIDsByReleaseID[releaseID] == nil,
+    private func prepareTrackAvailability(releaseID: String, generation: Int) async {
+        guard !releasesWithCurrentTrackDetails.contains(releaseID),
               let albumIDs = albumIDsByReleaseID[releaseID],
-              albumIDs.count == 1,
-              let albumID = albumIDs.first else {
+              !albumIDs.isEmpty else {
             return
         }
 
@@ -271,18 +303,17 @@ final class NavidromeLibraryProvider: ObservableObject, LibraryProvider {
             return
         }
 
-        let detailGeneration = catalogGeneration
         let task = Task { @MainActor [weak self] in
             guard let self else { return }
             await self.loadTrackAvailability(
                 releaseID: releaseID,
-                albumID: albumID,
-                generation: detailGeneration
+                albumIDs: albumIDs,
+                generation: generation
             )
         }
         detailLoadTasks[releaseID] = task
         await task.value
-        if detailGeneration == catalogGeneration {
+        if generation == detailGeneration {
             detailLoadTasks[releaseID] = nil
         }
     }
@@ -302,44 +333,65 @@ final class NavidromeLibraryProvider: ObservableObject, LibraryProvider {
 
     private func loadTrackAvailability(
         releaseID: String,
-        albumID: String,
+        albumIDs: Set<String>,
         generation: Int
     ) async {
+        let hasMultipleAlbums = albumIDs.count > 1
         do {
             let credentials = try connection.catalogCredentials()
-            let detail = try await client.album(
-                profile: credentials.profile,
-                password: credentials.password,
-                id: albumID
-            )
-            try Task.checkCancellation()
-            guard generation == catalogGeneration,
-                  albumIDsByReleaseID[releaseID] == [albumID] else {
-                return
+            var candidates: [OpenSubsonicAlbum] = []
+            for albumID in albumIDs.sorted() {
+                try Task.checkCancellation()
+                let detail = try await client.album(
+                    profile: credentials.profile, password: credentials.password, id: albumID
+                )
+                try Task.checkCancellation()
+                guard generation == detailGeneration,
+                      albumIDsByReleaseID[releaseID] == albumIDs else { return }
+                guard detail.id == albumID else { throw NavidromeConnectionError.invalidResponse }
+                if hasMultipleAlbums, let returnedRelease = Self.releaseID(from: detail.musicBrainzID),
+                   returnedRelease != releaseID {
+                    throw NavidromeConnectionError.invalidResponse
+                }
+                candidates.append(detail)
             }
 
-            recordingIDsByReleaseID[releaseID] =
-                Self.uniqueRecordingIDs(in: detail.songs)
-            matchedSongsByReleaseID[releaseID] =
-                Self.uniqueMatchedSongs(in: detail)
-            positionedSongsByReleaseID[releaseID] =
-                Self.uniquelyPositionedSongs(in: detail)
+            releasesWithCurrentTrackDetails.insert(releaseID)
+            guard let detail = hasMultipleAlbums ? Self.preferredAlbum(in: candidates) : candidates.first else {
+                setPlaybackIssue(.ambiguousNavidromeAlbums, forRelease: releaseID)
+                return
+            }
+            playbackIssuesByReleaseID[releaseID] = nil
+            let matched = Self.uniqueMatchedSongs(in: detail)
+            let positioned = Self.uniquelyPositionedSongs(in: detail)
+            matchedSongsByReleaseID[releaseID] = hasMultipleAlbums
+                ? matched.filter { ($0.value.song.size ?? 0) > 0 } : matched
+            positionedSongsByReleaseID[releaseID] = hasMultipleAlbums
+                ? positioned.filter { ($0.value.song.size ?? 0) > 0 } : positioned
             if let existing = catalogReleasesByID[releaseID] {
-                catalogReleasesByID[releaseID] = LibraryCatalogRelease(
-                    releaseID: existing.releaseID,
-                    title: existing.title,
-                    artistName: existing.artistName,
-                    date: existing.date,
-                    country: existing.country,
-                    label: existing.label,
-                    format: existing.format ?? Self.albumFormat(detail),
-                    trackTitles: detail.songs.compactMap(\.title)
+                catalogReleasesByID[releaseID] = Self.withTrackMetadata(
+                    existing, titles: detail.songs.compactMap(\.title),
+                    format: Self.albumFormat(detail) ?? existing.format
                 )
             }
             objectWillChange.send()
         } catch {
-            // A failed detail request leaves any previously valid cache intact.
+            guard hasMultipleAlbums, !Task.isCancelled, generation == detailGeneration else { return }
+            // An unread candidate may contain a better match. Retry on the next access.
+            setPlaybackIssue(.unverifiedNavidromeAlbums, forRelease: releaseID)
         }
+    }
+
+    private func setPlaybackIssue(_ issue: PlaybackAssetResolutionError, forRelease releaseID: String) {
+        playbackIssuesByReleaseID[releaseID] = issue
+        matchedSongsByReleaseID[releaseID] = nil
+        positionedSongsByReleaseID[releaseID] = nil
+        objectWillChange.send()
+    }
+
+    func playbackIssue(forRelease releaseID: String) -> PlaybackAssetResolutionError? {
+        guard let releaseID = Self.releaseID(from: releaseID) else { return nil }
+        return playbackIssuesByReleaseID[releaseID]
     }
 
     func containsRelease(_ releaseID: String) -> Bool {
@@ -373,6 +425,7 @@ final class NavidromeLibraryProvider: ObservableObject, LibraryProvider {
     ) -> LibraryPlayableTrack? {
         guard let releaseID = Self.releaseID(from: identity.releaseID),
               let recordingID = Self.recordingID(from: identity.recordingID),
+              let profileID = catalogProfileID,
               let match = matchedSong(for: identity)
         else {
             return nil
@@ -389,7 +442,8 @@ final class NavidromeLibraryProvider: ObservableObject, LibraryProvider {
             assetReference: PlaybackAssetReference(
                 source: source,
                 providerItemID: song.id,
-                displayName: "NAVIDROME"
+                displayName: "NAVIDROME",
+                navidromeTrack: NavidromeTrackReference(profileID: profileID, identity: identity)
             )
         )
     }
@@ -397,8 +451,23 @@ final class NavidromeLibraryProvider: ObservableObject, LibraryProvider {
     func resolvePlaybackAsset(
         _ reference: PlaybackAssetReference
     ) async throws -> PlaybackSource {
-        guard reference.source == source,
-              let match = cachedMatch(withSongID: reference.providerItemID),
+        guard reference.source == source else {
+            throw PlaybackAssetResolutionError.assetUnavailable
+        }
+        let match: NavidromeMatchedSong?
+        if let track = reference.navidromeTrack {
+            let generation = catalogGeneration
+            await prepareTrackAvailability(forRelease: track.identity.releaseID)
+            try Task.checkCancellation()
+            guard generation == catalogGeneration, track.profileID == catalogProfileID else {
+                throw PlaybackAssetResolutionError.assetUnavailable
+            }
+            if let issue = playbackIssue(forRelease: track.identity.releaseID) { throw issue }
+            match = matchedSong(for: track.identity)
+        } else {
+            match = cachedMatch(withSongID: reference.providerItemID)
+        }
+        guard let match,
               let mediaSize = match.song.size,
               mediaSize > 0 else {
             throw PlaybackAssetResolutionError.assetUnavailable
@@ -473,14 +542,11 @@ final class NavidromeLibraryProvider: ObservableObject, LibraryProvider {
         catalogGeneration += 1
         catalogRefreshTask?.cancel()
         catalogRefreshTask = nil
-        for task in detailLoadTasks.values {
-            task.cancel()
-        }
-        detailLoadTasks.removeAll()
+        invalidateTrackDetailLoads()
         releaseIDs.removeAll()
         albumIDsByReleaseID.removeAll()
         catalogReleasesByID.removeAll()
-        recordingIDsByReleaseID.removeAll()
+        catalogProfileID = nil
         matchedSongsByReleaseID.removeAll()
         positionedSongsByReleaseID.removeAll()
         normalizedArtistCredits.removeAll()
@@ -488,6 +554,40 @@ final class NavidromeLibraryProvider: ObservableObject, LibraryProvider {
         catalogSummary = LibraryCatalogSummary()
         lastSuccessfulCatalogRefresh = nil
         catalogState = .unknown
+    }
+
+    private func invalidateTrackDetailLoads() {
+        detailGeneration &+= 1
+        for task in detailLoadTasks.values { task.cancel() }
+        detailLoadTasks.removeAll()
+        releasesWithCurrentTrackDetails.removeAll()
+        playbackIssuesByReleaseID.removeAll()
+    }
+
+    /// Candidates arrive in album ID order. Prefer a copy that covers every
+    /// other candidate's verified tracks. Equivalent coverage keeps that order.
+    nonisolated private static func preferredAlbum(in candidates: [OpenSubsonicAlbum]) -> OpenSubsonicAlbum? {
+        let indexed = candidates.map { album in
+            let positioned = uniquelyPositionedSongs(in: album).filter { ($0.value.song.size ?? 0) > 0 }
+            let positionedIDs = Set(positioned.values.map { $0.song.id })
+            let conflictingPositions = Dictionary(grouping: positioned.keys, by: \.discNumber)
+                .values.contains { tracks in Set(tracks.map(\.trackNumber)).count != tracks.count }
+            var required = Set(positioned.keys.map(NavidromeAlbumTrack.positioned))
+            var offered = required
+            for (recordingID, match) in uniqueMatchedSongs(in: album)
+            where (match.song.size ?? 0) > 0 {
+                let recording = NavidromeAlbumTrack.recording(recordingID)
+                offered.insert(recording)
+                if !positionedIDs.contains(match.song.id) {
+                    required.insert(recording)
+                }
+            }
+            return (album: album, required: required, offered: offered, conflictingPositions: conflictingPositions)
+        }
+        return indexed.first { candidate in
+            !candidate.conflictingPositions && !candidate.required.isEmpty
+                && indexed.allSatisfy { candidate.offered.isSuperset(of: $0.required) }
+        }?.album
     }
 
     nonisolated static func releaseID(from value: String?) -> String? {
@@ -552,6 +652,16 @@ final class NavidromeLibraryProvider: ObservableObject, LibraryProvider {
         )
         guard !formats.isEmpty else { return nil }
         return formats.sorted().joined(separator: "/")
+    }
+
+    nonisolated private static func withTrackMetadata(
+        _ release: LibraryCatalogRelease, titles: [String], format: String?
+    ) -> LibraryCatalogRelease {
+        LibraryCatalogRelease(
+            releaseID: release.releaseID, title: release.title, artistName: release.artistName,
+            date: release.date, country: release.country, label: release.label,
+            format: format, trackTitles: titles
+        )
     }
 
     nonisolated private static func normalizedLibraryText(

@@ -46,8 +46,13 @@ enum LocalLibraryManifestGenerator {
 
     nonisolated static func generate(
         in rootURL: URL,
+        metadataWorker: MetadataWorkerClient = MetadataWorkerClient(),
         progress: @escaping @MainActor @Sendable (String) -> Void
     ) async throws -> LocalLibraryManifestGenerationSummary {
+        guard let executableURL = metadataWorker.executableURL,
+              FileManager.default.isExecutableFile(atPath: executableURL.path) else {
+            throw MetadataWorkerClient.Failure.cannotStart
+        }
         await progress("Finding audio files…")
         let candidates = try await Task.detached(priority: .utility) {
             try LocalLibraryScanner.enumerateAudioFiles(in: rootURL)
@@ -57,6 +62,9 @@ enum LocalLibraryManifestGenerator {
         let existingByFolder = Dictionary(grouping: existingAlbums, by: \.folderPath)
         let groupedCandidates = Dictionary(grouping: candidates, by: folderPath)
         let folders = groupedCandidates.keys.sorted()
+        // An implicit bookmark transfers the selected folder to the sandboxed
+        // reader process. Ordinary paths still work where bookmarks are unavailable.
+        let rootBookmark = try? rootURL.bookmarkData()
         var albums: [LocalLibraryManifestAlbum] = []
         var missingReleaseMBIDFolderCount = 0
         var unreadableFolderCount = 0
@@ -74,7 +82,17 @@ enum LocalLibraryManifestGenerator {
                 continue
             }
 
-            let scan = try await scanFiles(folderCandidates, maximumConcurrent: 4)
+            let scan = try await scanFiles(folderCandidates, maximumConcurrent: 4) { candidate in
+                do {
+                    return try await metadataWorker.read(MetadataWorkerRequest(
+                        rootURL: rootURL, rootBookmark: rootBookmark, relativePath: candidate.relativePath,
+                        fileSize: candidate.fileSize, modificationDate: candidate.modificationDate
+                    ))
+                } catch MetadataWorkerClient.Failure.timedOut {
+                    await progress("Metadata reading timed out for \(candidate.relativePath). Skipping file.")
+                    throw MetadataWorkerClient.Failure.timedOut
+                }
+            }
             unreadableFilePaths.append(contentsOf: scan.unreadablePaths)
             var filesByRelease: [String: [ScannedAudioFile]] = [:]
             for file in scan.files {
@@ -233,7 +251,8 @@ enum LocalLibraryManifestGenerator {
 
     private nonisolated static func scanFiles(
         _ candidates: [LocalAudioFileCandidate],
-        maximumConcurrent: Int
+        maximumConcurrent: Int,
+        readMetadata: @escaping @Sendable (LocalAudioFileCandidate) async throws -> ScannedAudioFile
     ) async throws -> (files: [ScannedAudioFile], unreadablePaths: [String]) {
         return try await withThrowingTaskGroup(
             of: (Int, FileScan).self
@@ -252,11 +271,9 @@ enum LocalLibraryManifestGenerator {
                 group.addTask {
                     do {
                         try Task.checkCancellation()
-                        let file = try await LocalLibraryScanner.readMetadata(from: candidate)
+                        let file = try await readMetadata(candidate)
                         return (index, .read(file))
-                    } catch is CancellationError {
-                        throw CancellationError()
-                    } catch {
+                    } catch MetadataWorkerClient.Failure.unreadable, MetadataWorkerClient.Failure.timedOut {
                         try Task.checkCancellation()
                         return (index, .unreadable(candidate.relativePath))
                     }

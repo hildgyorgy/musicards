@@ -14,7 +14,7 @@ nonisolated struct LocalAudioFileCandidate: Sendable {
     let modificationDate: Date
 }
 
-nonisolated struct ScannedAudioFile: Equatable, Sendable {
+nonisolated struct ScannedAudioFile: Codable, Equatable, Sendable {
     let relativePath: String
     let fileSize: Int64
     let modificationDate: Date
@@ -78,40 +78,16 @@ enum LocalLibraryScanner {
         return candidates.sorted { $0.relativePath < $1.relativePath }
     }
 
-    nonisolated static func readMetadata(
-        from candidate: LocalAudioFileCandidate,
-        timeout: Duration = .seconds(45)
-    ) async throws -> ScannedAudioFile {
-        try await withThrowingTaskGroup(of: ScannedAudioFile.self) { group in
-            group.addTask {
-                #if os(macOS)
-                do {
-                    return try FastAudioMetadataReader.read(candidate)
-                } catch {
-                    // Raw AAC and unusual containers retain the proven
-                    // AVFoundation path instead of failing the whole index.
-                    return try await readMetadataWithoutTimeout(from: candidate)
-                }
-                #else
-                try await readMetadataWithoutTimeout(from: candidate)
-                #endif
-            }
-            group.addTask {
-                try await Task.sleep(for: timeout)
-                throw MusicLibraryIndexError(
-                    "Timed out while reading \(candidate.url.lastPathComponent)"
-                )
-            }
-
-            guard let result = try await group.next() else {
-                throw MusicLibraryIndexError("Could not read audio metadata")
-            }
-            group.cancelAll()
-            return result
+    nonisolated static func readMetadata(from candidate: LocalAudioFileCandidate) async throws -> ScannedAudioFile {
+        do {
+            return try FastAudioMetadataReader.read(candidate)
+        } catch {
+            // Raw AAC and unusual containers retain the AVFoundation fallback.
+            return try await readMetadataWithAVFoundation(from: candidate)
         }
     }
 
-    private nonisolated static func readMetadataWithoutTimeout(
+    private nonisolated static func readMetadataWithAVFoundation(
         from candidate: LocalAudioFileCandidate
     ) async throws -> ScannedAudioFile {
         let asset = AVURLAsset(url: candidate.url)

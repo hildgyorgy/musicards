@@ -232,6 +232,10 @@ private nonisolated final class ControlledPCMBackend: PCMDecoderBackend, @unchec
         return frameCapacity
     }
     func seek(to frame: UInt64) throws {
+        XCTAssertFalse(
+            withUnsafeCurrentTask { $0 != nil },
+            "The synchronous decoder seek must execute outside a Swift task"
+        )
         let call = lock.withLock { frames.append(frame); return frames.count }
         let entered = call == 1 ? seekEntered : followingSeekEntered
         if let entered {

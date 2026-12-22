@@ -283,32 +283,30 @@ nonisolated final class DecodedPCM: @unchecked Sendable {
         feederTimer.cancel()
     }
 
-    func seek(to frame: UInt64) throws {
-        let boundedFrame = min(frame, frameCount)
-        try feederQueue.sync {
-            decoder.beginSeek()
-            var seekSucceeded = false
-            defer { decoder.endSeek(succeeded: seekSucceeded) }
-            try decoder.seek(to: boundedFrame)
-            errorLock.withLock { feederError = nil }
-            didReachEndOfStream = false
-            MCPPCMRendererReset(renderer, boundedFrame)
-            fill(
-                toMinimumBufferedFrames: min(
-                    UInt64(ceil(sampleRate)),
-                    frameCapacity
-                )
-            )
-            if let error = currentFeederError() {
-                throw error
+    func seek(to frame: UInt64) async throws {
+        try Task.checkCancellation()
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            // Seeking may wait on the feeder and then on a network read.
+            feederQueue.async {
+                continuation.resume(with: Result { try self.seekOnFeeder(to: min(frame, self.frameCount)) })
             }
-            guard !isRemote || bufferedFrameCount > 0 else {
-                throw NativePlaybackEngineError(
-                    "Seeking produced no playable PCM frames"
-                )
-            }
-            seekSucceeded = true
         }
+    }
+
+    private func seekOnFeeder(to frame: UInt64) throws {
+        decoder.beginSeek()
+        var seekSucceeded = false
+        defer { decoder.endSeek(succeeded: seekSucceeded) }
+        try decoder.seek(to: frame)
+        errorLock.withLock { feederError = nil }
+        didReachEndOfStream = false
+        MCPPCMRendererReset(renderer, frame)
+        fill(toMinimumBufferedFrames: min(UInt64(ceil(sampleRate)), frameCapacity))
+        if let error = currentFeederError() { throw error }
+        guard !isRemote || bufferedFrameCount > 0 else {
+            throw NativePlaybackEngineError("Seeking produced no playable PCM frames")
+        }
+        seekSucceeded = true
     }
 
     func takeFeederError() -> Error? {

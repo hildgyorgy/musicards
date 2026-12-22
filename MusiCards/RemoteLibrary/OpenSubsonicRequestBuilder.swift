@@ -12,17 +12,13 @@ nonisolated struct OpenSubsonicRequestBuilder: Sendable {
     func pingRequest(
         profile: NavidromeServerProfile,
         password: String,
-        salt: String,
-        allowsInsecureLocalHTTP: Bool = false
+        salt: String
     ) throws -> URLRequest {
-        // The legacy opt-in remains source-compatible, but never bypasses
-        // host validation: all cleartext endpoints must be local.
         try authenticatedRequest(
             endpoint: "ping",
             profile: profile,
             password: password,
-            salt: salt,
-            allowsInsecureLocalHTTP: allowsInsecureLocalHTTP
+            salt: salt
         )
     }
 
@@ -104,30 +100,7 @@ nonisolated struct OpenSubsonicRequestBuilder: Sendable {
         salt: String,
         songID: String
     ) throws -> URL {
-        guard var components = URLComponents(
-            url: profile.baseURL,
-            resolvingAgainstBaseURL: false
-        ),
-        let scheme = components.scheme?.lowercased(),
-        let host = components.host,
-        scheme == "https" || (scheme == "http" && NavidromeRendererServerURL.isLocalHost(host)) else {
-            throw NavidromeConnectionError.secureConnectionRequired
-        }
-        guard components.host != nil,
-              components.user == nil,
-              components.password == nil,
-              components.query == nil,
-              components.fragment == nil else {
-            throw NavidromeConnectionError.invalidBaseURL
-        }
-
-        var path = components.path
-        while path.count > 1, path.hasSuffix("/") {
-            path.removeLast()
-        }
-        components.path = path.hasSuffix("/rest")
-            ? path + "/stream.view"
-            : path + "/rest/stream.view"
+        var components = try Self.endpointComponents(baseURL: profile.baseURL, endpoint: "stream.view")
         components.queryItems = [
             URLQueryItem(name: "c", value: clientName),
             URLQueryItem(name: "f", value: "json"),
@@ -158,11 +131,34 @@ nonisolated struct OpenSubsonicRequestBuilder: Sendable {
         password: String,
         salt: String,
         additionalParameters: [String: String] = [:],
-        accept: String = "application/json",
-        allowsInsecureLocalHTTP: Bool = false
+        accept: String = "application/json"
     ) throws -> URLRequest {
+        let components = try Self.endpointComponents(baseURL: profile.baseURL, endpoint: endpointName)
+        guard let endpoint = components.url else {
+            throw NavidromeConnectionError.invalidBaseURL
+        }
+
+        var parameters = [
+            "c": clientName,
+            "f": "json",
+            "s": salt,
+            "t": OpenSubsonicAuthentication.token(password: password, salt: salt),
+            "u": profile.username,
+            "v": apiVersion
+        ]
+        parameters.merge(additionalParameters) { _, additional in additional }
+
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.setValue(accept, forHTTPHeaderField: "Accept")
+        request.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Self.formEncoded(parameters)
+        return request
+    }
+
+    private static func endpointComponents(baseURL: URL, endpoint: String) throws -> URLComponents {
         guard var components = URLComponents(
-            url: profile.baseURL,
+            url: baseURL,
             resolvingAgainstBaseURL: false
         ),
         let scheme = components.scheme?.lowercased(),
@@ -184,29 +180,9 @@ nonisolated struct OpenSubsonicRequestBuilder: Sendable {
             path.removeLast()
         }
         components.path = path.hasSuffix("/rest")
-            ? path + "/\(endpointName)"
-            : path + "/rest/\(endpointName)"
-
-        guard let endpoint = components.url else {
-            throw NavidromeConnectionError.invalidBaseURL
-        }
-
-        var parameters = [
-            "c": clientName,
-            "f": "json",
-            "s": salt,
-            "t": OpenSubsonicAuthentication.token(password: password, salt: salt),
-            "u": profile.username,
-            "v": apiVersion
-        ]
-        parameters.merge(additionalParameters) { _, additional in additional }
-
-        var request = URLRequest(url: endpoint)
-        request.httpMethod = "POST"
-        request.setValue(accept, forHTTPHeaderField: "Accept")
-        request.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
-        request.httpBody = Self.formEncoded(parameters)
-        return request
+            ? path + "/\(endpoint)"
+            : path + "/rest/\(endpoint)"
+        return components
     }
 
     private static func formEncoded(_ parameters: [String: String]) -> Data {

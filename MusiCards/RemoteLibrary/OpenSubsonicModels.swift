@@ -97,7 +97,8 @@ nonisolated struct OpenSubsonicAlbum: Decodable, Equatable, Sendable {
     let artist: String?
     let artists: [OpenSubsonicArtist]
     let musicBrainzID: String?
-    let songs: [OpenSubsonicSong]
+    let listedSongs: [OpenSubsonicSong]?
+    var songs: [OpenSubsonicSong] { listedSongs ?? [] }
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -114,14 +115,14 @@ nonisolated struct OpenSubsonicAlbum: Decodable, Equatable, Sendable {
         musicBrainzID: String?,
         artist: String? = nil,
         artists: [OpenSubsonicArtist] = [],
-        songs: [OpenSubsonicSong] = []
+        songs: [OpenSubsonicSong]? = nil
     ) {
         self.id = id
         self.name = name
         self.artist = artist
         self.artists = artists
         self.musicBrainzID = musicBrainzID
-        self.songs = songs
+        self.listedSongs = songs
     }
 
     init(from decoder: Decoder) throws {
@@ -137,10 +138,10 @@ nonisolated struct OpenSubsonicAlbum: Decodable, Equatable, Sendable {
             String.self,
             forKey: .musicBrainzID
         )
-        songs = try container.decodeIfPresent(
+        listedSongs = try container.decodeIfPresent(
             [OpenSubsonicSong].self,
             forKey: .songs
-        ) ?? []
+        )
     }
 }
 

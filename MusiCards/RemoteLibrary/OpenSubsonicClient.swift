@@ -3,8 +3,7 @@ import Foundation
 nonisolated protocol NavidromeIdentifying: Sendable {
     func identifyNavidrome(
         profile: NavidromeServerProfile,
-        password: String,
-        allowsInsecureLocalHTTP: Bool
+        password: String
     ) async throws -> NavidromeServerIdentity
 }
 
@@ -22,19 +21,11 @@ actor OpenSubsonicClient: NavidromeIdentifying {
 
     func identifyNavidrome(
         profile: NavidromeServerProfile,
-        password: String,
-        allowsInsecureLocalHTTP: Bool = false
+        password: String
     ) async throws -> NavidromeServerIdentity {
-        let salt = try OpenSubsonicAuthentication.makeSalt()
-        let request = try requestBuilder.pingRequest(
-            profile: profile,
-            password: password,
-            salt: salt,
-            allowsInsecureLocalHTTP: allowsInsecureLocalHTTP
-        )
-        let envelope: OpenSubsonicPingEnvelope = try await response(
-            for: request
-        )
+        let envelope = try await fetch(OpenSubsonicPingEnvelope.self) { salt in
+            try requestBuilder.pingRequest(profile: profile, password: password, salt: salt)
+        }
         return try NavidromeServerVerifier.identity(from: envelope.response)
     }
 
@@ -44,17 +35,15 @@ actor OpenSubsonicClient: NavidromeIdentifying {
         offset: Int,
         size: Int
     ) async throws -> [OpenSubsonicAlbum] {
-        let salt = try OpenSubsonicAuthentication.makeSalt()
-        let request = try requestBuilder.albumListRequest(
-            profile: profile,
-            password: password,
-            salt: salt,
-            offset: offset,
-            size: size
-        )
-        let envelope: OpenSubsonicAlbumListEnvelope = try await response(
-            for: request
-        )
+        let envelope = try await fetch(OpenSubsonicAlbumListEnvelope.self) { salt in
+            try requestBuilder.albumListRequest(
+                profile: profile,
+                password: password,
+                salt: salt,
+                offset: offset,
+                size: size
+            )
+        }
         try validate(
             status: envelope.response.status,
             error: envelope.response.error
@@ -67,16 +56,9 @@ actor OpenSubsonicClient: NavidromeIdentifying {
         password: String,
         id: String
     ) async throws -> OpenSubsonicAlbum {
-        let salt = try OpenSubsonicAuthentication.makeSalt()
-        let request = try requestBuilder.albumRequest(
-            profile: profile,
-            password: password,
-            salt: salt,
-            albumID: id
-        )
-        let envelope: OpenSubsonicAlbumEnvelope = try await response(
-            for: request
-        )
+        let envelope = try await fetch(OpenSubsonicAlbumEnvelope.self) { salt in
+            try requestBuilder.albumRequest(profile: profile, password: password, salt: salt, albumID: id)
+        }
         try validate(
             status: envelope.response.status,
             error: envelope.response.error
@@ -92,16 +74,9 @@ actor OpenSubsonicClient: NavidromeIdentifying {
         password: String,
         id: String
     ) async throws -> OpenSubsonicSong {
-        let salt = try OpenSubsonicAuthentication.makeSalt()
-        let request = try requestBuilder.songRequest(
-            profile: profile,
-            password: password,
-            salt: salt,
-            songID: id
-        )
-        let envelope: OpenSubsonicSongEnvelope = try await response(
-            for: request
-        )
+        let envelope = try await fetch(OpenSubsonicSongEnvelope.self) { salt in
+            try requestBuilder.songRequest(profile: profile, password: password, salt: salt, songID: id)
+        }
         try validate(
             status: envelope.response.status,
             error: envelope.response.error
@@ -112,9 +87,12 @@ actor OpenSubsonicClient: NavidromeIdentifying {
         return song
     }
 
-    private func response<Response: Decodable>(
-        for request: URLRequest
+    private func fetch<Response: Decodable>(
+        _ responseType: Response.Type,
+        buildRequest: (String) throws -> URLRequest
     ) async throws -> Response {
+        let salt = try OpenSubsonicAuthentication.makeSalt()
+        let request = try buildRequest(salt)
         let (data, response) = try await session.data(for: request, delegate: NavidromeRedirectPolicy())
 
         guard let httpResponse = response as? HTTPURLResponse else {
@@ -125,7 +103,7 @@ actor OpenSubsonicClient: NavidromeIdentifying {
         }
 
         do {
-            return try JSONDecoder().decode(Response.self, from: data)
+            return try JSONDecoder().decode(responseType, from: data)
         } catch {
             throw NavidromeConnectionError.invalidResponse
         }

@@ -7,6 +7,12 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		F6D100000000000000000011 /* MetadataWorkerMain.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6D100000000000000000001 /* MetadataWorkerMain.swift */; };
+		F6D100000000000000000012 /* LocalLibraryScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6D100000000000000000002 /* LocalLibraryScanner.swift */; };
+		F6D100000000000000000013 /* FastAudioMetadataReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6D100000000000000000003 /* FastAudioMetadataReader.swift */; };
+		F6D100000000000000000014 /* MusicLibraryIndexError.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6D100000000000000000004 /* MusicLibraryIndexError.swift */; };
+		F6D100000000000000000015 /* MetadataWorkerRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6D100000000000000000005 /* MetadataWorkerRequest.swift */; };
+		F6D100000000000000000016 /* MusiCardsMetadataWorker in Embed Executables */ = {isa = PBXBuildFile; fileRef = F6D100000000000000000006 /* MusiCardsMetadataWorker */; platformFilters = (macos, ); settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		F50A4F7E2F8EF16E006FD7A7 /* ClassicalMetadataStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F50A4F7C2F8EF16E006FD7A7 /* ClassicalMetadataStore.swift */; };
 		F50A4F7F2F8EF16E006FD7A7 /* ClassicalTrackFormatter.swift in Sources */ = {isa = PBXBuildFile; fileRef = F50A4F7D2F8EF16E006FD7A7 /* ClassicalTrackFormatter.swift */; };
 		F50AC8762F8E5EE200776C7E /* DeckBackgroundView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F50AC8752F8E5EE100776C7E /* DeckBackgroundView.swift */; };
@@ -64,6 +70,13 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		F6D100000000000000000024 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = F5E521372F8292AD00D2CEAE /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = F6D100000000000000000020;
+			remoteInfo = MusiCardsMetadataWorker;
+		};
 		F5C70007302D000100000007 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = F5E521372F8292AD00D2CEAE /* Project object */;
@@ -73,7 +86,25 @@
 		};
 /* End PBXContainerItemProxy section */
 
+/* Begin PBXCopyFilesBuildPhase section */
+		F6D100000000000000000027 /* Embed Executables */ = {
+			isa = PBXCopyFilesBuildPhase;
+			dstPath = "";
+			dstSubfolder = Executables;
+			files = (
+				F6D100000000000000000016 /* MusiCardsMetadataWorker in Embed Executables */,
+			);
+			name = "Embed Executables";
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
+		F6D100000000000000000001 /* MetadataWorkerMain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MetadataWorkerMain.swift; path = MetadataWorker/MetadataWorkerMain.swift; sourceTree = SOURCE_ROOT; };
+		F6D100000000000000000002 /* LocalLibraryScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LocalLibraryScanner.swift; path = Shared/MusicLibraryIndex/LocalLibraryScanner.swift; sourceTree = SOURCE_ROOT; };
+		F6D100000000000000000003 /* FastAudioMetadataReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FastAudioMetadataReader.swift; path = Shared/MusicLibraryIndex/FastAudioMetadataReader.swift; sourceTree = SOURCE_ROOT; };
+		F6D100000000000000000004 /* MusicLibraryIndexError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MusicLibraryIndexError.swift; path = Shared/MusicLibraryIndex/MusicLibraryIndexError.swift; sourceTree = SOURCE_ROOT; };
+		F6D100000000000000000005 /* MetadataWorkerRequest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MetadataWorkerRequest.swift; path = Shared/MusicLibraryIndex/MetadataWorkerRequest.swift; sourceTree = SOURCE_ROOT; };
+		F6D100000000000000000006 /* MusiCardsMetadataWorker */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = MusiCardsMetadataWorker; sourceTree = BUILT_PRODUCTS_DIR; };
 		F50A4F7C2F8EF16E006FD7A7 /* ClassicalMetadataStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassicalMetadataStore.swift; sourceTree = "<group>"; };
 		F50A4F7D2F8EF16E006FD7A7 /* ClassicalTrackFormatter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClassicalTrackFormatter.swift; sourceTree = "<group>"; };
 		F50AC8752F8E5EE100776C7E /* DeckBackgroundView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeckBackgroundView.swift; sourceTree = "<group>"; };
@@ -191,6 +222,18 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		F6D100000000000000000007 /* Metadata Worker */ = {
+			isa = PBXGroup;
+			children = (
+				F6D100000000000000000001 /* MetadataWorkerMain.swift */,
+				F6D100000000000000000002 /* LocalLibraryScanner.swift */,
+				F6D100000000000000000003 /* FastAudioMetadataReader.swift */,
+				F6D100000000000000000004 /* MusicLibraryIndexError.swift */,
+				F6D100000000000000000005 /* MetadataWorkerRequest.swift */,
+			);
+			name = "Metadata Worker";
+			sourceTree = "<group>";
+		};
 		F5C0DE032FD0000000000003 /* MusiCards */ = {
 			isa = PBXGroup;
 			children = (
@@ -225,6 +268,7 @@
 		F5E521362F8292AD00D2CEAE = {
 			isa = PBXGroup;
 			children = (
+				F6D100000000000000000007 /* Metadata Worker */,
 				F5E521402F8292AD00D2CEAE /* Products */,
 				F5C0DE032FD0000000000003 /* MusiCards */,
 				F5C0DE042FD0000000000004 /* Shared */,
@@ -235,6 +279,7 @@
 		F5E521402F8292AD00D2CEAE /* Products */ = {
 			isa = PBXGroup;
 			children = (
+				F6D100000000000000000006 /* MusiCardsMetadataWorker */,
 				F5E5213F2F8292AD00D2CEAE /* MusiCards.app */,
 				F5C70001302D000100000001 /* MusiCardsTests.xctest */,
 			);
@@ -344,6 +389,19 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		F6D100000000000000000020 /* MusiCardsMetadataWorker */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F6D100000000000000000022 /* Build configuration list for MusiCardsMetadataWorker */;
+			buildPhases = (
+				F6D100000000000000000021 /* Sources */,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = MusiCardsMetadataWorker;
+			productName = MusiCardsMetadataWorker;
+			productReference = F6D100000000000000000006 /* MusiCardsMetadataWorker */;
+			productType = "com.apple.product-type.tool";
+		};
 		F5C70004302D000100000004 /* MusiCardsTests */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = F5C7000C302D00010000000C /* Build configuration list for PBXNativeTarget "MusiCardsTests" */;
@@ -369,11 +427,15 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = F5E5214A2F8292AE00D2CEAE /* Build configuration list for PBXNativeTarget "MusiCards" */;
 			buildPhases = (
+				F6D100000000000000000027 /* Embed Executables */,
 				F5E5213B2F8292AD00D2CEAE /* Sources */,
 				F5E5213C2F8292AD00D2CEAE /* Frameworks */,
 				F5E5213D2F8292AD00D2CEAE /* Resources */,
 			);
 			buildRules = (
+			);
+			dependencies = (
+				F6D100000000000000000023 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				F5A09F5E2FBC746A00E5404B /* MusiCardsMac */,
@@ -430,6 +492,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
+				F6D100000000000000000020 /* MusiCardsMetadataWorker */,
 				F5E5213E2F8292AD00D2CEAE /* MusiCards */,
 				F5C70004302D000100000004 /* MusiCardsTests */,
 			);
@@ -454,6 +517,16 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		F6D100000000000000000021 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			files = (
+				F6D100000000000000000011 /* MetadataWorkerMain.swift in Sources */,
+				F6D100000000000000000012 /* LocalLibraryScanner.swift in Sources */,
+				F6D100000000000000000013 /* FastAudioMetadataReader.swift in Sources */,
+				F6D100000000000000000014 /* MusicLibraryIndexError.swift in Sources */,
+				F6D100000000000000000015 /* MetadataWorkerRequest.swift in Sources */,
+			);
+		};
 		F5C70005302D000100000005 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			files = (
@@ -515,6 +588,12 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		F6D100000000000000000023 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			platformFilters = (macos, );
+			target = F6D100000000000000000020 /* MusiCardsMetadataWorker */;
+			targetProxy = F6D100000000000000000024 /* PBXContainerItemProxy */;
+		};
 		F5C70008302D000100000008 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = F5E5213E2F8292AD00D2CEAE /* MusiCards */;
@@ -523,6 +602,44 @@
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
+		F6D100000000000000000026 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = MetadataWorker/MetadataWorker.entitlements;
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
+				CODE_SIGN_STYLE = Automatic;
+				ENABLE_HARDENED_RUNTIME = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				OTHER_CODE_SIGN_FLAGS = "$(inherited) -i $(PRODUCT_BUNDLE_IDENTIFIER)";
+				PRODUCT_BUNDLE_IDENTIFIER = hu.hildgyorgy.musicards.metadata-worker;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = nonisolated;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		F6D100000000000000000025 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = MetadataWorker/MetadataWorker.entitlements;
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
+				CODE_SIGN_STYLE = Automatic;
+				ENABLE_HARDENED_RUNTIME = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				OTHER_CODE_SIGN_FLAGS = "$(inherited) -i $(PRODUCT_BUNDLE_IDENTIFIER)";
+				PRODUCT_BUNDLE_IDENTIFIER = hu.hildgyorgy.musicards.metadata-worker;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = nonisolated;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
 		F5C70009302D000100000009 /* Debug configuration for PBXNativeTarget "MusiCardsTests" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -813,6 +930,15 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		F6D100000000000000000022 /* Build configuration list for MusiCardsMetadataWorker */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F6D100000000000000000025 /* Debug */,
+				F6D100000000000000000026 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		F5C7000C302D00010000000C /* Build configuration list for PBXNativeTarget "MusiCardsTests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (

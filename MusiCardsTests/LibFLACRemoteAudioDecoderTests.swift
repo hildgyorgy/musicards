@@ -175,7 +175,7 @@ final class LibFLACRemoteAudioDecoderTests: XCTestCase {
     }
 
     @MainActor
-    func testDecodedPCMSeekResetsRendererTimeline() throws {
+    func testDecodedPCMSeekResetsRendererTimeline() async throws {
         let fixture = try loadFixture(named: "remote-stereo-16")
         let source = try makeSource(fixture)
         let asset = RemotePlaybackAsset(
@@ -187,19 +187,25 @@ final class LibFLACRemoteAudioDecoderTests: XCTestCase {
             contentType: "audio/flac",
             byteSourceProvider: TestByteSourceProvider(source: source)
         )
-        let decodedPCM = try LibFLACRemoteAudioDecoder.decode(
-            asset: asset,
-            byteSource: source
+        let item = PlaybackQueueItem(
+            track: PlaybackTrack(
+                id: asset.providerItemID, releaseTrackID: nil, recordingID: nil, releaseID: nil,
+                title: "Test", artist: "Test", albumTitle: "Test", duration: nil, artworkData: nil
+            ),
+            source: .remoteAudio(asset)
         )
+        let core = AudioUnitPlaybackCore()
+        let generation = try await core.beginPreparation()
+        let decodedPCM = try await core.decode(item, generation: generation)
         defer { decodedPCM.cancel() }
 
-        try decodedPCM.seek(to: 1_000)
+        try await decodedPCM.seek(to: 1_000)
         XCTAssertEqual(
             MCPPCMRendererCurrentFrame(decodedPCM.renderer),
             1_000
         )
 
-        try decodedPCM.seek(to: 100)
+        try await decodedPCM.seek(to: 100)
         XCTAssertEqual(
             MCPPCMRendererCurrentFrame(decodedPCM.renderer),
             100

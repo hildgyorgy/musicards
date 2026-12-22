@@ -124,7 +124,7 @@ final class NavidromeRedirectPolicyTests: XCTestCase {
             do {
                 _ = try await client.identifyNavidrome(
                     profile: NavidromeServerProfile(name: "Test", baseURL: baseURL, username: "listener"),
-                    password: "test-only", allowsInsecureLocalHTTP: true
+                    password: "test-only"
                 )
                 XCTFail("Expected rejected redirect")
             } catch {

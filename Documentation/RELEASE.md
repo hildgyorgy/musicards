@@ -50,6 +50,9 @@ Release build outside LLDB for audio listening checks.
   `iPhone Distribution` signing identity setting for archiving. macOS uses
   automatic signing in Debug and Release. Verify the scene manifest and
   entitlements in the signed product.
+  The macOS metadata worker inherits the MusiCards app sandbox. Keep
+  `CODE_SIGN_INJECT_BASE_ENTITLEMENTS` disabled on the worker target.
+  See [Apple's helper tool signing guide](https://developer.apple.com/documentation/xcode/embedding-a-helper-tool-in-a-sandboxed-app).
   If Xcode reports missing CarPlay Audio or multicast, inspect the installed
   distribution profile. Regenerate it with both App ID capabilities and verify
   that the archived app embeds the updated profile.

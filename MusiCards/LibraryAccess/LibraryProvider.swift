@@ -19,6 +19,7 @@ protocol LibraryProvider: AnyObject {
         limit: Int
     ) -> [LibraryCatalogRelease]
     func prepareTrackAvailability(forRelease releaseID: String) async
+    func playbackIssue(forRelease releaseID: String) -> PlaybackAssetResolutionError?
     func containsRelease(_ releaseID: String) -> Bool
     func containsArtist(named artistName: String) -> Bool
     func containsReleaseGroup(title: String, artistName: String) -> Bool
@@ -30,6 +31,8 @@ protocol LibraryProvider: AnyObject {
 }
 
 extension LibraryProvider {
+    func playbackIssue(forRelease releaseID: String) -> PlaybackAssetResolutionError? { nil }
+
     func refreshCatalogIfNeeded() async {
         await refreshCatalog()
     }

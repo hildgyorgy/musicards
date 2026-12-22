@@ -1,6 +1,6 @@
 # MusiCards — current handoff
 
-Updated: **2026-12-21**. Read [AGENTS.md](../AGENTS.md) and [README.md](../README.md)
+Updated: **2026-12-22**. Read [AGENTS.md](../AGENTS.md) and [README.md](../README.md)
 first. This file is the current snapshot, not a development diary. Replace stale
 statements rather than appending another contradictory checkpoint.
 
@@ -46,11 +46,42 @@ statements rather than appending another contradictory checkpoint.
 
 ## Most recent application work and evidence
 
+- Native indexing enforces a 45-second per-file deadline using bundled metadata
+  workers. Timeout stops the worker, reports the path and allows later files
+  into the manifest. A FIFO fixture verifies termination and continuation.
+  `./Tools/verify.sh` passed (354 MusiCards macOS tests, unsigned generic iOS
+  build, 76 Sync macOS tests). Signed Sync index tests and a signed sandbox
+  smoke test of the embedded MusiCards worker also passed.
+- Navidrome releases with several album candidates play from a single verified
+  copy. Track coverage determines the choice, with album ID ordering for
+  equivalent copies. Release and Tracks show an issue for conflicting or
+  unverified candidates.
+- Navidrome track-title search retains known titles when a refresh omits the
+  song list for an unchanged album. Supplied song lists replace them, and
+  removed or replaced albums lose their old titles.
+- A successful Navidrome catalog reload marks existing album details for
+  revalidation on next use. Queued library tracks resolve rescanned song IDs
+  by exact release-track matching within the same profile. Tests cover new
+  IDs and sizes, detail retry and a late response.
+- Detailed Navidrome Range request history is DEBUG-only. Aggregate diagnostics
+  remain available in all builds. A release-mode fixture verified reads and
+  quality counters. Unsigned macOS and iOS Release builds also passed.
+- Both native Navidrome decoders use the same 4 MiB seek budget constant.
+- The four OpenSubsonic client methods share salt generation, request execution
+  and decoding. The previous and current client produced matching results across
+  36 local fixture cases, including HTTP, API and transport failures.
+- OpenSubsonic API requests and renderer stream URLs share validation and
+  `/rest` path construction. A local comparison of 54 request outcomes matched
+  the previous builder, including rejection cases.
+- Native Navidrome preparation and seeking keep blocking decoder callbacks on
+  Dispatch queues. Tests cover Stop during a stalled Range read, the dispatch
+  boundary for decoder seeks, and forward/backward FLAC seeking.
+- Navidrome Connect and explicit Reconnect verify both configured addresses
+  concurrently with short timeouts and prefer local. Tests cover remote
+  completing first, mismatched identities and a stalled loopback endpoint.
 - Navidrome reachability distinguishes network failures, rejected credentials
   and unsupported server responses in SOURCE and playback connection checks.
-  Tests cover fallback, mixed failures and recovery on recheck. Local
-  `./Tools/verify.sh` passed with Xcode 27.3 (342 MusiCards macOS tests, unsigned
-  generic iOS build, 74 Sync macOS tests).
+  Tests cover fallback, mixed failures and recovery on recheck.
 - Native Navidrome playback distinguishes API errors, ignored Range requests
   and mismatched file sizes. A mismatch during preparation triggers one
   `getSong` lookup and, if confirmed, a fresh decoder. Tests cover response

@@ -33,6 +33,9 @@ relationships, edition ownership, output formats or credits.
 - Navidrome provides recording IDs and album membership. Matching also uses disc
   and track positions where available; the unique-recording fallback excludes
   positional/duplicate ambiguity. See `NavidromeLibraryProvider.matchedSong`.
+  When several Navidrome albums share a Release MBID, MusiCards chooses one
+  album that covers every candidate's verified playable tracks. A known position
+  must match exactly. Equivalent copies are ordered by Navidrome album ID.
 - Artist credits resolve through actual identities/credits; do not split combined
   names on commas or select the first fuzzy search result.
 - Artist search deduplicates MusicBrainz rows by artist MBID. A library credit
@@ -67,6 +70,10 @@ path and reports conflicts before updating the current library.
 If audio metadata cannot be read, native generation skips the affected file and
 continues with readable tracks. MusiCards shows missing-tag and unreadable-file
 paths under View skipped audio files on Home. Sync lists them in its progress report.
+The native indexer runs each metadata read in a bundled macOS helper process.
+The per-file deadline is 45 seconds. A timeout stops the helper, reports the
+relative path and frees the scan slot. Cancellation stops pending workers
+before the index can be published.
 
 ## Playback projections
 
@@ -91,12 +98,15 @@ Late cover data updates matching queue items, preserving IDs and transport state
 | Keychain | Active and saved-profile passwords | Saved editor-profile UUID and verified active credential UUID are deliberately separate |
 | RecentContentCache | Version-1 disk snapshots for recent releases/artists | Cache schema is separate from index version; unknown cache version is not an asset migration |
 | CoverArtCache | Bounded images and coalesced in-flight requests | Memory cache, not a durable library or guarantee of artwork availability |
-| Navidrome provider | Current catalog/availability snapshots | Invalidate/reload on verified connection revision; guard late refreshes |
+| Navidrome provider | Current catalog/availability snapshots | Invalidate on verified connection revision. Revalidate cached track details on use after a successful catalog reload |
 
 Saved SOURCE profiles migrate an older single verified connection once. Malformed
 saved-profile data is retained rather than silently overwritten. Save/select/delete
 are editor actions; Connect verifies/activates. Disconnect preserves saved profiles.
 CarPlay tracks explicit connection activation independently of catalog endpoint
 revisions so a pending album request cannot cross verified Navidrome profiles.
+Navidrome library queue entries retain an exact release-track matching identity
+and their server profile ID. Preparation can resolve a new Navidrome song ID
+after a rescan using the same recording and position rules as the Tracks card.
 Before changing persistence, inspect current keys/Codable models and upgrade tests.
 Do not treat cache deletion as a migration strategy for user configuration.

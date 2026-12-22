@@ -198,6 +198,7 @@ private nonisolated final class RangeSessionDelegate: NSObject, URLSessionDataDe
     }
 }
 
+#if DEBUG
 nonisolated struct HTTPRangeAccessTrace: Equatable, Sendable {
     let start: Int64
     let end: Int64
@@ -208,12 +209,12 @@ nonisolated struct HTTPRangeAccessTrace: Equatable, Sendable {
         "bytes=\(start)-\(end) status=\(statusCode) bytes=\(byteCount)"
     }
 }
+#endif
 
 nonisolated struct HTTPRandomAccessStatistics: Equatable, Sendable {
     let rangeRequestCount: Int
     let networkByteCount: Int64
     let cachedByteCount: Int64
-    let trace: [HTTPRangeAccessTrace]
 }
 
 /// Interval measurements for audio diagnostics. Duration includes the whole
@@ -288,9 +289,11 @@ nonisolated enum HTTPRandomAccessByteSourceError:
 }
 
 /// A bounded, in-memory, random-access view of one authenticated HTTP media
-/// resource. Its synchronous read API is suitable for AudioFile callbacks;
-/// network work is performed by coalesced asynchronous chunk loads.
+/// resource. AudioFile and libFLAC callbacks use synchronous reads on dispatch
+/// queues. Coalesced chunk loads perform the network work asynchronously.
 nonisolated final class HTTPRandomAccessByteSource: @unchecked Sendable {
+    static let seekNetworkByteBudget: Int64 = 4 * 1_024 * 1_024
+
     private static let retryDelays: [Duration] = [.milliseconds(250), .milliseconds(750)]
     let length: Int64
 
@@ -310,7 +313,9 @@ nonisolated final class HTTPRandomAccessByteSource: @unchecked Sendable {
     private var networkBudgetBytesUsed: Int64 = 0
     private var reservedNetworkByteCount: Int64 = 0
     private var temporaryNetworkByteLimit: Int64?
+    #if DEBUG
     private var trace = [HTTPRangeAccessTrace]()
+    #endif
     private var qualityCompletedCount = 0
     private var qualityFailureCount = 0
     private var qualityTotalMilliseconds = 0.0
@@ -397,11 +402,16 @@ nonisolated final class HTTPRandomAccessByteSource: @unchecked Sendable {
                 networkByteCount: networkByteCount,
                 cachedByteCount: Int64(
                     cachedChunks.values.reduce(0) { $0 + $1.count }
-                ),
-                trace: trace
+                )
             )
         }
     }
+
+    #if DEBUG
+    var rangeTrace: [HTTPRangeAccessTrace] {
+        condition.withLock { trace }
+    }
+    #endif
 
     func takeQualityDiagnostics() -> HTTPRangeQualityDiagnostics {
         condition.withLock {
@@ -545,11 +555,13 @@ nonisolated final class HTTPRandomAccessByteSource: @unchecked Sendable {
             let byteCount = response.data.count
             networkBudgetBytesUsed += Int64(byteCount)
             networkByteCount += Int64(byteCount)
+            #if DEBUG
             if trace.count < 40 {
                 trace.append(HTTPRangeAccessTrace(
                     start: start, end: end, statusCode: response.statusCode, byteCount: byteCount
                 ))
             }
+            #endif
         }
     }
 

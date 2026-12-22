@@ -68,16 +68,24 @@ struct PlaybackAssetReference: Equatable, Hashable, Sendable {
     let source: LibrarySource
     let providerItemID: String
     let displayName: String
+    let navidromeTrack: NavidromeTrackReference?
 
     init(
         source: LibrarySource,
         providerItemID: String,
-        displayName: String
+        displayName: String,
+        navidromeTrack: NavidromeTrackReference? = nil
     ) {
         self.source = source
         self.providerItemID = providerItemID
         self.displayName = displayName
+        self.navidromeTrack = navidromeTrack
     }
+}
+
+nonisolated struct NavidromeTrackReference: Hashable, Sendable {
+    let profileID: UUID
+    let identity: LibraryTrackIdentity
 }
 
 /// Provider-owned factory for an authenticated random-access media source.
@@ -193,6 +201,8 @@ protocol PlaybackAssetResolving: AnyObject {
 enum PlaybackAssetResolutionError: LocalizedError, Equatable, Sendable {
     case providerUnavailable(LibrarySource)
     case assetUnavailable
+    case ambiguousNavidromeAlbums
+    case unverifiedNavidromeAlbums
 
     var errorDescription: String? {
         switch self {
@@ -200,6 +210,10 @@ enum PlaybackAssetResolutionError: LocalizedError, Equatable, Sendable {
             "The \(source.rawValue) playback provider is unavailable."
         case .assetUnavailable:
             "The selected audio asset is unavailable."
+        case .ambiguousNavidromeAlbums:
+            "Several Navidrome albums share this MusicBrainz release ID, and their track tags do not identify a single playable copy. Check the album and track tags in Navidrome."
+        case .unverifiedNavidromeAlbums:
+            "Some Navidrome albums for this release could not be checked. Try playing the release again."
         }
     }
 }

@@ -1,3 +1,4 @@
+import Darwin
 import XCTest
 @testable import MusiCards_Sync
 
@@ -127,6 +128,87 @@ final class MusicLibraryIndexGeneratorTests: XCTestCase {
             _ = try await generation.value
             XCTFail("Expected cancellation")
         } catch is CancellationError {
+            XCTAssertEqual(try Data(contentsOf: manifest), original)
+        }
+    }
+
+    @MainActor
+    func testTimedOutMetadataWorkerIsTerminatedAndNextFolderIsIndexed() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let stalledFolder = root.appendingPathComponent("A Stalled", isDirectory: true)
+        let readableFolder = root.appendingPathComponent("B Readable", isDirectory: true)
+        try FileManager.default.createDirectory(at: stalledFolder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: readableFolder, withIntermediateDirectories: true)
+        let stalledFile = stalledFolder.appendingPathComponent("stalled.flac")
+        try Data().write(to: stalledFile)
+        let releaseID = "00000000-0000-0000-0000-000000000001"
+        try taggedFLAC(releaseID: releaseID)
+            .write(to: readableFolder.appendingPathComponent("readable.flac"))
+
+        let worker = try XCTUnwrap(MetadataWorkerClient().executableURL)
+        let wrapper = root.appendingPathComponent("worker")
+        let workerPIDs = root.appendingPathComponent("worker-pids")
+        func quoted(_ url: URL) -> String {
+            "'" + url.path.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        }
+        let script = """
+        #!/bin/sh
+        printf '%s\\n' "$$" >> \(quoted(workerPIDs))
+        exec \(quoted(worker))
+
+        """
+        try Data(script.utf8).write(to: wrapper)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: wrapper.path)
+
+        var updates: [String] = []
+        let summary = try await LocalLibraryManifestGenerator.generate(
+            in: root, metadataWorker: MetadataWorkerClient(executableURL: wrapper, timeout: .seconds(2))
+        ) { message in
+            if message == "Indexing folder 1 / 2…" {
+                // Enumeration accepted a regular file. Opening its replacement
+                // blocks inside the real worker until a writer opens the FIFO.
+                XCTAssertEqual(unlink(stalledFile.path), 0)
+                XCTAssertEqual(mkfifo(stalledFile.path, 0o600), 0)
+            }
+            updates.append(message)
+        }
+
+        XCTAssertEqual(summary.unreadableFilePaths, ["A Stalled/stalled.flac"])
+        XCTAssertEqual(summary.indexedTrackCount, 1)
+        let timeoutMessage = "Metadata reading timed out for A Stalled/stalled.flac. Skipping file."
+        XCTAssertLessThan(
+            try XCTUnwrap(updates.firstIndex(of: timeoutMessage)),
+            try XCTUnwrap(updates.firstIndex(of: "Indexing folder 2 / 2…"))
+        )
+        let snapshot = try await LocalLibraryManifestLoader.load(from: root)
+        XCTAssertEqual(snapshot.files.map(\.relativePath), ["B Readable/readable.flac"])
+        let pids = try String(contentsOf: workerPIDs, encoding: .utf8).split(separator: "\n")
+        XCTAssertEqual(pids.count, 2)
+        let stalledPID = try XCTUnwrap(pids.first.flatMap { pid_t($0) })
+        let deadline = ContinuousClock.now + .seconds(2)
+        while kill(stalledPID, 0) == 0, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(kill(stalledPID, 0), -1)
+        XCTAssertEqual(errno, ESRCH)
+    }
+
+    func testMissingMetadataWorkerKeepsExistingIndex() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let manifest = root.appendingPathComponent(LocalLibraryManifestLoader.fileName)
+        let original = Data("[]\n".utf8)
+        try original.write(to: manifest)
+        do {
+            _ = try await LocalLibraryManifestGenerator.generate(
+                in: root, metadataWorker: MetadataWorkerClient(executableURL: root.appendingPathComponent("missing-worker"))
+            ) { _ in }
+            XCTFail("Expected the missing worker to abort the scan")
+        } catch MetadataWorkerClient.Failure.cannotStart {
             XCTAssertEqual(try Data(contentsOf: manifest), original)
         }
     }

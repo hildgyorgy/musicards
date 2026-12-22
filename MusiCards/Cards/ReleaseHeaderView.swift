@@ -11,7 +11,7 @@ struct ReleaseHeaderView: View {
     let release: MBRelease?
     let borrowedStreamingLinks: BorrowedStreamingLinks
     let coverImage: PlatformImage?
-    let isPlayable: Bool
+    @ObservedObject var libraryManager: LibraryManager
     let onPlayRelease: () -> Void
     let onSelectArtist: (String) -> Void
     
@@ -68,6 +68,7 @@ struct ReleaseHeaderView: View {
             }
             
             if let release = release {
+                let playbackIssue = libraryManager.playbackIssue(forRelease: release.id)
                 HStack(alignment: .top, spacing: 12) {
                     VStack(alignment: .leading, spacing: AppStyle.headerSpacing) {
                         Text(release.title)
@@ -83,7 +84,7 @@ struct ReleaseHeaderView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                    if isPlayable {
+                    if libraryManager.containsRelease(release.id) && playbackIssue != .ambiguousNavidromeAlbums {
                         Button(action: onPlayRelease) {
                             Image(systemName: "play.fill")
                                 .font(.title3)
@@ -97,6 +98,12 @@ struct ReleaseHeaderView: View {
                     }
                 }
                 .padding(.top, 6)
+
+                if let message = playbackIssue?.errorDescription {
+                    Text(message)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
                 
                 if [
                     release.appleMusicURL ?? borrowedStreamingLinks.appleMusic?.url,

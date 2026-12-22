@@ -63,6 +63,12 @@ struct TracksCardContentView: View {
             let composerIDs = composerTracks.compactMap { $0.recording?.id }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                    if let message = libraryManager.playbackIssue(forRelease: release.id)?.errorDescription {
+                        Text(message)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .padding(.bottom, 8)
+                    }
                     if isClassical {
                         if !classicalMetadataStore.failedRecordingIDs.isDisjoint(with: composerIDs) {
                             Button("Retry composer credits") { composerRetry &+= 1 }

@@ -44,11 +44,14 @@ claiming every format is indexed or seekable. See [Data model](DATA_MODEL.md).
 `OpenSubsonicClient`, request/authentication builders and `NavidromeConnectionStore`
 form the API boundary. Product support is Navidrome identified during verification,
 not an untested promise for every old Subsonic server.
+The client uses a shared request and decoding path for ping, album list, album
+and song. Each endpoint interprets its own response.
 
 SOURCE holds local and/or remote addresses (at least one), an account, and saved
 editor profiles. Local reachability is preferred; remote is the fallback for
-system playback. HTTP is accepted only for validated local hosts/ranges; remote
-endpoints require HTTPS. Tailscale is one user's deployment option, not required.
+system playback. API requests and renderer stream URLs share the request builder's
+host validation and `/rest` path construction. HTTP is allowed for validated
+local hosts. Remote endpoints require HTTPS. Tailscale is one deployment option.
 Connect and Reconnect probe configured addresses concurrently, using an ephemeral
 session with a 2.5-second inactivity timeout and a four-second resource timeout
 per request. Results are evaluated in local-first order. Activating a connection
@@ -63,6 +66,14 @@ A verified fallback remains usable. A specific server response takes precedence
 over an unreachable address when selecting the failure to display. Playback
 connection checks report the same diagnosis. Credentials persist in Keychain.
 API/media authentication uses salted tokens.
+
+After a successful catalog reload, album details are fetched again when the
+release's Tracks card is opened or a queued track is next prepared. A catalog
+summary that omits the track list retains searchable titles for the same album
+and profile. A supplied track list, including an empty one, replaces those
+titles. A failed detail request can be retried on the next access.
+When several Navidrome albums share a MusicBrainz release ID, the Release and
+Tracks cards explain conflicting track tags or a failed album verification.
 
 Authenticated API and range requests permit redirects only within the same scheme,
 host and effective port, without embedded credentials. Never relax this to support
@@ -86,6 +97,8 @@ redirects against each task's original URL. It receives response bodies in block
 and buffers at most the requested length plus one byte. Reaching that extra byte
 terminates the oversized response. Source cancellation affects only that
 source's tasks.
+Detailed Range request history is collected in DEBUG builds. Aggregate transfer
+and playback quality diagnostics are available in all builds.
 
 The Player distinguishes a failed Subsonic JSON response, an HTTP 200 response
 that ignored Range, and a file length that disagrees with the catalog. A size

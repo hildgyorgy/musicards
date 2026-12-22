@@ -279,7 +279,7 @@ private nonisolated final class RemoteDecodedPCMResource:
 
     func beginSeek() {
         seekStartStatistics = source.statistics
-        source.beginTemporaryNetworkBudget(additionalBytes: 4 * 1_024 * 1_024)
+        source.beginTemporaryNetworkBudget(additionalBytes: HTTPRandomAccessByteSource.seekNetworkByteBudget)
         #if DEBUG
         RemotePlaybackDiagnostics.logger.notice(
             "Remote seek requested codecHint=\(self.suffix ?? "unknown", privacy: .public)"

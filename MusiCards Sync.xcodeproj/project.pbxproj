@@ -7,6 +7,12 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		F6D200000000000000000011 /* MetadataWorkerMain.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6D200000000000000000001 /* MetadataWorkerMain.swift */; };
+		F6D200000000000000000012 /* LocalLibraryScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6D200000000000000000002 /* LocalLibraryScanner.swift */; };
+		F6D200000000000000000013 /* FastAudioMetadataReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6D200000000000000000003 /* FastAudioMetadataReader.swift */; };
+		F6D200000000000000000014 /* MusicLibraryIndexError.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6D200000000000000000004 /* MusicLibraryIndexError.swift */; };
+		F6D200000000000000000015 /* MetadataWorkerRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6D200000000000000000005 /* MetadataWorkerRequest.swift */; };
+		F6D200000000000000000016 /* MusiCardsSyncMetadataWorker in Embed Executables */ = {isa = PBXBuildFile; fileRef = F6D200000000000000000006 /* MusiCardsSyncMetadataWorker */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		F6010000305A000000000001 /* ThirdParty/rsync/rsync in Embed Executables */ = {isa = PBXBuildFile; fileRef = F6010000305A000000000002 /* ThirdParty/rsync/rsync */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		F6010000305A000000000006 /* ThirdParty/rsync/NOTICE.md in Resources */ = {isa = PBXBuildFile; fileRef = F6010000305A000000000007 /* ThirdParty/rsync/NOTICE.md */; };
 		F6010000305A000000000008 /* ThirdParty/rsync/COPYING in Resources */ = {isa = PBXBuildFile; fileRef = F6010000305A000000000009 /* ThirdParty/rsync/COPYING */; };
@@ -15,6 +21,13 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		F6D200000000000000000024 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = F6010000305A000000000010 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = F6D200000000000000000020;
+			remoteInfo = MusiCardsSyncMetadataWorker;
+		};
 		F6010000305A000000000004 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = F6010000305A000000000010 /* Project object */;
@@ -30,6 +43,7 @@
 			dstPath = "";
 			dstSubfolder = Executables;
 			files = (
+				F6D200000000000000000016 /* MusiCardsSyncMetadataWorker in Embed Executables */,
 				F6010000305A000000000001 /* ThirdParty/rsync/rsync in Embed Executables */,
 			);
 			name = "Embed Executables";
@@ -37,6 +51,12 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		F6D200000000000000000001 /* MetadataWorkerMain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MetadataWorkerMain.swift; path = MetadataWorker/MetadataWorkerMain.swift; sourceTree = SOURCE_ROOT; };
+		F6D200000000000000000002 /* LocalLibraryScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LocalLibraryScanner.swift; path = Shared/MusicLibraryIndex/LocalLibraryScanner.swift; sourceTree = SOURCE_ROOT; };
+		F6D200000000000000000003 /* FastAudioMetadataReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FastAudioMetadataReader.swift; path = Shared/MusicLibraryIndex/FastAudioMetadataReader.swift; sourceTree = SOURCE_ROOT; };
+		F6D200000000000000000004 /* MusicLibraryIndexError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MusicLibraryIndexError.swift; path = Shared/MusicLibraryIndex/MusicLibraryIndexError.swift; sourceTree = SOURCE_ROOT; };
+		F6D200000000000000000005 /* MetadataWorkerRequest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MetadataWorkerRequest.swift; path = Shared/MusicLibraryIndex/MetadataWorkerRequest.swift; sourceTree = SOURCE_ROOT; };
+		F6D200000000000000000006 /* MusiCardsSyncMetadataWorker */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = MusiCardsSyncMetadataWorker; sourceTree = BUILT_PRODUCTS_DIR; };
 		F6010000305A000000000002 /* ThirdParty/rsync/rsync */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.executable"; path = ThirdParty/rsync/rsync; sourceTree = "<group>"; };
 		F6010000305A000000000007 /* ThirdParty/rsync/NOTICE.md */ = {isa = PBXFileReference; lastKnownFileType = text.markdown; path = ThirdParty/rsync/NOTICE.md; sourceTree = "<group>"; };
 		F6010000305A000000000009 /* ThirdParty/rsync/COPYING */ = {isa = PBXFileReference; lastKnownFileType = text; path = ThirdParty/rsync/COPYING; sourceTree = "<group>"; };
@@ -78,9 +98,22 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		F6D200000000000000000007 /* Metadata Worker */ = {
+			isa = PBXGroup;
+			children = (
+				F6D200000000000000000001 /* MetadataWorkerMain.swift */,
+				F6D200000000000000000002 /* LocalLibraryScanner.swift */,
+				F6D200000000000000000003 /* FastAudioMetadataReader.swift */,
+				F6D200000000000000000004 /* MusicLibraryIndexError.swift */,
+				F6D200000000000000000005 /* MetadataWorkerRequest.swift */,
+			);
+			name = "Metadata Worker";
+			sourceTree = "<group>";
+		};
 		F6010000305A000000000040 = {
 			isa = PBXGroup;
 			children = (
+				F6D200000000000000000007 /* Metadata Worker */,
 				F6010000305A000000000041 /* Products */,
 				F6010000305A000000000020 /* MusiCards Sync */,
 				F6010000305A000000000021 /* MusiCards SyncTests */,
@@ -96,6 +129,7 @@
 		F6010000305A000000000041 /* Products */ = {
 			isa = PBXGroup;
 			children = (
+				F6D200000000000000000006 /* MusiCardsSyncMetadataWorker */,
 				F6010000305A000000000012 /* MusiCards Sync.app */,
 				F6010000305A000000000013 /* MusiCards SyncTests.xctest */,
 			);
@@ -105,6 +139,19 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		F6D200000000000000000020 /* MusiCardsSyncMetadataWorker */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F6D200000000000000000022 /* Build configuration list for MusiCardsSyncMetadataWorker */;
+			buildPhases = (
+				F6D200000000000000000021 /* Sources */,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = MusiCardsSyncMetadataWorker;
+			productName = MusiCardsSyncMetadataWorker;
+			productReference = F6D200000000000000000006 /* MusiCardsSyncMetadataWorker */;
+			productType = "com.apple.product-type.tool";
+		};
 		F6010000305A000000000011 /* MusiCards Sync */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = F6010000305A000000000061 /* Build configuration list for PBXNativeTarget "MusiCards Sync" */;
@@ -115,6 +162,9 @@
 				F6010000305A000000000003 /* Embed Executables */,
 			);
 			buildRules = (
+			);
+			dependencies = (
+				F6D200000000000000000023 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				F6010000305A000000000020 /* MusiCards Sync */,
@@ -178,6 +228,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
+				F6D200000000000000000020 /* MusiCardsSyncMetadataWorker */,
 				F6010000305A000000000011 /* MusiCards Sync */,
 				F6010000305A000000000014 /* MusiCards SyncTests */,
 			);
@@ -202,6 +253,16 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		F6D200000000000000000021 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			files = (
+				F6D200000000000000000011 /* MetadataWorkerMain.swift in Sources */,
+				F6D200000000000000000012 /* LocalLibraryScanner.swift in Sources */,
+				F6D200000000000000000013 /* FastAudioMetadataReader.swift in Sources */,
+				F6D200000000000000000014 /* MusicLibraryIndexError.swift in Sources */,
+				F6D200000000000000000015 /* MetadataWorkerRequest.swift in Sources */,
+			);
+		};
 		F6010000305A000000000030 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			files = (
@@ -215,6 +276,11 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		F6D200000000000000000023 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = F6D200000000000000000020 /* MusiCardsSyncMetadataWorker */;
+			targetProxy = F6D200000000000000000024 /* PBXContainerItemProxy */;
+		};
 		F6010000305A000000000005 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = F6010000305A000000000011 /* MusiCards Sync */;
@@ -223,6 +289,36 @@
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
+		F6D200000000000000000026 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				ENABLE_HARDENED_RUNTIME = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = nonisolated;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		F6D200000000000000000025 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				ENABLE_HARDENED_RUNTIME = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = nonisolated;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
 		F6010000305A000000000063 /* Debug configuration for PBXNativeTarget "MusiCards Sync" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -431,6 +527,15 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		F6D200000000000000000022 /* Build configuration list for MusiCardsSyncMetadataWorker */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F6D200000000000000000025 /* Debug */,
+				F6D200000000000000000026 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		F6010000305A000000000060 /* Build configuration list for PBXProject "MusiCardsSync" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (

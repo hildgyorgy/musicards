@@ -145,6 +145,38 @@ final class RemoteAudioFileDecoderTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testStopCancelsRangeReadDuringPreparation() async throws {
+        let wave = makePCM16Wave(sampleRate: 8_000, seconds: 2)
+        let started = expectation(description: "Initial Range request started")
+        let cancelled = expectation(description: "Range request cancelled")
+        let loader = DataRangeLoader(data: wave, beforeLoad: {
+            started.fulfill()
+            do {
+                try await Task.sleep(for: .seconds(10))
+            } catch is CancellationError {
+                cancelled.fulfill()
+                throw CancellationError()
+            }
+        })
+        let source = try makeByteSource(length: Int64(wave.count), loader: loader)
+        let core = AudioUnitPlaybackCore()
+        let generation = try await core.beginPreparation()
+        let item = makeItem(makeAsset(source: source, provider: RemoteByteSourceProviderStub(source: source)))
+        let decode = Task { try await core.decode(item, generation: generation) }
+        defer { decode.cancel() }
+
+        await fulfillment(of: [started], timeout: 2)
+        await core.stop()
+        await fulfillment(of: [cancelled], timeout: 2)
+        do {
+            _ = try await decode.value
+            XCTFail("Stopped preparation unexpectedly completed")
+        } catch {
+            XCTAssertTrue(error is CancellationError)
+        }
+    }
+
     private func makeByteSource(length: Int64, loader: DataRangeLoader) throws -> HTTPRandomAccessByteSource {
         try HTTPRandomAccessByteSource(
             baseRequest: URLRequest(url: URL(string: "https://example.invalid/rest/stream")!),
@@ -225,10 +257,12 @@ private final class RemoteByteSourceProviderStub:
 
 private actor DataRangeLoader: HTTPRangeLoading {
     private let data: Data
+    private let beforeLoad: (@Sendable () async throws -> Void)?
     private var requests = 0
 
-    init(data: Data) {
+    init(data: Data, beforeLoad: (@Sendable () async throws -> Void)? = nil) {
         self.data = data
+        self.beforeLoad = beforeLoad
     }
 
     func load(
@@ -237,6 +271,7 @@ private actor DataRangeLoader: HTTPRangeLoading {
         end: Int64
     ) async throws -> HTTPRangeLoadResult {
         requests += 1
+        try await beforeLoad?()
         let range = Int(start)..<(Int(end) + 1)
         return HTTPRangeLoadResult(
             statusCode: 206,
