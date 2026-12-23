@@ -132,8 +132,8 @@ struct DeckBackgroundView: View {
                         .accessibilityHint("Select a music folder to create or update library.json")
                         .padding(.top, 4)
 
-                        if let summary = localLibrary.indexGenerationSummary, summary.skippedFileCount > 0 {
-                            Button("View skipped audio files (\(summary.skippedFileCount))") {
+                        if let summary = localLibrary.indexGenerationSummary, summary.skippedItemCount > 0 {
+                            Button("View skipped items (\(summary.skippedItemCount))") {
                                 isIndexReportPresented = true
                             }
                             .buttonStyle(.plain)
@@ -174,11 +174,12 @@ struct DeckBackgroundView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .sheet(isPresented: $isIndexReportPresented) {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Skipped audio files")
+                Text("Skipped items")
                     .font(.headline)
                 if let summary = localLibrary.indexGenerationSummary {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 8) {
+                            skippedIndexFiles(summary.unreadableDirectoryPaths, heading: "Unreadable folders")
                             skippedIndexFiles(summary.unreadableFilePaths, heading: "Unreadable audio metadata")
                             skippedIndexFiles(summary.missingReleaseMBIDFilePaths, heading: "Missing Release MBID")
                         }

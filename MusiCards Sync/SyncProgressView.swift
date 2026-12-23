@@ -2,7 +2,7 @@ import SwiftUI
 
 struct SyncProgressView: View {
     let title: String
-    let lines: [String]
+    let log: SyncLog
     let isRunning: Bool
     let progress: Double?
     let progressLabel: String?
@@ -19,6 +19,7 @@ struct SyncProgressView: View {
 
                 Text(title)
                     .font(.headline)
+                    .help(title)
 
                 Spacer()
 
@@ -56,8 +57,13 @@ struct SyncProgressView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 3) {
-                        ForEach(lines.indices, id: \.self) { index in
-                            Text(lines[index])
+                        if log.omittedCount > 0 {
+                            Text("\(log.omittedCount.formatted()) earlier log lines omitted")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        ForEach(log.omittedCount..<log.totalCount, id: \.self) { index in
+                            Text(log.lines[index - log.omittedCount])
                                 .font(.system(.caption, design: .monospaced))
                                 .foregroundStyle(.secondary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -68,11 +74,11 @@ struct SyncProgressView: View {
                 }
                 .background(.quaternary.opacity(0.3))
                 .clipShape(RoundedRectangle(cornerRadius: 8))
-                .onChange(of: lines.count) { _, newCount in
-                    guard newCount > 0 else { return }
+                .onChange(of: log.totalCount) { _, _ in
+                    guard !log.lines.isEmpty else { return }
 
                     proxy.scrollTo(
-                        newCount - 1,
+                        log.totalCount - 1,
                         anchor: .bottom
                     )
                 }

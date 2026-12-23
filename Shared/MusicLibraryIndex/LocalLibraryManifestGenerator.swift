@@ -12,12 +12,21 @@ nonisolated struct LocalLibraryManifestGenerationSummary: Sendable {
     let missingReleaseMBIDFolderCount: Int
     let unreadableFolderCount: Int
     let unreadableFilePaths: [String]
+    let unreadableDirectoryPaths: [String]
     let missingReleaseMBIDFilePaths: [String]
     let indexWasUpdated: Bool
 
     var skippedFolderCount: Int { missingReleaseMBIDFolderCount + unreadableFolderCount }
     var totalAlbumCount: Int { indexedAlbumCount + skippedFolderCount }
     var skippedFileCount: Int { unreadableFilePaths.count + missingReleaseMBIDFilePaths.count }
+
+    var skippedItemCount: Int { skippedFileCount + unreadableDirectoryPaths.count }
+
+    var unreadableDirectoryWarning: String? {
+        let count = unreadableDirectoryPaths.count
+        guard count > 0 else { return nil }
+        return "\(count) unreadable \(count == 1 ? "folder" : "folders") skipped"
+    }
 
     var unreadableFileWarning: String? {
         let count = unreadableFilePaths.count
@@ -29,6 +38,7 @@ nonisolated struct LocalLibraryManifestGenerationSummary: Sendable {
         var warnings: [String] = []
         if let missingReleaseMBIDFileWarning { warnings.append(missingReleaseMBIDFileWarning) }
         if let unreadableFileWarning { warnings.append(unreadableFileWarning) }
+        if let unreadableDirectoryWarning { warnings.append(unreadableDirectoryWarning) }
         return warnings.isEmpty ? nil : warnings.joined(separator: " · ")
     }
 
@@ -57,7 +67,7 @@ enum LocalLibraryManifestGenerator {
         let scanTask = Task.detached(priority: .utility) {
             try LocalLibraryScanner.enumerateAudioFiles(in: rootURL)
         }
-        let candidates = try await withTaskCancellationHandler {
+        let enumeration = try await withTaskCancellationHandler {
             try await scanTask.value
         } onCancel: {
             scanTask.cancel()
@@ -66,7 +76,7 @@ enum LocalLibraryManifestGenerator {
 
         let existingAlbums = loadExistingManifest(from: rootURL)
         let existingByFolder = Dictionary(grouping: existingAlbums, by: \.folderPath)
-        let groupedCandidates = Dictionary(grouping: candidates, by: folderPath)
+        let groupedCandidates = Dictionary(grouping: enumeration.files, by: folderPath)
         let folders = groupedCandidates.keys.sorted()
         // An implicit bookmark transfers the selected folder to the sandboxed
         // reader process. Ordinary paths still work where bookmarks are unavailable.
@@ -128,7 +138,7 @@ enum LocalLibraryManifestGenerator {
         await progress("Writing library.json…")
         try Task.checkCancellation()
         let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
+        encoder.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes, .sortedKeys]
         let data = try encoder.encode(albums)
         let manifestURL = rootURL.appendingPathComponent(
             LocalLibraryManifestLoader.fileName
@@ -144,6 +154,7 @@ enum LocalLibraryManifestGenerator {
             missingReleaseMBIDFolderCount: missingReleaseMBIDFolderCount,
             unreadableFolderCount: unreadableFolderCount,
             unreadableFilePaths: unreadableFilePaths,
+            unreadableDirectoryPaths: enumeration.unreadableDirectoryPaths,
             missingReleaseMBIDFilePaths: missingReleaseMBIDFilePaths,
             indexWasUpdated: indexWasUpdated
         )

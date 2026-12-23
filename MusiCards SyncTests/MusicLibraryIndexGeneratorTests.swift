@@ -3,6 +3,62 @@ import XCTest
 @testable import MusiCards_Sync
 
 final class MusicLibraryIndexGeneratorTests: XCTestCase {
+    func testPopulatedManifestUsesSortedKeysAndKeepsExistingFileOnRepeat() async throws {
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try manager.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? manager.removeItem(at: root) }
+        try taggedFLAC(releaseID: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
+            .write(to: root.appendingPathComponent("track.flac"))
+
+        let first = try await LocalLibraryManifestGenerator.generate(in: root) { _ in }
+        XCTAssertTrue(first.indexWasUpdated)
+        XCTAssertEqual(first.indexedTrackCount, 1)
+
+        let manifest = root.appendingPathComponent(LocalLibraryManifestLoader.fileName)
+        let bytes = try Data(contentsOf: manifest)
+        let albums = try JSONDecoder().decode([LocalLibraryManifestAlbum].self, from: bytes)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes, .sortedKeys]
+        XCTAssertEqual(bytes, try encoder.encode(albums))
+
+        let sentinelDate = Date(timeIntervalSince1970: 1_700_000_000)
+        try manager.setAttributes([.modificationDate: sentinelDate], ofItemAtPath: manifest.path)
+        let second = try await LocalLibraryManifestGenerator.generate(in: root) { _ in }
+        XCTAssertFalse(second.indexWasUpdated)
+        XCTAssertEqual(try Data(contentsOf: manifest), bytes)
+        let attributes = try manager.attributesOfItem(atPath: manifest.path)
+        XCTAssertEqual(attributes[.modificationDate] as? Date, sentinelDate)
+    }
+
+    func testReportsUnreadableSubfolderAndIndexesReadableSibling() async throws {
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let blocked = root.appendingPathComponent("Collection/Private", isDirectory: true)
+        let readable = root.appendingPathComponent("Collection/Readable", isDirectory: true)
+        try manager.createDirectory(at: blocked, withIntermediateDirectories: true)
+        defer {
+            try? manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: blocked.path)
+            try? manager.removeItem(at: root)
+        }
+        try manager.createDirectory(at: readable, withIntermediateDirectories: true)
+        let releaseID = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+        let audio = try taggedFLAC(releaseID: releaseID)
+        try audio.write(to: blocked.appendingPathComponent("hidden.flac"))
+        try audio.write(to: readable.appendingPathComponent("track.flac"))
+        try manager.setAttributes([.posixPermissions: 0], ofItemAtPath: blocked.path)
+        guard (try? manager.contentsOfDirectory(atPath: blocked.path)) == nil else {
+            throw XCTSkip("The test process can read directories without permissions.")
+        }
+
+        let summary = try await LocalLibraryManifestGenerator.generate(in: root) { _ in }
+        XCTAssertEqual(summary.unreadableDirectoryPaths, ["Collection/Private"])
+        XCTAssertEqual(summary.warningMessage, "1 unreadable folder skipped")
+        XCTAssertEqual(summary.indexedTrackCount, 1)
+        let index = try await LocalLibraryManifestLoader.load(from: root)
+        XCTAssertEqual(index.files.map(\.relativePath), ["Collection/Readable/track.flac"])
+    }
+
     func testMixedFolderRebuildsLegacyCacheAndReportsUntaggedFiles() async throws {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -19,7 +75,7 @@ final class MusicLibraryIndexGeneratorTests: XCTestCase {
         try taggedFLAC(releaseID: releaseA).write(to: mixed.appendingPathComponent("04 a.flac"))
         try taggedFLAC(releaseID: "").write(to: untagged.appendingPathComponent("other.flac"))
 
-        let candidates = try LocalLibraryScanner.enumerateAudioFiles(in: root)
+        let candidates = try LocalLibraryScanner.enumerateAudioFiles(in: root).files
         let legacyTracks: [[String: Any]] = candidates
             .filter { $0.relativePath.hasPrefix("Mixed/") }
             .map {

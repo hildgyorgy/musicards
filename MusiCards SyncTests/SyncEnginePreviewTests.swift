@@ -60,8 +60,9 @@ final class SyncEnginePreviewTests: XCTestCase {
         try manager.createDirectory(at: destination, withIntermediateDirectories: true)
         defer { try? manager.removeItem(at: fixture) }
         let name = "Árvíztűrő ősz.flac"
+        let decomposedName = name.decomposedStringWithCanonicalMapping
         let contents = Data("fixture".utf8)
-        try contents.write(to: source.appendingPathComponent(name))
+        try contents.write(to: source.appendingPathComponent(decomposedName))
         let engine = SyncEngine(configuration: SyncConfiguration(
             sourcePath: source.path + "/",
             destination: DestinationProfile(name: "Disposable test", kind: .local, path: destination.path + "/"),
@@ -71,6 +72,11 @@ final class SyncEnginePreviewTests: XCTestCase {
         XCTAssertEqual(preview.newFiles, [name])
         try await engine.sync()
         XCTAssertEqual(try Data(contentsOf: destination.appendingPathComponent(name)), contents)
+        let nextPreview = try await engine.preview()
+        XCTAssertFalse(nextPreview.hasChanges)
+        try await engine.sync()
+        let verification = try await engine.preview()
+        XCTAssertFalse(verification.hasChanges)
     }
 
     func testPreviewMatchesLinkAndTypeChangesInBundledRsyncRun() async throws {

@@ -47,6 +47,19 @@ final class RsyncArgumentsTests: XCTestCase {
         XCTAssertTrue(arguments.contains("--exclude=/library.json"))
     }
 
+    func testRemoteTypeProbeUsesDryRunWithoutDeletion() throws {
+        let configuration = remoteConfiguration()
+        let arguments = try SyncEngine.rsyncArguments(
+            configuration: configuration, dryRun: true, probesTypeChanges: true
+        )
+        XCTAssertTrue(arguments.contains("--dry-run"))
+        XCTAssertTrue(arguments.contains("--ignore-existing"))
+        XCTAssertTrue(arguments.contains("--info=skip2"))
+        XCTAssertFalse(arguments.contains("--delete"))
+        XCTAssertFalse(arguments.contains("--delete-excluded"))
+        XCTAssertEqual(arguments.suffix(3), ["--", configuration.sourcePath, configuration.destination.remoteDestination])
+    }
+
     func testRemoteShellUsesSystemSSHAndQuotesKeyPathAsOneArgument() throws {
         let plain = try SSHInvocation.rsyncRemoteShell(
             keyPath: "/Users/test/.ssh/id_ed25519",
@@ -229,54 +242,81 @@ final class RsyncArgumentsTests: XCTestCase {
         ])
     }
 
-    func testLocalIndexInvalidationPreservesMusicAndDeletesManifest() throws {
-        let fileManager = FileManager.default
-        let testRoot = fileManager.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let emptySource = testRoot.appendingPathComponent(
-            "empty",
-            isDirectory: true
-        )
-        let destination = testRoot.appendingPathComponent(
-            "destination",
-            isDirectory: true
-        )
-        try fileManager.createDirectory(
-            at: emptySource,
-            withIntermediateDirectories: true
-        )
-        try fileManager.createDirectory(
-            at: destination,
-            withIntermediateDirectories: true
-        )
-        defer { try? fileManager.removeItem(at: testRoot) }
+    func testLocalIndexInvalidationPreservesDestinationAttributesAndMusic() async throws {
+        try await checkIndexInvalidation(kind: .local)
+    }
 
-        let manifestURL = destination.appendingPathComponent("library.json")
-        let musicURL = destination.appendingPathComponent("track.flac")
-        try Data("old index".utf8).write(to: manifestURL)
-        try Data("music".utf8).write(to: musicURL)
+    func testRemoteIndexInvalidationPreservesDestinationAttributesAndMusic() async throws {
+        try await checkIndexInvalidation(kind: .remote)
+    }
 
+    private func checkIndexInvalidation(kind: DestinationKind) async throws {
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let source = root.appendingPathComponent("source")
+        let destination = root.appendingPathComponent("Új 'music' folder")
+        try manager.createDirectory(at: source, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: root) }
+        let album = destination.appendingPathComponent("Album")
+        try manager.createDirectory(at: album, withIntermediateDirectories: true)
+
+        let manifest = destination.appendingPathComponent("library.json")
+        let music = album.appendingPathComponent("track.flac")
+        let nestedManifest = album.appendingPathComponent("library.json")
+        let originalMusic = Data("music".utf8)
+        let originalNestedManifest = Data("nested index".utf8)
+        try Data("old index".utf8).write(to: manifest)
+        try originalMusic.write(to: music)
+        try originalNestedManifest.write(to: nestedManifest)
+        let mode = 0o750
+        let timestamp = Date(timeIntervalSince1970: 1_700_000_000.123456)
+        try manager.setAttributes([.posixPermissions: mode, .modificationDate: timestamp], ofItemAtPath: destination.path)
+        let originalAttributes = try manager.attributesOfItem(atPath: destination.path)
         let configuration = SyncConfiguration(
-            sourcePath: testRoot.path,
+            sourcePath: source.path + "/",
             destination: DestinationProfile(
-                name: "Local folder",
-                kind: .local,
-                path: destination.path + "/"
+                name: "Disposable fixture", kind: kind, user: "music", host: "server.test",
+                path: (kind == .remote ? destination.path.decomposedStringWithCanonicalMapping : destination.path) + "/"
             ),
             sshKeyPath: "/tmp/key"
         )
-        let process = Process()
-        process.executableURL = try XCTUnwrap(BundledRsync.executableURL())
-        process.arguments = try SyncEngine.libraryIndexInvalidationArguments(
-            configuration: configuration,
-            emptySourcePath: emptySource.path
-        )
-        try process.run()
-        process.waitUntilExit()
 
-        XCTAssertEqual(process.terminationStatus, 0)
-        XCTAssertFalse(fileManager.fileExists(atPath: manifestURL.path))
-        XCTAssertTrue(fileManager.fileExists(atPath: musicURL.path))
+        if kind == .local {
+            try await SyncEngine(configuration: configuration).invalidateLibraryIndex()
+        } else {
+            // Exercise the receiving rsync command through a local shell in place of SSH.
+            let rsync = try XCTUnwrap(BundledRsync.executableURL())
+            try manager.createSymbolicLink(at: root.appendingPathComponent("rsync"), withDestinationURL: rsync)
+            let transport = root.appendingPathComponent("transport")
+            try Data("""
+            #!/bin/sh
+            shift 3
+            exec /bin/sh -c "$*"
+
+            """.utf8).write(to: transport)
+            try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: transport.path)
+            var arguments = try SyncEngine.libraryIndexInvalidationArguments(
+                configuration: configuration, emptySourcePath: source.path
+            )
+            let shellIndex = try XCTUnwrap(arguments.firstIndex(of: "-e"))
+            arguments[shellIndex + 1] = transport.path
+            let process = Process()
+            process.executableURL = rsync
+            process.arguments = arguments
+            var environment = ProcessInfo.processInfo.environment
+            environment["PATH"] = root.path + ":/usr/bin:/bin"
+            process.environment = environment
+            try process.run()
+            process.waitUntilExit()
+            XCTAssertEqual(process.terminationStatus, 0)
+        }
+
+        let attributes = try manager.attributesOfItem(atPath: destination.path)
+        XCTAssertEqual(attributes[.posixPermissions] as? Int, mode)
+        XCTAssertEqual(attributes[.modificationDate] as? Date, originalAttributes[.modificationDate] as? Date)
+        XCTAssertFalse(manager.fileExists(atPath: manifest.path))
+        XCTAssertEqual(try Data(contentsOf: music), originalMusic)
+        XCTAssertEqual(try Data(contentsOf: nestedManifest), originalNestedManifest)
     }
 
     func testLocalIndexPublicationDoesNotAddSSHArguments() throws {

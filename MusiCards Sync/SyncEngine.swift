@@ -239,24 +239,20 @@ nonisolated final class SyncEngine: Sendable {
         processState.cancel()
     }
 
-    func checkRsync() throws {
-        guard
-            let rsyncExecutableURL,
-            FileManager.default.isExecutableFile(
-                atPath: rsyncExecutableURL.path
-            )
-        else {
+    private static func requireExecutable(_ url: URL?) throws -> URL {
+        guard let url, FileManager.default.isExecutableFile(atPath: url.path) else {
             throw SyncEngineError.rsyncNotFound
         }
+        return url
     }
 
     func rsyncVersionInfo() throws -> RsyncVersionInfo {
-        try checkRsync()
+        let executable = try Self.requireExecutable(rsyncExecutableURL)
 
         let process = Process()
         let pipe = Pipe()
 
-        process.executableURL = rsyncExecutableURL
+        process.executableURL = executable
         process.arguments = ["--version"]
         process.standardOutput = pipe
         process.standardError = pipe
@@ -279,7 +275,7 @@ nonisolated final class SyncEngine: Sendable {
         return info
     }
 
-    func validateRemoteRsync() async throws -> RsyncVersionInfo? {
+    func validateRemoteRsync(forPairing: Bool = false) async throws -> RsyncVersionInfo? {
         guard configuration.destination.kind == .remote else {
             return nil
         }
@@ -292,7 +288,8 @@ nonisolated final class SyncEngine: Sendable {
                 do {
                     let info = try Self.remoteRsyncVersionBlocking(
                         configuration: configuration,
-                        processState: processState
+                        processState: processState,
+                        forPairing: forPairing
                     )
 
                     continuation.resume(returning: info)
@@ -404,14 +401,7 @@ nonisolated final class SyncEngine: Sendable {
         try validateRemoteConfiguration(configuration)
         try SyncConfigurationValidator().validate(configuration)
 
-        guard
-            let rsyncExecutableURL,
-            FileManager.default.isExecutableFile(
-                atPath: rsyncExecutableURL.path
-            )
-        else {
-            throw SyncEngineError.rsyncNotFound
-        }
+        let rsyncExecutableURL = try requireExecutable(rsyncExecutableURL)
 
         let process = Process()
         let pipe = Pipe()
@@ -419,6 +409,11 @@ nonisolated final class SyncEngine: Sendable {
         process.executableURL = rsyncExecutableURL
 
         var invalidationDirectoryURL: URL?
+        defer {
+            if let invalidationDirectoryURL {
+                try? FileManager.default.removeItem(at: invalidationDirectoryURL)
+            }
+        }
 
         if invalidatesLibraryIndex {
             let directoryURL = FileManager.default.temporaryDirectory
@@ -432,6 +427,13 @@ nonisolated final class SyncEngine: Sendable {
                 configuration: configuration,
                 emptySourcePath: directoryURL.path
             )
+            if configuration.destination.kind == .local {
+                process.executableURL = URL(fileURLWithPath: "/bin/sh")
+                process.arguments = [
+                    "-c", preserveIndexDirectoryTimes, "musicards-index",
+                    configuration.destination.path, rsyncExecutableURL.path
+                ] + (process.arguments ?? [])
+            }
         } else if publishesLibraryIndex {
             process.arguments = try libraryIndexPublishArguments(
                 configuration: configuration
@@ -473,12 +475,6 @@ nonisolated final class SyncEngine: Sendable {
 
         process.terminationHandler = { _ in
             finished.signal()
-        }
-
-        defer {
-            if let invalidationDirectoryURL {
-                try? FileManager.default.removeItem(at: invalidationDirectoryURL)
-            }
         }
 
         try processState.start(process)
@@ -527,7 +523,8 @@ nonisolated final class SyncEngine: Sendable {
 
     private static func remoteRsyncVersionBlocking(
         configuration: SyncConfiguration,
-        processState: RsyncProcessState
+        processState: RsyncProcessState,
+        forPairing: Bool
     ) throws -> RsyncVersionInfo {
         guard let user = configuration.destination.user,
               let host = configuration.destination.host else {
@@ -540,15 +537,20 @@ nonisolated final class SyncEngine: Sendable {
         let pipe = Pipe()
 
         process.executableURL = URL(fileURLWithPath: SSHInvocation.executablePath)
-        process.arguments = [
-            "-i", configuration.sshKeyPath,
-            "-p", String(configuration.destination.sshPort)
-        ] + SSHInvocation.options + [
+        process.arguments = try SSHInvocation.connectionArguments(
+            keyPath: configuration.sshKeyPath,
+            port: configuration.destination.sshPort
+        ) + (forPairing ? SSHInvocation.pairingHostCheckOptions : []) + [
             "\(user)@\(host)",
             "rsync --version"
         ]
         process.standardOutput = pipe
         process.standardError = pipe
+        if forPairing {
+            var environment = ProcessInfo.processInfo.environment
+            environment["LC_ALL"] = "C"
+            process.environment = environment
+        }
 
         try processState.start(process)
         defer { processState.finish(process) }
@@ -562,6 +564,13 @@ nonisolated final class SyncEngine: Sendable {
         let output = String(decoding: data, as: UTF8.self)
 
         guard process.terminationStatus == 0 else {
+            if forPairing, process.terminationStatus == 255,
+               !output.split(whereSeparator: \.isNewline).contains(where: { $0.hasPrefix("Authenticated to ") }) {
+                throw SSHInvocation.PairingFailure.diagnose(output)
+            }
+            if forPairing {
+                throw SyncEngineError.invalidRsyncVersion(location: "remote")
+            }
             throw SyncEngineError.remoteRsyncUnavailable(
                 details: output.trimmingCharacters(in: .whitespacesAndNewlines)
             )
@@ -604,13 +613,8 @@ nonisolated final class SyncEngine: Sendable {
         probesTypeChanges: Bool = false
     ) throws -> [String] {
 
-        var arguments: [String] = [
+        var options = [
             "-av",
-            "--itemize-changes",
-            "--8-bit-output",
-            "--iconv=UTF-8-MAC,UTF-8",
-            "--secluded-args",
-
             "--exclude=.DS_Store",
             "--exclude=._*",
             "--exclude=.Spotlight-V100",
@@ -620,112 +624,131 @@ nonisolated final class SyncEngine: Sendable {
 
         ]
         if probesTypeChanges {
-            arguments.append(contentsOf: ["--ignore-existing", "--info=skip2"])
+            options.append(contentsOf: ["--ignore-existing", "--info=skip2"])
         } else {
-            arguments.append(contentsOf: ["--delete", "--delete-excluded"])
-        }
-        switch configuration.destination.kind {
-
-        case .remote:
-            arguments.append("--timeout=30")
-            let remoteShell = try SSHInvocation.rsyncRemoteShell(
-                keyPath: configuration.sshKeyPath,
-                port: configuration.destination.sshPort
-            )
-            arguments.append(contentsOf: ["-e", remoteShell])
-
-        case .local:
-            break
+            options.append(contentsOf: ["--delete", "--delete-excluded"])
         }
 
         if dryRun {
-            arguments.append("--dry-run")
-            arguments.append("--out-format=%i|%n")
+            options.append(contentsOf: ["--dry-run", "--out-format=%i|%n"])
         } else {
-            // %b is a transfer-statistic escape, so rsync emits each itemized
-            // file line after that file has finished instead of before it starts.
-            arguments.append("--out-format=%i|%n|%b")
-            arguments.append("--no-inc-recursive")
-            arguments.append("--outbuf=L")
+            // %b emits the itemized line after the transfer of that file finishes.
+            options.append("--no-inc-recursive")
+            options.append(contentsOf: completedOutputOptions)
         }
 
-        arguments.append("--")
-        arguments.append(configuration.sourcePath)
-        arguments.append(
-            try configuration.destination.validatedRemoteDestination()
-        )
-
-        return arguments
+        return try transferArguments(configuration, sourcePath: configuration.sourcePath, options: options)
     }
+
+    // Removing a directory entry changes its parent's mtime even when rsync
+    // does not preserve times. Snapshot and restore the receiver's timestamps.
+    private static let preserveIndexDirectoryTimes = #"""
+    destination=$1
+    shift
+    manifest="$destination/library.json"
+    if [ ! -e "$manifest" ] && [ ! -L "$manifest" ]; then
+        exec "$@"
+    fi
+    if [ -d "$manifest" ] && [ ! -L "$manifest" ]; then
+        echo "The destination library.json is a directory." >&2
+        exit 1
+    fi
+    reference=$(mktemp) || exit 1
+    if ! touch -r "$destination" "$reference" || ! touch -r "$reference" "$destination"; then
+        rm -f "$reference"
+        echo "Could not preserve the destination folder timestamps." >&2
+        exit 1
+    fi
+    restore_times() {
+        result=$?
+        trap - EXIT
+        if ! touch -r "$reference" "$destination"; then
+            echo "Could not restore the destination folder timestamps." >&2
+            if [ "$result" -eq 0 ]; then result=1; fi
+        fi
+        rm -f "$reference"
+        exit "$result"
+    }
+    trap restore_times EXIT
+    trap 'exit 1' HUP INT TERM
+    "$@"
+    """#
 
     static func libraryIndexInvalidationArguments(
         configuration: SyncConfiguration,
         emptySourcePath: String
     ) throws -> [String] {
-        var arguments: [String] = [
-            "-a",
-            "--delete",
-            "--itemize-changes",
-            "--8-bit-output",
-            "--iconv=UTF-8-MAC,UTF-8",
-            "--secluded-args",
-            "--include=/\(LocalLibraryManifestLoader.fileName)",
-            "--exclude=/*",
-            "--out-format=%i|%n|%b",
-            "--outbuf=L"
-        ]
-
+        let options = [
+            "--recursive", "--delete",
+            "--include=/\(LocalLibraryManifestLoader.fileName)", "--exclude=/*"
+        ] + completedOutputOptions
+        var remoteOptions: [String] = []
         if configuration.destination.kind == .remote {
-            arguments.append("--timeout=30")
-            arguments.append(contentsOf: [
-                "-e",
-                try SSHInvocation.rsyncRemoteShell(
-                    keyPath: configuration.sshKeyPath,
-                    port: configuration.destination.sshPort
-                )
-            ])
+            // rsync appends its server arguments to this remote shell command.
+            let script = quoteRemoteShellArgument(preserveIndexDirectoryTimes)
+            let destination = quoteRemoteShellArgument(try remoteIndexDestinationPath(configuration.destination.path))
+            remoteOptions.append("--rsync-path=sh -c \(script) musicards-index \(destination) rsync")
         }
 
-        let sourcePath = emptySourcePath.hasSuffix("/")
-            ? emptySourcePath
-            : emptySourcePath + "/"
-        arguments.append("--")
-        arguments.append(sourcePath)
-        arguments.append(try configuration.destination.validatedRemoteDestination())
-        return arguments
+        let sourcePath = emptySourcePath.hasSuffix("/") ? emptySourcePath : emptySourcePath + "/"
+        return try transferArguments(configuration, sourcePath: sourcePath, options: options, remoteOptions: remoteOptions)
+    }
+
+    private static func quoteRemoteShellArgument(_ value: String) -> String {
+        "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    private static func remoteIndexDestinationPath(_ path: String) throws -> String {
+        guard !path.utf8.allSatisfy({ $0 < 128 }) else { return path }
+
+        // rsync converts its protected destination argument with iconv. The
+        // shell argument must identify the same directory on the receiver.
+        let process = Process()
+        let output = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = [
+            "-c", #"printf '%s' "$1" | /usr/bin/iconv -f UTF-8-MAC -t UTF-8"#,
+            "musicards-index-path", path
+        ]
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        let converted = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0, let result = String(data: converted, encoding: .utf8) else {
+            throw SyncEngineError.invalidRemoteConfiguration("The destination path cannot be converted to the receiver’s UTF-8 encoding.")
+        }
+        return result
     }
 
     static func libraryIndexPublishArguments(
         configuration: SyncConfiguration
     ) throws -> [String] {
-        var arguments: [String] = [
-            "-a",
-            "--itemize-changes",
-            "--8-bit-output",
-            "--iconv=UTF-8-MAC,UTF-8",
-            "--secluded-args",
-            "--out-format=%i|%n|%b",
-            "--outbuf=L"
-        ]
+        let sourceURL = URL(fileURLWithPath: configuration.sourcePath, isDirectory: true)
+            .appendingPathComponent(LocalLibraryManifestLoader.fileName)
+        return try transferArguments(configuration, sourcePath: sourceURL.path, options: ["-a"] + completedOutputOptions)
+    }
 
+    private static let completedOutputOptions = ["--out-format=%i|%n|%b", "--outbuf=L"]
+
+    private static func transferArguments(
+        _ configuration: SyncConfiguration,
+        sourcePath: String,
+        options: [String],
+        remoteOptions: [String] = []
+    ) throws -> [String] {
+        var arguments = ["--itemize-changes", "--8-bit-output", "--iconv=UTF-8-MAC,UTF-8", "--secluded-args"]
+        arguments.append(contentsOf: options)
         if configuration.destination.kind == .remote {
+            let remoteShell = try SSHInvocation.rsyncRemoteShell(
+                keyPath: configuration.sshKeyPath, port: configuration.destination.sshPort
+            )
             arguments.append("--timeout=30")
-            arguments.append(contentsOf: [
-                "-e",
-                try SSHInvocation.rsyncRemoteShell(
-                    keyPath: configuration.sshKeyPath,
-                    port: configuration.destination.sshPort
-                )
-            ])
+            arguments.append(contentsOf: remoteOptions)
+            arguments.append(contentsOf: ["-e", remoteShell])
         }
 
-        let sourceURL = URL(
-            fileURLWithPath: configuration.sourcePath,
-            isDirectory: true
-        ).appendingPathComponent(LocalLibraryManifestLoader.fileName)
-        arguments.append("--")
-        arguments.append(sourceURL.path)
-        arguments.append(try configuration.destination.validatedRemoteDestination())
+        arguments.append(contentsOf: ["--", sourcePath, try configuration.destination.validatedRemoteDestination()])
         return arguments
     }
 
@@ -739,10 +762,7 @@ nonisolated final class SyncEngine: Sendable {
         }
         do {
             try SSHInvocation.validate(username: user, hostname: host)
-            _ = try SSHInvocation.rsyncRemoteShell(
-                keyPath: configuration.sshKeyPath,
-                port: configuration.destination.sshPort
-            )
+            try SSHInvocation.validateKeyPath(configuration.sshKeyPath)
         } catch SSHInvocation.ValidationError.invalidUsername {
             throw SyncEngineError.invalidRemoteConfiguration("Username is invalid.")
         } catch SSHInvocation.ValidationError.invalidHostname {

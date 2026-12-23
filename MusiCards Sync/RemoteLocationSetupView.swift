@@ -3,7 +3,7 @@ import SwiftUI
 struct RemoteLocationSetupView: View {
     @Environment(\.dismiss) private var dismiss
 
-    let onConnect: @MainActor (DestinationProfile, String) async throws -> Void
+    let onConnect: @MainActor (DestinationProfile, String, String?) async throws -> Void
 
     @State private var displayName = ""
     @State private var host = ""
@@ -13,6 +13,8 @@ struct RemoteLocationSetupView: View {
     @State private var password = ""
     @State private var isConnecting = false
     @State private var errorMessage: String?
+    @State private var pendingHostKey: (profile: DestinationProfile, fingerprint: String)?
+    @State private var showHostKeyApproval = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
@@ -82,6 +84,18 @@ struct RemoteLocationSetupView: View {
         }
         .padding(28)
         .frame(width: 560)
+        .alert("Verify SSH Host Key", isPresented: $showHostKeyApproval, presenting: pendingHostKey) { key in
+            Button("Cancel", role: .cancel) {
+                password = ""
+                pendingHostKey = nil
+            }
+            Button("Trust and Continue") {
+                pendingHostKey = nil
+                connect(to: key.profile, approvedHostFingerprint: key.fingerprint)
+            }
+        } message: { key in
+            Text("Compare this fingerprint with the one from your server administrator before trusting the host.\n\n\(key.profile.host ?? ""):\(key.profile.sshPort)\n\(key.fingerprint)")
+        }
     }
 
     @ViewBuilder
@@ -124,13 +138,26 @@ struct RemoteLocationSetupView: View {
             path: path.hasSuffix("/") ? path : path + "/"
         )
 
+        connect(to: profile)
+    }
+
+    private func connect(to profile: DestinationProfile, approvedHostFingerprint: String? = nil) {
         isConnecting = true
         errorMessage = nil
         Task {
             do {
-                try await onConnect(profile, password)
+                try await onConnect(profile, password, approvedHostFingerprint)
                 password = ""
                 dismiss()
+            } catch SSHInvocation.PairingFailure.unknownHost(let fingerprint) {
+                isConnecting = false
+                if approvedHostFingerprint == nil {
+                    pendingHostKey = (profile, fingerprint)
+                    showHostKeyApproval = true
+                } else {
+                    password = ""
+                    errorMessage = SSHInvocation.PairingFailure.hostKeyRejected.localizedDescription
+                }
             } catch {
                 password = ""
                 errorMessage = error.localizedDescription

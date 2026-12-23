@@ -14,6 +14,71 @@ nonisolated enum SSHInvocation {
         "-o", "ControlPath=none"
     ]
 
+    static let pairingHostCheckOptions = [
+        "-o", "StrictHostKeyChecking=yes",
+        "-o", "VerifyHostKeyDNS=no",
+        "-o", "FingerprintHash=sha256",
+        "-o", "LogLevel=DEBUG1"
+    ]
+
+    enum PairingFailure: LocalizedError, Equatable {
+        case authenticationRequired
+        case unknownHost(fingerprint: String)
+        case hostKeyRejected
+        case network
+        case connectionFailed
+
+        var errorDescription: String? {
+            switch self {
+            case .authenticationRequired:
+                return "The server did not accept the SSH key."
+            case .unknownHost:
+                return "Approve the server’s SSH host key to continue."
+            case .hostKeyRejected:
+                return "The SSH host key could not be verified. Check the server’s fingerprint before trying again."
+            case .network:
+                return "Could not reach the SSH server. Check the hostname, port, and network connection."
+            case .connectionFailed:
+                return "The SSH connection failed. Check the server’s SSH configuration."
+            }
+        }
+
+        static func diagnose(_ output: String) -> Self {
+            let lines = output.split(whereSeparator: \.isNewline)
+            if output.contains("REMOTE HOST IDENTIFICATION HAS CHANGED") ||
+                output.contains("REVOKED HOST KEY") {
+                return .hostKeyRejected
+            }
+            if lines.contains(where: {
+                $0.hasPrefix("No ") && $0.contains("host key is known for ") &&
+                    $0.contains("requested strict checking")
+            }), let keyLine = lines.first(where: { $0.hasPrefix("debug1: Server host key: ") }),
+                let fingerprint = keyLine.split(separator: " ").last,
+                fingerprint.range(of: #"^SHA256:[A-Za-z0-9+/]{43}$"#, options: .regularExpression) != nil {
+                return .unknownHost(fingerprint: String(fingerprint))
+            }
+            if output.contains("Host key verification failed") {
+                return .hostKeyRejected
+            }
+            if networkFailure(in: output) {
+                return .network
+            }
+            if lines.contains(where: { $0.contains(": Permission denied (") && $0.hasSuffix(").") }) {
+                return .authenticationRequired
+            }
+            return .connectionFailed
+        }
+
+        private static func networkFailure(in output: String) -> Bool {
+            let networkMessages = [
+                "Could not resolve hostname", "Connection refused", "Connection timed out",
+                "Operation timed out", "No route to host", "Network is unreachable",
+                "Connection reset", "Connection closed", "Operation not permitted"
+            ]
+            return networkMessages.contains(where: { output.localizedCaseInsensitiveContains($0) })
+        }
+    }
+
     enum ValidationError: Error, Equatable {
         case invalidUsername
         case invalidHostname
@@ -73,20 +138,28 @@ nonisolated enum SSHInvocation {
         return "\(username)@\(hostname):\(path)"
     }
 
-    /// Serializes the command passed to rsync's `-e` option. The key path is
-    /// shell-quoted as one argument, so spaces and ordinary punctuation never
-    /// become additional SSH arguments. No shell process is spawned by Sync.
-    static func rsyncRemoteShell(keyPath: String, port: Int) throws -> String {
+    static func validateKeyPath(_ keyPath: String) throws {
         guard !keyPath.isEmpty,
               keyPath.unicodeScalars.allSatisfy({
                   $0.value >= 0x20 && $0.value != 0x7F
               }) else {
             throw ValidationError.invalidKeyPath
         }
+    }
 
-        let serializedKeyPath = rsyncRemoteShellArgument(keyPath)
-        return ([executablePath, "-i", serializedKeyPath, "-p", String(port)] + options)
-            .joined(separator: " ")
+    static func connectionArguments(
+        keyPath: String,
+        port: Int,
+        encodeKeyPath: (String) -> String = { $0 }
+    ) throws -> [String] {
+        try validateKeyPath(keyPath)
+        return ["-i", encodeKeyPath(keyPath), "-p", String(port)] + options
+    }
+
+    /// Serializes the command passed to rsync's `-e` option using its argument grammar.
+    static func rsyncRemoteShell(keyPath: String, port: Int) throws -> String {
+        let arguments = try connectionArguments(keyPath: keyPath, port: port, encodeKeyPath: rsyncRemoteShellArgument)
+        return ([executablePath] + arguments).joined(separator: " ")
     }
 
     /// Encodes one argument for rsync's own remote-shell parser. Rsync accepts

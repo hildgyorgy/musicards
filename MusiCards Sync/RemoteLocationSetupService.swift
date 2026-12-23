@@ -1,6 +1,15 @@
 import Foundation
 
-nonisolated final class RemoteLocationSetupService: Sendable {
+@MainActor
+protocol RemoteLocationSettingUp: Sendable {
+    func ensureKeyPair(at privateKeyPath: String) async throws
+    func approveHostKey(for profile: DestinationProfile, fingerprint: String) async throws
+    func installPublicKey(
+        for profile: DestinationProfile, password: String, privateKeyPath: String, fingerprint: String?
+    ) async throws
+}
+
+nonisolated final class RemoteLocationSetupService: RemoteLocationSettingUp {
     enum SetupError: LocalizedError {
         case passwordRequired
         case keyPairIsIncomplete
@@ -29,19 +38,39 @@ nonisolated final class RemoteLocationSetupService: Sendable {
         }.value
     }
 
+    func approveHostKey(for profile: DestinationProfile, fingerprint: String) async throws {
+        try await Task.detached(priority: .userInitiated) {
+            try Self.runPairingCommand(for: profile, fingerprint: fingerprint)
+        }.value
+    }
+
     func installPublicKey(
         for profile: DestinationProfile,
         password: String,
-        privateKeyPath: String
+        privateKeyPath: String,
+        fingerprint: String?
     ) async throws {
         guard !password.isEmpty else { throw SetupError.passwordRequired }
-
         try await Task.detached(priority: .userInitiated) {
-            try Self.ensureKeyPairBlocking(at: privateKeyPath)
-            try Self.installPublicKeyBlocking(
-                for: profile,
-                password: password,
-                privateKeyPath: privateKeyPath
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            let pinnedHosts = fingerprint.map { _ in directory.appendingPathComponent("known_hosts") }
+            if pinnedHosts != nil {
+                try FileManager.default.createDirectory(
+                    at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700]
+                )
+            }
+            defer {
+                if pinnedHosts != nil { try? FileManager.default.removeItem(at: directory) }
+            }
+            if let pinnedHosts {
+                try Self.runPairingCommand(for: profile, fingerprint: fingerprint, pinnedHosts: pinnedHosts)
+                guard FileManager.default.fileExists(atPath: pinnedHosts.path) else {
+                    throw SSHInvocation.PairingFailure.hostKeyRejected
+                }
+            }
+            try Self.runPairingCommand(
+                for: profile, fingerprint: fingerprint, password: password,
+                publicKeyPath: privateKeyPath + ".pub", pinnedHosts: pinnedHosts
             )
         }.value
     }
@@ -92,70 +121,97 @@ nonisolated final class RemoteLocationSetupService: Sendable {
         )
     }
 
-    private static func installPublicKeyBlocking(
+    private static func runPairingCommand(
         for profile: DestinationProfile,
-        password: String,
-        privateKeyPath: String
+        fingerprint: String?,
+        password: String? = nil,
+        publicKeyPath: String? = nil,
+        pinnedHosts: URL? = nil
     ) throws {
         guard let user = profile.user, let host = profile.host else {
-            throw SetupError.commandFailed(
-                "Remote hostname and username are required."
-            )
+            throw SetupError.commandFailed("Remote hostname and username are required.")
         }
 
         let process = Process()
         let input = Pipe()
-        let output = Pipe()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/expect")
         process.arguments = ["-f", "-"]
         process.standardInput = input
-        process.standardOutput = output
-        process.standardError = output
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
 
         var environment = ProcessInfo.processInfo.environment
-        environment["MUSICARDS_SYNC_PASSWORD"] = password
-        environment["MUSICARDS_SYNC_PUBLIC_KEY"] = privateKeyPath + ".pub"
-        environment["MUSICARDS_SYNC_USER"] = user
-        environment["MUSICARDS_SYNC_HOST"] = host
+        environment["LC_ALL"] = "C"
+        environment["MUSICARDS_SYNC_FINGERPRINT"] = fingerprint ?? ""
+        environment["MUSICARDS_SYNC_PASSWORD"] = password ?? ""
+        environment["MUSICARDS_SYNC_PUBLIC_KEY"] = publicKeyPath
+        environment["MUSICARDS_SYNC_PINNED_HOSTS"] = pinnedHosts?.path ?? ""
+        environment["MUSICARDS_SYNC_ENDPOINT"] = "\(user)@\(host)"
         environment["MUSICARDS_SYNC_PORT"] = String(profile.sshPort)
         process.environment = environment
 
         let script = #"""
         set timeout 30
-        log_user 1
-        spawn /usr/bin/ssh-copy-id -i $env(MUSICARDS_SYNC_PUBLIC_KEY) -p $env(MUSICARDS_SYNC_PORT) -o StrictHostKeyChecking=accept-new "$env(MUSICARDS_SYNC_USER)@$env(MUSICARDS_SYNC_HOST)"
+        log_user 0
+        set password $env(MUSICARDS_SYNC_PASSWORD)
+        unset env(MUSICARDS_SYNC_PASSWORD)
+        set fingerprint $env(MUSICARDS_SYNC_FINGERPRINT)
+        set common {-o ConnectTimeout=5 -o ConnectionAttempts=1 -o ControlMaster=no -o ControlPersist=no -o ControlPath=none -o VerifyHostKeyDNS=no -o FingerprintHash=sha256}
+        if {$env(MUSICARDS_SYNC_PINNED_HOSTS) ne ""} {
+            lappend common -o "UserKnownHostsFile=$env(MUSICARDS_SYNC_PINNED_HOSTS)" -o GlobalKnownHostsFile=none -o KnownHostsCommand=none -o UpdateHostKeys=no
+        }
+        set endpoint $env(MUSICARDS_SYNC_ENDPOINT)
+        set port $env(MUSICARDS_SYNC_PORT)
+
+        if {$password eq ""} {
+            spawn /usr/bin/ssh {*}$common -o BatchMode=no -o StrictHostKeyChecking=ask -o PreferredAuthentications=none -p $port $endpoint true
+            set answered 0
+            expect {
+                -re {Are you sure you want to continue connecting \(yes/no/\[fingerprint\]\)\?} {
+                    if {$answered || $fingerprint eq ""} { exit 125 }
+                    set answered 1
+                    send -- "$fingerprint\r"
+                    exp_continue -continue_timer
+                }
+                -re {Host key verification failed|Please type 'yes', 'no' or the fingerprint} { exit 125 }
+                -re {Could not resolve hostname|Connection refused|Connection timed out|Operation timed out|No route to host|Network is unreachable|Connection reset|Connection closed} { exit 126 }
+                timeout { exit 124 }
+                eof { catch wait; exit 0 }
+            }
+        }
+
+        spawn /usr/bin/ssh-copy-id -i $env(MUSICARDS_SYNC_PUBLIC_KEY) -p $port {*}$common -o BatchMode=no -o NumberOfPasswordPrompts=1 -o StrictHostKeyChecking=yes $endpoint
         expect {
-            -re "(?i)are you sure.*yes/no" {
-                send -- "yes\r"
-                exp_continue
+            -re {(?i)password:[ ]*$} {
+                send -- "$password\r"
+                exp_continue -continue_timer
             }
-            -re "(?i)password:" {
-                send -- "$env(MUSICARDS_SYNC_PASSWORD)\r"
-                exp_continue
-            }
-            timeout {
-                exit 124
-            }
+            -re {Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED} { exit 125 }
+            -re {Could not resolve hostname|Connection refused|Connection timed out|Operation timed out|No route to host|Network is unreachable|Connection reset|Connection closed} { exit 126 }
+            timeout { exit 124 }
             eof {
-                catch wait result
+                set result [wait]
                 exit [lindex $result 3]
             }
         }
         """#
 
         try process.run()
-        input.fileHandleForWriting.write(Data(script.utf8))
-        try? input.fileHandleForWriting.close()
-        let data = output.fileHandleForReading.readDataToEndOfFile()
+        try input.fileHandleForWriting.write(contentsOf: Data(script.utf8))
+        try input.fileHandleForWriting.close()
         process.waitUntilExit()
 
-        let details = String(decoding: data, as: UTF8.self)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        if process.terminationStatus == 124 {
+        switch process.terminationStatus {
+        case 0:
+            return
+        case 124:
             throw SetupError.pairingTimedOut
-        }
-        guard process.terminationStatus == 0 else {
-            throw SetupError.commandFailed(details)
+        case 125:
+            throw SSHInvocation.PairingFailure.hostKeyRejected
+        case 126:
+            throw SSHInvocation.PairingFailure.network
+        default:
+            throw SetupError.commandFailed("The public key could not be installed. Check the SSH password and server permissions.")
         }
     }
 

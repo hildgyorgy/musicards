@@ -46,6 +46,71 @@ statements rather than appending another contradictory checkpoint.
 
 ## Most recent application work and evidence
 
+- MusiCards and Sync share their license sheet implementation. Sync supplies
+  its own notices, typography configuration and sheet dimensions. The
+  macOS, iOS and Sync build resources matched the source files byte for byte.
+  `./Tools/verify.sh` passed (108 Sync tests, MusiCards macOS tests and unsigned
+  generic iOS build).
+- Sync tests cover a complete local Check and approved Sync through Verify,
+  actual destination deletion and index publication, failure and Stop during
+  transfer, pairing approval and error routing with injected services, and
+  bundled-rsync Unicode convergence on repeat. `./Tools/verify.sh` passed
+  (108 Sync tests, MusiCards macOS tests and unsigned generic iOS build).
+- Sync progress and saved Check logs retain the most recent 2,000 lines and
+  report omitted lines. A regression covers truncation of the recheck log
+  and preservation of its snapshot. `./Tools/verify.sh` passed (104 Sync
+  tests, MusiCards macOS tests and unsigned generic iOS build).
+- Sync labels its icon-only buttons for VoiceOver, uses a magnifying glass
+  for Check and shows full paths and status lines in hover help. Both
+  SF Symbols resolved in AppKit. `./Tools/verify.sh` passed (103 Sync tests,
+  MusiCards macOS tests and unsigned generic iOS build).
+- The Sync main window composes separate source, index, destination, preview,
+  transfer, summary and status views. It retains ownership of its sheets,
+  confirmation dialogs and folder panels. `./Tools/verify.sh` passed (103
+  Sync tests, MusiCards macOS tests and unsigned generic iOS build).
+- SyncEngine shares rsync transport arguments and executable validation.
+  SSHInvocation builds common options for the direct version probe and the
+  rsync remote shell. Existing fixtures and a read-only type probe regression
+  passed. `./Tools/verify.sh` passed (103 Sync tests, MusiCards macOS tests
+  and unsigned generic iOS build).
+- SyncProgressModel owns transfer counts, index progress and current and
+  saved logs. The ViewModel owns the operation phase and cancellation.
+  Model tests cover transfer accounting and the saved Check log.
+  `./Tools/verify.sh` passed (102 Sync tests, MusiCards macOS tests and unsigned
+  generic iOS build).
+- RsyncStatusModel owns local and remote version validation, status
+  presentation and background probe cancellation. A delayed remote failure
+  fixture verifies that a newer destination's status stays visible.
+  `./Tools/verify.sh` passed (100 Sync tests, MusiCards macOS tests and unsigned
+  generic iOS build).
+- SyncCoordinator owns Check and preview production alongside the approved
+  transfer and verification sequence. The ViewModel owns preview approval,
+  UI state and cancellation lifetime. Injected-transfer tests cover ordering,
+  a new deletion, cancellation before destination writes and cancellation
+  before a Check result is published. `./Tools/verify.sh` passed (99 Sync tests,
+  MusiCards macOS tests and unsigned generic iOS build).
+- Sync index invalidation preserves the destination folder mode and restores
+  its timestamps after removing the root manifest. Disposable fixtures
+  verified local invalidation and the remote receiver command over a local
+  test transport, including an accented path with an apostrophe.
+  `./Tools/verify.sh` passed (94 Sync tests, MusiCards macOS tests and unsigned
+  generic iOS build).
+- Native index generation sorts JSON keys and preserves the existing file
+  when the bytes match. A nonempty fixture retained its bytes and timestamp
+  across three separate reruns. `./Tools/verify.sh` passed (93 Sync tests,
+  MusiCards macOS tests and unsigned generic iOS build).
+- The native indexer reports unreadable subfolders by relative path in the
+  Sync progress log and MusiCards skipped-item report. A permissions fixture
+  verified that a readable sibling still enters the index.
+  `./Tools/verify.sh` passed (92 Sync tests, MusiCards macOS tests and unsigned
+  generic iOS build).
+- Sync SSH pairing distinguishes network, authentication and rsync
+  compatibility failures. New host fingerprints require explicit approval
+  before password-based setup, which uses strict verification against the
+  approved key. An isolated loopback SSH probe checked unknown, wrong and
+  accepted fingerprints. `./Tools/verify.sh` passed (91 Sync tests, MusiCards
+  macOS tests and unsigned generic iOS build). Password-based key installation
+  and the approval dialog were not exercised on a live server.
 - Sync rejects mounted volume roots and standard personal folder roots as
   local destinations. Dedicated subfolders remain selectable and remote
   validation is unchanged. The production validator rejected the root of a

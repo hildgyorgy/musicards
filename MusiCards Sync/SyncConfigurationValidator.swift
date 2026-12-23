@@ -89,10 +89,7 @@ nonisolated struct SyncConfigurationValidator: Sendable {
             try validateDestinationSafety(components, isRemote: true)
             do {
                 try SSHInvocation.validate(username: user, hostname: host)
-                _ = try SSHInvocation.rsyncRemoteShell(
-                    keyPath: configuration.sshKeyPath,
-                    port: destination.sshPort
-                )
+                try SSHInvocation.validateKeyPath(configuration.sshKeyPath)
             } catch SSHInvocation.ValidationError.invalidUsername {
                 throw ValidationError.invalidRemoteUsername
             } catch SSHInvocation.ValidationError.invalidHostname {

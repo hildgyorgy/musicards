@@ -44,16 +44,27 @@ enum LocalLibraryScanner {
     nonisolated static func enumerateAudioFiles(
         in rootURL: URL,
         stopAfterFirst: Bool = false
-    ) throws -> [LocalAudioFileCandidate] {
+    ) throws -> (files: [LocalAudioFileCandidate], unreadableDirectoryPaths: [String]) {
         let keys: [URLResourceKey] = [
             .isRegularFileKey,
             .fileSizeKey,
             .contentModificationDateKey
         ]
+        var unreadableDirectories: Set<String> = []
+        var rootReadError: (any Error)?
         guard let enumerator = FileManager.default.enumerator(
             at: rootURL,
             includingPropertiesForKeys: keys,
-            options: [.skipsHiddenFiles, .skipsPackageDescendants]
+            options: [.skipsHiddenFiles, .skipsPackageDescendants],
+            errorHandler: { url, error in
+                let path = relativePath(from: rootURL, to: url)
+                guard !path.isEmpty else {
+                    rootReadError = error
+                    return false
+                }
+                unreadableDirectories.insert(path)
+                return true
+            }
         ) else {
             throw MusicLibraryIndexError("Could not read the selected music folder")
         }
@@ -78,7 +89,9 @@ enum LocalLibraryScanner {
             )
             if stopAfterFirst { break }
         }
-        return candidates.sorted { $0.relativePath < $1.relativePath }
+        try Task.checkCancellation()
+        if let rootReadError { throw rootReadError }
+        return (candidates.sorted { $0.relativePath < $1.relativePath }, unreadableDirectories.sorted())
     }
 
     nonisolated static func readMetadata(from candidate: LocalAudioFileCandidate) async throws -> ScannedAudioFile {

@@ -22,6 +22,9 @@ type. Sync streams real rsync progress, not estimated animation.
 The preview shows the paths to remove or replace and keeps the Check log
 available to reopen. Confirmation for removals and type replacements defaults
 to Cancel. The sync summary counts completed operations reported by rsync.
+The progress and saved Check logs each retain the newest 2,000 lines and
+show how many earlier lines were omitted. Preview and progress calculations
+use the operation output before log truncation.
 Deliberate cancellation is a normal stopped state, not a raw rsync failure.
 Sleep prevention is released on success, failure and cancellation.
 Sync uses a single window. Quitting with an active operation requires
@@ -34,8 +37,13 @@ waits for that command to return before closing.
 
 | Component under `MusiCards Sync/` | Responsibility |
 | --- | --- |
-| `MusiCards_SyncApp.swift` / `ContentView.swift` | Native app/window and presentation |
-| `SyncViewModel.swift` | Observable state, workflows, selection, confirmation and operation lifetime |
+| `MusiCards_SyncApp.swift` / `ContentView.swift` | Native window, view composition and modal presentation |
+| `SyncSourceViews.swift`, `SyncDestinationView.swift`, `SyncPreviewView.swift`, `SyncTransferView.swift` | Main window sections |
+| `SyncSummaryView.swift` / `SyncWindowViews.swift` | Shared summary, window header, rsync status and window appearance |
+| `SyncViewModel.swift` | Observable state, selection, confirmation and operation lifetime |
+| `SyncCoordinator.swift` | Check and preview production, approved Sync and Verify |
+| `RsyncStatusModel.swift` | Local and remote version probes, status text and background probe lifetime |
+| `SyncProgressModel.swift` | Operation log, saved Check log, transfer counts and index progress |
 | `SyncEngine.swift` | Validated rsync process invocation, byte-stream output and cancellation |
 | `RsyncOutputParser.swift` / `SyncPreview.swift` | Deterministic preview/completion/progress projections |
 | `SyncConfiguration.swift` / `SyncConfigurationValidator.swift` | Configuration and conservative source/destination path checks |
@@ -46,9 +54,11 @@ waits for that command to return before closing.
 | `BundledRsync.swift` / `RsyncVersion.swift` | Bundled executable and local/remote capability validation |
 | `AppDesign.swift` / `SyncProgressView.swift` | Utility styling and detailed progress |
 
-`Shared/MusicLibraryIndex/` is compiled into both applications. Sync has 69 declared
-unit tests, including bundled-rsync fixtures. Do not restart the already completed
-ViewModel extraction/test introduction because an old review proposed it.
+`Shared/MusicLibraryIndex/` is compiled into both applications. Sync has
+coordinator tests with an injected transfer and bundled-rsync fixtures for
+filesystem behavior.
+Both apps use `Shared/Licenses/LicenseSheet.swift` for their license sheets.
+Sync supplies its own bundled notices, dividers and window dimensions.
 
 ## Index and transfer ordering
 
@@ -58,6 +68,10 @@ destination index, transfers music, publishes the index and then verifies. A
 partially copied library must not be advertised with a complete stale index.
 Check `performSync` before changing this sequence. The root manifest is excluded
 from ordinary rsync copying and handled by dedicated invalidation/publication.
+Index invalidation targets the root `library.json` and restores the destination
+folder's access and modification times after removal. The folder's permissions
+are preserved. The receiver must permit restoring those timestamps before the
+old manifest is removed.
 Check and Sync require at least one supported audio file in the source.
 Immediately before invalidating the destination index, Sync compares a fresh
 dry run against the approved preview by operation and path. New deletions,
@@ -66,8 +80,9 @@ updated preview. The dry run and execution are separate rsync processes, so
 changes in the interval between them are still possible. The standalone
 index command can still produce an empty index. Stopping Sync during indexing
 cancels the scan and leaves the destination index intact.
-Index generation reports unreadable audio metadata by relative path in the
-progress log. If a metadata read reaches 45 seconds, the indexer stops that
+Index generation reports unreadable subfolders and unreadable audio metadata
+by relative path in the progress log. It continues scanning accessible folders.
+If a metadata read reaches 45 seconds, the indexer stops that
 file's helper process and reports the timeout. Readable tracks continue into
 the index. The music transfer still uses the configured rsync rules.
 
@@ -76,6 +91,11 @@ need library.json; its copied files still need their MusicBrainz tags/catalog sc
 
 ## rsync, SSH and Unicode
 
+- Remote pairing reports network and rsync compatibility failures separately.
+  An unknown SSH host shows a SHA-256 fingerprint for approval before any
+  password is sent. OpenSSH verifies the approved fingerprint. Password-based
+  setup for that host uses a temporary known-hosts file containing the approved
+  key and strict verification. Changed or revoked known host keys are rejected.
 - Use the separately bundled rsync, currently 3.5.0, with required iconv/secluded
   argument support. Validate remote rsync too; the system Mac rsync is not a silent
   substitute. Preserve [source/provenance](../../ThirdParty/rsync/README.md) and
@@ -83,6 +103,8 @@ need library.json; its copied files still need their MusicBrainz tags/catalog sc
 - Arguments use explicit separators, validated paths/SSH parameters, literal
   8-bit output and UTF-8-MAC → UTF-8 conversion. Preserve source/destination slash
   semantics, deletion preview and system-file exclusions.
+  The engine shares the transport options and executable check across rsync
+  operations. Each operation supplies its own filters and output format.
 - `RsyncProcessState.start` synchronizes cancellation and process start under its
   lock. Cancellation signals the process group and waits for it to disappear,
   escalating if it remains active.
@@ -109,11 +131,18 @@ The app is a compact native Mac utility, not the main app's glass/card dashboard
 Keep the Source/Destination/Preview/Sync icon rail, prominent readable names,
 secondary monospaced paths, blue action/confirmation styling, thin actual progress,
 and the detailed progress sheet. Preserve normal traffic lights and window chrome.
+Icon-only actions have VoiceOver labels. Check uses a magnifying glass and the
+Sync action uses circular arrows. Hover help exposes full paths and status text.
 Do not add duplicate action controls or expose rsync internals as product choices.
 
 ## Verification
 
 Use `./Tools/verify.sh` from the repository root or the `MusiCards Sync` test scheme.
+The Sync tests use disposable folders for the full Check, approved Sync and
+Verify workflow, including destination deletion, index publication and Unicode
+convergence on repeat. Controlled transfer failures and cancellation verify that
+the invalidated destination index stays unpublished. Pairing tests inject the
+remote probe and setup service to check approval and error routing.
 Before engine/path/normalization changes inspect its tests and bundled-rsync
 fixtures. Physical SSH pairing, remote destination permissions, Unicode repair
 and full real-library synchronization are separate checks; they are not authorized

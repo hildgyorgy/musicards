@@ -47,7 +47,7 @@ final class SyncViewModelTests: XCTestCase {
     func testUnsupportedLocalRsyncDisablesCheck() {
         let model = makeModel()
         model.selectSource(path: "/tmp/Music")
-        model.localRsyncStatus = .tooOld(
+        model.rsyncStatus.localRsyncStatus = .tooOld(
             RsyncVersionInfo(
                 version: RsyncVersion(major: 3, minor: 1, patch: 3),
                 displayLine: "rsync version 3.1.3",
@@ -56,14 +56,106 @@ final class SyncViewModelTests: XCTestCase {
         )
 
         XCTAssertFalse(model.canCheck)
-        XCTAssertTrue(model.localRsyncStatusIsError)
-        XCTAssertTrue(model.localRsyncVersionText.contains("requires 3.2.6"))
+        XCTAssertTrue(model.rsyncStatus.localRsyncStatusIsError)
+        XCTAssertTrue(model.rsyncStatus.localRsyncVersionText.contains("requires 3.2.6"))
+    }
+
+    @MainActor
+    func testPairingWaitsForHostApprovalBeforeInstallingAndSaving() async throws {
+        let setup = PairingProbe()
+        let fingerprint = "SHA256:" + String(repeating: "A", count: 43)
+        let profile = remoteDestination()
+        let model = makePairingModel(setup: setup) { _ in
+            setup.steps.append("probe")
+            if !setup.steps.contains("approve") {
+                throw SSHInvocation.PairingFailure.unknownHost(fingerprint: fingerprint)
+            }
+            if !setup.steps.contains("install") {
+                throw SSHInvocation.PairingFailure.authenticationRequired
+            }
+        }
+
+        do {
+            try await model.pairAndAddRemoteDestination(profile, password: "fixture-password", approvedHostFingerprint: nil)
+            XCTFail("Expected host approval to be required")
+        } catch let error as SSHInvocation.PairingFailure {
+            XCTAssertEqual(error, .unknownHost(fingerprint: fingerprint))
+        }
+        XCTAssertEqual(setup.steps, ["key pair", "probe"])
+        XCTAssertTrue(model.remoteDestinations.isEmpty)
+
+        try await model.pairAndAddRemoteDestination(profile, password: "fixture-password", approvedHostFingerprint: fingerprint)
+        XCTAssertEqual(setup.steps, ["key pair", "probe", "key pair", "approve", "probe", "install", "probe"])
+        XCTAssertEqual(setup.approvedFingerprint, fingerprint)
+        XCTAssertEqual(setup.installedForFingerprint, fingerprint)
+        XCTAssertEqual(model.remoteDestinations, [profile])
+        XCTAssertEqual(RemoteDestinationStore(userDefaults: userDefaults).load(), [profile])
+    }
+
+    @MainActor
+    func testNetworkAndRsyncVersionErrorsDoNotTriggerPasswordSetup() async {
+        let failures: [any Error] = [
+            SSHInvocation.PairingFailure.network,
+            SyncEngine.SyncEngineError.rsyncTooOld(
+                location: "remote", found: RsyncVersion(major: 3, minor: 0, patch: 0),
+                required: RsyncRequirements.remoteMinimum
+            )
+        ]
+        for expectedError in failures {
+            let setup = PairingProbe()
+            let model = makePairingModel(setup: setup) { _ in throw expectedError }
+            do {
+                try await model.pairAndAddRemoteDestination(
+                    remoteDestination(), password: "fixture-password", approvedHostFingerprint: nil
+                )
+                XCTFail("Expected pairing to fail")
+            } catch {
+                XCTAssertEqual(error.localizedDescription, expectedError.localizedDescription)
+            }
+            XCTAssertEqual(setup.steps, ["key pair"])
+            XCTAssertTrue(model.remoteDestinations.isEmpty)
+        }
+    }
+
+    @MainActor
+    private func makePairingModel(
+        setup: PairingProbe, probe: @escaping (SyncEngine) async throws -> Void
+    ) -> SyncViewModel {
+        SyncViewModel(
+            configurationStore: SyncConfigurationStore(userDefaults: userDefaults),
+            remoteDestinationStore: RemoteDestinationStore(userDefaults: userDefaults),
+            remoteLocationSetupService: setup,
+            probeRemoteForPairing: probe
+        )
+    }
+
+    @MainActor
+    private final class PairingProbe: RemoteLocationSettingUp {
+        var steps: [String] = []
+        var approvedFingerprint: String?
+        var installedForFingerprint: String?
+
+        func ensureKeyPair(at privateKeyPath: String) async throws {
+            steps.append("key pair")
+        }
+
+        func approveHostKey(for profile: DestinationProfile, fingerprint: String) async throws {
+            steps.append("approve")
+            approvedFingerprint = fingerprint
+        }
+
+        func installPublicKey(
+            for profile: DestinationProfile, password: String, privateKeyPath: String, fingerprint: String?
+        ) async throws {
+            steps.append("install")
+            installedForFingerprint = fingerprint
+        }
     }
 
     @MainActor
     func testRemoteRsyncStatusShowsVersionAndDestination() {
         let model = makeModel()
-        model.remoteRsyncStatus = .available(
+        model.rsyncStatus.remoteRsyncStatus = .available(
             destinationName: "CasaOS – RPi 4",
             info: RsyncVersionInfo(
                 version: RsyncVersion(major: 3, minor: 2, patch: 7),
@@ -73,10 +165,10 @@ final class SyncViewModelTests: XCTestCase {
         )
 
         XCTAssertEqual(
-            model.remoteRsyncVersionText,
+            model.rsyncStatus.remoteRsyncVersionText,
             "Remote  rsync version 3.2.7 protocol version 32 · CasaOS – RPi 4"
         )
-        XCTAssertFalse(model.remoteRsyncStatusIsError)
+        XCTAssertFalse(model.rsyncStatus.remoteRsyncStatusIsError)
     }
 
     @MainActor
@@ -85,7 +177,7 @@ final class SyncViewModelTests: XCTestCase {
 
         model.selectLocalDestination(path: "/tmp/Destination")
 
-        XCTAssertNil(model.remoteRsyncVersionText)
+        XCTAssertNil(model.rsyncStatus.remoteRsyncVersionText)
     }
 
     @MainActor
@@ -121,7 +213,7 @@ final class SyncViewModelTests: XCTestCase {
     @MainActor
     func testSyncStatusDistinguishesVerificationFailure() {
         let model = makeModel()
-        model.syncProgress = 1
+        model.progress.fraction = 1
         model.syncPhase = .verificationFailed
 
         XCTAssertEqual(
@@ -135,7 +227,7 @@ final class SyncViewModelTests: XCTestCase {
         let model = makeModel()
         model.preview.newFiles = (1...10).map { "track-\($0).m4a" }
         model.hasChecked = true
-        model.syncCompletedSummary = SyncSummary(
+        model.progress.completedSummary = SyncSummary(
             newFiles: 3,
             modifiedFiles: 1,
             newFolders: 2,
@@ -143,9 +235,9 @@ final class SyncViewModelTests: XCTestCase {
             deletedFolders: 0,
             systemCleanup: 1
         )
-        model.syncCompletedFileCount = 3
-        model.syncTotalFileCount = 10
-        model.libraryIndexSyncSummary = LibraryIndexSyncSummary(
+        model.progress.completedFileCount = 3
+        model.progress.totalFileCount = 10
+        model.progress.indexSummary = LibraryIndexSyncSummary(
             indexGenerated: true,
             previousIndexRemoved: true,
             newIndexPublished: false,
@@ -157,9 +249,9 @@ final class SyncViewModelTests: XCTestCase {
         XCTAssertEqual(model.preview.newFiles.count, 10)
         XCTAssertEqual(
             model.displayedSyncSummary,
-            model.syncCompletedSummary
+            model.progress.completedSummary
         )
-        XCTAssertEqual(model.syncFileProgressText, "3 files completed")
+        XCTAssertEqual(model.progress.fileProgressText(for: model.syncPhase), "3 files completed")
         XCTAssertEqual(
             model.displayedLibraryIndexSyncSummary,
             LibraryIndexSyncSummary(
@@ -176,13 +268,13 @@ final class SyncViewModelTests: XCTestCase {
 
         XCTAssertEqual(
             model.displayedSyncSummary,
-            model.syncCompletedSummary
+            model.progress.completedSummary
         )
         XCTAssertEqual(model.preview.newFiles.count, 10)
 
         model.syncPhase = .synchronizing
 
-        XCTAssertEqual(model.syncFileProgressText, "3 / 10 files")
+        XCTAssertEqual(model.progress.fileProgressText(for: model.syncPhase), "3 / 10 files")
     }
 
     @MainActor
@@ -201,14 +293,14 @@ final class SyncViewModelTests: XCTestCase {
         let model = makeModel()
         model.preview.newFiles = ["album/track.m4a"]
         model.hasChecked = true
-        model.syncProgress = 0.5
+        model.progress.fraction = 0.5
 
         let destination = remoteDestination()
         model.addRemoteDestination(destination)
 
         XCTAssertFalse(model.hasChecked)
         XCTAssertFalse(model.preview.hasChanges)
-        XCTAssertNil(model.syncProgress)
+        XCTAssertNil(model.progress.fraction)
         XCTAssertEqual(model.configuration.destination, destination)
     }
 
@@ -252,6 +344,130 @@ final class SyncViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testApprovedSyncCopiesTrackDeletesObsoleteTrackAndPublishesVerifiedIndex() async throws {
+        let folders = try makeSyncFolders()
+        defer { try? FileManager.default.removeItem(at: folders.root) }
+        let model = makeModel()
+        model.selectSource(path: folders.source.path)
+        model.selectLocalDestination(path: folders.destination.path)
+        let track = taggedTrack()
+        try track.write(to: folders.source.appendingPathComponent("new.flac"))
+        let obsolete = folders.destination.appendingPathComponent("obsolete.flac")
+        try Data("obsolete".utf8).write(to: obsolete)
+        let targetIndex = folders.destination.appendingPathComponent("library.json")
+        let oldIndex = Data("old index".utf8)
+        try oldIndex.write(to: targetIndex)
+
+        model.checkSync()
+        try await waitUntil { !model.isChecking }
+        XCTAssertEqual(model.preview.newFiles, ["new.flac"])
+        XCTAssertEqual(model.preview.deletedFiles, ["obsolete.flac"])
+        XCTAssertTrue(model.canSync)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: obsolete.path))
+        XCTAssertEqual(try Data(contentsOf: targetIndex), oldIndex)
+
+        model.performSync()
+        try await waitUntil { !model.isSyncing }
+        XCTAssertEqual(model.syncPhase, .completed)
+        XCTAssertNil(model.errorMessage)
+        XCTAssertTrue(model.progress.indexSummary.previousIndexRemoved)
+        XCTAssertTrue(model.progress.indexSummary.newIndexPublished)
+        XCTAssertEqual(model.progress.completedSummary.newFiles, 1)
+        XCTAssertEqual(model.progress.completedSummary.deletedFiles, 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: obsolete.path))
+        XCTAssertEqual(try Data(contentsOf: folders.destination.appendingPathComponent("new.flac")), track)
+        XCTAssertEqual(try Data(contentsOf: targetIndex), try Data(contentsOf: folders.source.appendingPathComponent("library.json")))
+        let index = try await LocalLibraryManifestLoader.load(from: folders.destination)
+        XCTAssertEqual(index.files.map(\.relativePath), ["new.flac"])
+    }
+
+    @MainActor
+    func testFailedTransferLeavesInvalidatedDestinationIndexUnpublished() async throws {
+        try await checkInterruptedTransfer(stop: false)
+    }
+
+    @MainActor
+    func testStopDuringActiveTransferWaitsAndLeavesDestinationIndexUnpublished() async throws {
+        try await checkInterruptedTransfer(stop: true)
+    }
+
+    @MainActor
+    private func checkInterruptedTransfer(stop: Bool) async throws {
+        let manager = FileManager.default
+        let folders = try makeSyncFolders()
+        defer { try? manager.removeItem(at: folders.root) }
+        let targetIndex = folders.destination.appendingPathComponent("library.json")
+        try Data("stale index".utf8).write(to: targetIndex)
+        try taggedTrack().write(to: folders.source.appendingPathComponent("new.flac"))
+
+        let realRsync = try XCTUnwrap(BundledRsync.executableURL())
+        try manager.createSymbolicLink(at: folders.root.appendingPathComponent("bundled-rsync"), withDestinationURL: realRsync)
+        let marker = folders.root.appendingPathComponent("transfer-pid")
+        let executable = folders.root.appendingPathComponent("rsync-fixture")
+        let script = """
+        #!/bin/sh
+        fixture=$(/usr/bin/dirname "$0")
+        for argument do
+            if [ "$argument" = --no-inc-recursive ]; then
+                printf '%s\\n' "$$" > "$fixture/transfer-pid"
+                \(stop ? "exec /bin/sleep 30" : "echo 'Simulated transfer failure' >&2; exit 23")
+            fi
+        done
+        exec "$fixture/bundled-rsync" "$@"
+
+        """
+        try Data(script.utf8).write(to: executable)
+        try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+
+        let model = makeModel(rsyncExecutableURL: executable)
+        model.selectSource(path: folders.source.path)
+        model.selectLocalDestination(path: folders.destination.path)
+        model.checkSync()
+        try await waitUntil { !model.isChecking }
+        XCTAssertTrue(model.canSync)
+        model.performSync()
+        defer { model.stopCurrentOperation() }
+
+        if stop {
+            var transferPID: pid_t?
+            try await waitUntil {
+                transferPID = (try? String(contentsOf: marker, encoding: .utf8))
+                    .flatMap { pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+                return transferPID != nil
+            }
+            let pid = try XCTUnwrap(transferPID)
+            XCTAssertEqual(model.syncPhase, .synchronizing)
+            XCTAssertEqual(kill(pid, 0), 0)
+            model.stopCurrentOperation()
+            try await waitUntil { !model.isSyncing }
+            XCTAssertEqual(kill(pid, 0), -1)
+            XCTAssertEqual(model.syncPhase, .synchronizationStopped)
+            XCTAssertNil(model.errorMessage)
+        } else {
+            try await waitUntil { !model.isSyncing }
+            XCTAssertEqual(model.syncPhase, .synchronizationFailed)
+            XCTAssertTrue(model.errorMessage?.contains("exit code 23") == true)
+        }
+
+        XCTAssertTrue(manager.fileExists(atPath: marker.path))
+        XCTAssertTrue(model.progress.indexSummary.previousIndexRemoved)
+        XCTAssertFalse(model.progress.indexSummary.newIndexPublished)
+        XCTAssertFalse(manager.fileExists(atPath: targetIndex.path))
+        XCTAssertFalse(manager.fileExists(atPath: folders.destination.appendingPathComponent("new.flac").path))
+        let sourceIndex = try await LocalLibraryManifestLoader.load(from: folders.source)
+        XCTAssertEqual(sourceIndex.files.map(\.relativePath), ["new.flac"])
+    }
+
+    private func taggedTrack() -> Data {
+        let comment = Data("MUSICBRAINZ_ALBUMID=aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa".utf8)
+        var length = UInt32(comment.count).littleEndian
+        var payload = Data([0, 0, 0, 0, 1, 0, 0, 0])
+        payload.append(withUnsafeBytes(of: &length) { Data($0) })
+        payload.append(comment)
+        return Data("fLaC".utf8) + Data([0x84, 0, 0, UInt8(payload.count)]) + payload
+    }
+
+    @MainActor
     func testSyncStopsForDifferentDeletionAtSameCountAndRequiresFreshConfirmation() async throws {
         let folders = try makeSyncFolders()
         defer { try? FileManager.default.removeItem(at: folders.root) }
@@ -279,7 +495,7 @@ final class SyncViewModelTests: XCTestCase {
         try await waitUntil { !model.isChecking }
         XCTAssertEqual(model.preview.deletedFiles, ["already-approved/old.flac"])
         XCTAssertEqual(model.preview.deletedFolders, ["already-approved/"])
-        XCTAssertFalse(model.checkLog.isEmpty)
+        XCTAssertFalse(model.progress.checkLog.lines.isEmpty)
 
         try FileManager.default.removeItem(at: earlier)
         try FileManager.default.removeItem(at: folders.source.appendingPathComponent(removedFolder))
@@ -289,15 +505,15 @@ final class SyncViewModelTests: XCTestCase {
         XCTAssertEqual(model.preview.deletedFolders, ["\(removedFolder)/"])
         XCTAssertTrue(model.errorMessage?.contains("confirm Sync again") == true)
         XCTAssertTrue(model.canSync)
-        XCTAssertFalse(model.libraryIndexSyncSummary.previousIndexRemoved)
+        XCTAssertFalse(model.progress.indexSummary.previousIndexRemoved)
         XCTAssertEqual(try Data(contentsOf: targetIndex), original)
         XCTAssertTrue(FileManager.default.fileExists(atPath: folders.destination.appendingPathComponent(removedName).path))
 
         model.performSync()
         try await waitUntil { !model.isSyncing }
         XCTAssertEqual(model.syncPhase, .completed)
-        XCTAssertEqual(model.syncCompletedSummary.deletedFiles, 1)
-        XCTAssertEqual(model.syncCompletedSummary.deletedFolders, 1)
+        XCTAssertEqual(model.progress.completedSummary.deletedFiles, 1)
+        XCTAssertEqual(model.progress.completedSummary.deletedFolders, 1)
         XCTAssertFalse(FileManager.default.fileExists(atPath: folders.destination.appendingPathComponent(removedFolder).path))
     }
 
@@ -323,7 +539,7 @@ final class SyncViewModelTests: XCTestCase {
         try await waitUntil { !model.isSyncing }
         XCTAssertEqual(model.preview.modifiedFiles, ["new.flac"])
         XCTAssertTrue(model.errorMessage?.contains("confirm Sync again") == true)
-        XCTAssertFalse(model.libraryIndexSyncSummary.previousIndexRemoved)
+        XCTAssertFalse(model.progress.indexSummary.previousIndexRemoved)
         XCTAssertEqual(try Data(contentsOf: destinationTrack), original)
         XCTAssertEqual(try Data(contentsOf: targetIndex), original)
     }
@@ -404,9 +620,13 @@ final class SyncViewModelTests: XCTestCase {
         XCTAssertTrue(model.canSync)
         model.performSync()
         defer { model.stopCurrentOperation() }
-        try await waitUntil { FileManager.default.fileExists(atPath: marker.path) }
-        let pid = try XCTUnwrap(pid_t(String(contentsOf: marker, encoding: .utf8)
-            .trimmingCharacters(in: .whitespacesAndNewlines)))
+        var workerPID: pid_t?
+        try await waitUntil {
+            workerPID = (try? String(contentsOf: marker, encoding: .utf8))
+                .flatMap { pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+            return workerPID != nil
+        }
+        let pid = try XCTUnwrap(workerPID)
         XCTAssertEqual(kill(pid, 0), 0)
         XCTAssertEqual(model.syncPhase, .generatingIndex)
 
@@ -421,7 +641,7 @@ final class SyncViewModelTests: XCTestCase {
 
         XCTAssertEqual(model.syncPhase, .synchronizationStopped)
         XCTAssertNil(model.errorMessage)
-        XCTAssertFalse(model.libraryIndexSyncSummary.previousIndexRemoved)
+        XCTAssertFalse(model.progress.indexSummary.previousIndexRemoved)
         XCTAssertEqual(try Data(contentsOf: targetIndex), original)
         XCTAssertFalse(FileManager.default.fileExists(
             atPath: folders.destination.appendingPathComponent("track.flac").path
@@ -489,16 +709,20 @@ final class SyncViewModelTests: XCTestCase {
     }
 
     @MainActor
-    private func makeModel(metadataWorker: MetadataWorkerClient = MetadataWorkerClient()) -> SyncViewModel {
+    private func makeModel(
+        metadataWorker: MetadataWorkerClient = MetadataWorkerClient(),
+        rsyncExecutableURL: URL? = BundledRsync.executableURL()
+    ) -> SyncViewModel {
         let model = SyncViewModel(
             configurationStore: SyncConfigurationStore(userDefaults: userDefaults),
             remoteDestinationStore: RemoteDestinationStore(
                 userDefaults: userDefaults
             ),
-            metadataWorker: metadataWorker
+            metadataWorker: metadataWorker,
+            rsyncExecutableURL: rsyncExecutableURL
         )
 
-        model.localRsyncStatus = .available(
+        model.rsyncStatus.localRsyncStatus = .available(
             RsyncVersionInfo(
                 version: RsyncVersion(major: 3, minor: 4, patch: 4),
                 displayLine: "rsync version 3.4.4",
