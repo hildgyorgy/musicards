@@ -486,6 +486,9 @@ final class SyncViewModel {
                     lineBuffer.drain(),
                     tracksFileProgress: true
                 )
+                if case .deletionLimitReached? = error as? SyncEngine.SyncEngineError {
+                    invalidatePreview(resetProgress: false)
+                }
                 let message = error.localizedDescription
                 if progress.indexSummary.newIndexPublished {
                     syncPhase = .verificationFailed

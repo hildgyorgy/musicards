@@ -63,6 +63,12 @@ nonisolated struct SyncPreview: Sendable {
     var deletedFolders: [String] = []
     var systemCleanup: [String] = []
 
+    // rsync counts extraneous files, directories and excluded items, but
+    // skips counting removals made to replace an item at the same path.
+    var destinationDeletionCount: Int {
+        deletedFiles.count + deletedFolders.count + systemCleanup.count
+    }
+
     var removalsAndReplacements: [String] {
         deletedFiles + deletedFolders + systemCleanup + typeChanges
     }

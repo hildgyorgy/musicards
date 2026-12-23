@@ -4,11 +4,9 @@ Updated **2026-12-24**. Start at [README](../README.md) and [AGENTS.md](../AGENT
 
 ## Current checkout
 
-- The release artwork and search updates build on local commit `9f16958`.
-  Check the working tree and branch before switching Macs or preparing a release.
-- The merged window-drag branch was removed locally. The UPnP prototype branch
-  was removed locally and on origin after the seek and SOAP Fault regressions
-  passed.
+- The seven-round review landed through `1a07662`. Local follow-up changes
+  cover search pagination, saved Navidrome profile deletion and the Sync deletion
+  cap. Check the working tree and branch before switching Macs or preparing a release.
 - Project versions are **MusiCards 2.6 (15)** and **MusiCards Sync 1.0 (2)**.
   These are development versions. The current Store build and submission status
   have not been verified.
@@ -20,54 +18,32 @@ Updated **2026-12-24**. Start at [README](../README.md) and [AGENTS.md](../AGENT
 
 ## Latest verification
 
-- A live MusicBrainz comparison for Become Desert preserved the edition
-  fields used by the app with `artist-credits+labels+media`. The expanded release
-  and recording responses contained the same composer credit as the separate
-  work lookup. Tests cover request parameters, embedded credits and fallbacks.
-- In a macOS harness, 100 repeated reads of the two Navidrome editor properties
-  went from 200 credential-store calls to zero in each tested profile state.
-  Three half-second local decoder pauses went from 50 timer callbacks to zero
-  each. Playback and resume each delivered about 50 callbacks per half-second.
-  The measurements used test credentials and an inert audio driver.
-- Round 7 separates artist, release, recents, discovery and playback-start
-  responsibilities from deck navigation. The Release card bounds borrowed
-  streaming lookups, version pagination can retry, and Sync asks twice before
-  deleting more than 100 files. Automated tests cover the visibility and request
-  limit, retry and playback entry points, and the Sync deletion threshold.
-  An unchanged local manifest entry leaves its SwiftData audio record clean.
-  Full verification passed for both macOS suites, the unsigned iOS build and
-  the Python UPnP tests. Physical view and confirmation checks remain open.
-- The release card and search results publish metadata independently of
-  artwork. Gated-cover regressions cover cached TIFF decoding, failed and
-  stale cover responses, PNG output and preserving artwork in the queue.
-  Full verification passed on 2026-12-24 after a retry. The previous run
-  failed in the Sync rsync cancellation test while reading the child PID.
-- Removed three unused legacy icon assets. The macOS and iOS app icon files,
-  compiled asset catalogs and icon plist entries matched before and after.
-- The standalone AVM SetNext probe accepts addresses interactively or as
-  arguments. Offline fixtures checked argument forwarding, SSDP fallback and
-  the playback confirmation. The updated probe has yet to run on hardware.
-- Round 6 finishes with checked `Sendable` for the recent-content snapshots,
-  a 26.0 deployment baseline and one iOS source for each plist key. The
-  generated macOS and iOS app plists matched their baseline. Sync added
-  its copyright entry.
-- [`Tools/verify.sh`](../Tools/verify.sh) includes the offline UPnP playlist
-  tests. CI supplies the base commit for the whitespace check. On 2026-12-23
-  verification passed from fresh DerivedData on macOS and iOS, including both
-  macOS test suites and all ten Python tests. Xcode reported skipped App
-  Intents metadata extraction for targets without the framework.
-- The test hosts skip live startup. During the isolation check, both production
-  preferences domains and the readable storage paths matched before and after
-  the run. The comparison could not access five protected entries.
-- The deadline-based wait and gated-response changes passed 20 repetitions of
-  132 MusiCards tests and 27 Sync view-model tests. See [Release](RELEASE.md)
-  for fixture conventions and verification commands.
+- Full verification passed for both macOS suites, the unsigned iOS build and
+  the Python UPnP tests. The Sync cancellation regression passed 15 consecutive
+  runs after the fixture fix.
+- Search regressions simulate a later artist or release page failing and retry
+  the same offset with the previous results still visible.
+- Sync tests introduce a destination-only file after preview and verify that
+  rsync preserves it when zero deletions were allowed. The coordinator keeps
+  the index unpublished when the deletion cap is reached. The cancellation
+  fixture publishes the child PID atomically before the test reads it.
+- Earlier checks covered artwork compatibility and delayed loading, MusicBrainz
+  request fields and composer fallback, test-storage isolation and local
+  playback and credential-store changes. Details are in the topic docs and Git
+  history.
 
 ## Open manual verification
 
+Record the app build, OS and device or destination for each run, together with
+steps, expected behavior and the observed result. Start with the app and renderer
+flows, use a disposable destination for destructive Sync checks, and run the
+CarPlay scenarios on the signed release candidate.
+
 - On iPhone and iPad, check deck drag cleanup, post-dismissal presentation,
   SOURCE/OUTPUT picker layout and VoiceOver. Include iPad Split View and Stage
-  Manager sizing, plus SOURCE profile migration on a device.
+  Manager sizing and SOURCE profile migration. On iOS and macOS, use a temporary
+  Navidrome profile to check that Cancel keeps it and Delete removes only the
+  named profile.
 - On iPhone, check Shazam permission, recognition, failure, cancellation or
   timeout, then explicit Play to verify audible resume. In Apple Music, change
   tracks within an album and then switch albums to check the Now Playing offer.

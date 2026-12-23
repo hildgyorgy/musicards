@@ -126,9 +126,13 @@ Keep conservative rejection of roots/home/system trees and local symlink
 resolution. Local destination selection and validation reject mounted volume
 roots and standard personal folder roots such as Desktop, Documents, Downloads
 and Music. A dedicated subfolder can still be selected. Remote validation keeps
-its existing rules. Remote dot normalization is not a full remote symlink audit; a path
-guard is not a preview-bound deletion budget. Real destination operations need
-explicit scope and confirmation; use disposable folders for tests.
+its existing rules. Remote dot normalization is not a full remote symlink audit.
+The main transfer caps extraneous deletions at the count in the rechecked preview,
+including folders and system cleanup. If rsync skips any deletions because of the
+cap, Sync leaves the index unpublished and requires a fresh Check. Transfers can
+already have made partial changes at that point. The cap covers counts only and
+does not constrain which paths are removed or prevent replacements and overwrites.
+Use disposable folders for tests.
 
 The app is a compact native Mac utility, not the main app's glass/card dashboard.
 Keep the Source/Destination/Preview/Sync icon rail, prominent readable names,

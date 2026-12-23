@@ -7,6 +7,8 @@ struct NavidromeProfileList: View {
     let onDelete: (UUID) -> Void
     let onCreate: () -> Void
 
+    @State private var profileToDelete: NavidromeConnectionProfile?
+
     var body: some View {
         Group {
             #if os(iOS)
@@ -23,6 +25,19 @@ struct NavidromeProfileList: View {
             #endif
         }
         .frame(width: 320, height: min(440, CGFloat(navidromeConnection.connectionProfiles.count + 1) * profileControlHeight + 8))
+        .alert(
+            "Delete saved profile?",
+            isPresented: Binding(
+                get: { profileToDelete != nil },
+                set: { if !$0 { profileToDelete = nil } }
+            ),
+            presenting: profileToDelete
+        ) { profile in
+            Button("Delete", role: .destructive) { onDelete(profile.id) }
+            Button("Cancel", role: .cancel) {}
+        } message: { profile in
+            Text("Delete “\(profile.name)” and its saved sign-in details?")
+        }
     }
 
     @ViewBuilder
@@ -48,7 +63,7 @@ struct NavidromeProfileList: View {
                 .buttonStyle(.plain)
 
                 Button(role: .destructive) {
-                    onDelete(profile.id)
+                    profileToDelete = profile
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundStyle(.red)

@@ -198,6 +198,7 @@ nonisolated final class SyncEngine: Sendable {
         case rsyncMissingIconv(location: String)
         case remoteRsyncUnavailable(details: String)
         case invalidRemoteConfiguration(String)
+        case deletionLimitReached
         case rsyncFailed(exitCode: Int32, details: String)
         case cancelled
 
@@ -217,6 +218,8 @@ nonisolated final class SyncEngine: Sendable {
                     : "The remote rsync installation could not be verified. \(details)"
             case .invalidRemoteConfiguration(let details):
                 return "The remote destination configuration is invalid. \(details)"
+            case .deletionLimitReached:
+                return "The destination needed more deletions than the last preview allowed. Some changes may already have been applied. Run Check again before syncing."
             case .rsyncFailed(let exitCode, let details):
                 return details.isEmpty
                     ? "rsync failed with exit code \(exitCode)."
@@ -320,12 +323,12 @@ nonisolated final class SyncEngine: Sendable {
     }
 
     func sync(
+        maximumDeletions: Int? = nil,
         onOutput: @escaping @Sendable ([String]) -> Void = { _ in }
     ) async throws {
         _ = try await runRsync(
             dryRun: false,
-            invalidatesLibraryIndex: false,
-            publishesLibraryIndex: false,
+            maximumDeletions: maximumDeletions,
             onOutput: onOutput
         )
     }
@@ -355,6 +358,7 @@ nonisolated final class SyncEngine: Sendable {
     private func runRsync(
         dryRun: Bool,
         probesTypeChanges: Bool = false,
+        maximumDeletions: Int? = nil,
         invalidatesLibraryIndex: Bool = false,
         publishesLibraryIndex: Bool = false,
         onOutput: @escaping @Sendable ([String]) -> Void
@@ -372,6 +376,7 @@ nonisolated final class SyncEngine: Sendable {
                         rsyncExecutableURL: rsyncExecutableURL,
                         dryRun: dryRun,
                         probesTypeChanges: probesTypeChanges,
+                        maximumDeletions: maximumDeletions,
                         invalidatesLibraryIndex: invalidatesLibraryIndex,
                         publishesLibraryIndex: publishesLibraryIndex,
                         processState: processState,
@@ -392,6 +397,7 @@ nonisolated final class SyncEngine: Sendable {
         rsyncExecutableURL: URL?,
         dryRun: Bool,
         probesTypeChanges: Bool,
+        maximumDeletions: Int?,
         invalidatesLibraryIndex: Bool,
         publishesLibraryIndex: Bool,
         processState: RsyncProcessState,
@@ -442,7 +448,8 @@ nonisolated final class SyncEngine: Sendable {
             process.arguments = try rsyncArguments(
                 configuration: configuration,
                 dryRun: dryRun,
-                probesTypeChanges: probesTypeChanges
+                probesTypeChanges: probesTypeChanges,
+                maximumDeletions: maximumDeletions
             )
         }
 
@@ -510,6 +517,10 @@ nonisolated final class SyncEngine: Sendable {
             throw SyncEngineError.cancelled
         }
 
+        // rsync exit 25 means it skipped deletions after reaching --max-delete.
+        if maximumDeletions != nil, process.terminationStatus == 25 {
+            throw SyncEngineError.deletionLimitReached
+        }
         guard process.terminationStatus == 0 else {
             throw SyncEngineError.rsyncFailed(
                 exitCode: process.terminationStatus,
@@ -610,7 +621,8 @@ nonisolated final class SyncEngine: Sendable {
     static func rsyncArguments(
         configuration: SyncConfiguration,
         dryRun: Bool,
-        probesTypeChanges: Bool = false
+        probesTypeChanges: Bool = false,
+        maximumDeletions: Int? = nil
     ) throws -> [String] {
 
         var options = [
@@ -627,6 +639,9 @@ nonisolated final class SyncEngine: Sendable {
             options.append(contentsOf: ["--ignore-existing", "--info=skip2"])
         } else {
             options.append(contentsOf: ["--delete", "--delete-excluded"])
+            if !dryRun, let maximumDeletions {
+                options.append("--max-delete=\(maximumDeletions)")
+            }
         }
 
         if dryRun {

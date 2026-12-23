@@ -19,7 +19,8 @@ final class SyncEnginePreviewTests: XCTestCase {
         trap '' TERM
         /bin/sleep 15 &
         child=$!
-        printf '%s\\n' "$child" > "\(marker.path)"
+        printf '%s\\n' "$child" > "\(marker.path).tmp"
+        /bin/mv "\(marker.path).tmp" "\(marker.path)"
         wait "$child"
 
         """
@@ -137,7 +138,7 @@ final class SyncEnginePreviewTests: XCTestCase {
         XCTAssertTrue(manager.fileExists(atPath: destination.appendingPathComponent("folder-to-link/old.flac").path))
 
         let lines = RsyncLineBuffer()
-        try await engine.sync { lines.append($0) }
+        try await engine.sync(maximumDeletions: preview.destinationDeletionCount) { lines.append($0) }
         let completionParser = RsyncCompletedItemParser()
         var tracker = RsyncProgressTracker(preview: preview)
         for line in lines.drain() {
@@ -158,6 +159,40 @@ final class SyncEnginePreviewTests: XCTestCase {
         }
         let verification = try await engine.preview()
         XCTAssertFalse(verification.hasChanges)
+    }
+
+    func testTransferCapsDeletionsWhenDestinationChangesAfterPreview() async throws {
+        let manager = FileManager.default
+        let fixture = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let source = fixture.appendingPathComponent("source")
+        let destination = fixture.appendingPathComponent("destination")
+        try manager.createDirectory(at: source, withIntermediateDirectories: true)
+        try manager.createDirectory(at: destination, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: fixture) }
+
+        let track = Data("track".utf8)
+        try track.write(to: source.appendingPathComponent("track.flac"))
+        let extra = destination.appendingPathComponent("late.flac")
+        let engine = SyncEngine(configuration: SyncConfiguration(
+            sourcePath: source.path + "/",
+            destination: DestinationProfile(name: "Disposable test", kind: .local, path: destination.path + "/"),
+            sshKeyPath: "/unused"
+        ))
+
+        let preview = try await engine.preview()
+        XCTAssertEqual(preview.destinationDeletionCount, 0)
+        try track.write(to: extra)
+        do {
+            try await engine.sync(maximumDeletions: preview.destinationDeletionCount)
+            XCTFail("Expected rsync to report the deletion limit")
+        } catch SyncEngine.SyncEngineError.deletionLimitReached {
+            XCTAssertTrue(manager.fileExists(atPath: extra.path))
+        }
+
+        let updatedPreview = try await engine.preview()
+        XCTAssertEqual(updatedPreview.deletedFiles, ["late.flac"])
+        try await engine.sync(maximumDeletions: updatedPreview.destinationDeletionCount)
+        XCTAssertFalse(manager.fileExists(atPath: extra.path))
     }
 
     func testParsePreviewClassifiesRsyncChanges() {

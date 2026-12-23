@@ -1107,6 +1107,74 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
     }
 
     @MainActor
+    func testReleasePaginationRetriesFailedOffsetWithoutReplacingRows() async throws {
+        let query = "Nirvana, Nevermind"
+        let service = SearchServiceStub()
+        service.releasePages[query] = [
+            0: (0..<20).map { MBReleaseSearchResult(id: "release-\($0)", title: "Album \($0)") }
+        ]
+        let viewModel = makeViewModel(service: service)
+        viewModel.searchQuery = query
+        viewModel.queryDidChange()
+        await eventually { viewModel.releaseResults.count == 20 && !viewModel.isSearching }
+
+        let originalIDs = viewModel.releaseResults.map(\.id)
+        let lastRow = try XCTUnwrap(viewModel.releaseResults.last)
+        service.behaviors[query] = .failure
+        viewModel.loadMoreIfNeededForRelease(currentItem: lastRow)
+        await viewModel.searchPaginationTask?.value
+        XCTAssertNotNil(viewModel.searchPaginationError)
+        XCTAssertEqual(viewModel.releaseResults.map(\.id), originalIDs)
+
+        viewModel.loadMoreIfNeededForRelease(currentItem: lastRow)
+        await viewModel.searchPaginationTask?.value
+        XCTAssertEqual(service.requestedReleaseOffsets, [0, 20])
+
+        service.releasePages[query]?[20] = [MBReleaseSearchResult(id: "next-release", title: "Next")]
+        viewModel.retrySearchPagination()
+        await viewModel.searchPaginationTask?.value
+        XCTAssertEqual(service.requestedReleaseOffsets, [0, 20, 20])
+        XCTAssertEqual(viewModel.releaseResults.map(\.id), originalIDs + ["next-release"])
+        XCTAssertNil(viewModel.searchPaginationError)
+        XCTAssertFalse(viewModel.hasMoreResults)
+    }
+
+    @MainActor
+    func testArtistPaginationRetriesFailedOffsetWithoutReplacingRows() async throws {
+        let query = "Common Name"
+        let service = SearchServiceStub()
+        service.artistPages[query] = [
+            0: .results(artistResults(prefix: "artist", count: 20)),
+            20: .error(SearchTestError.failed)
+        ]
+        let viewModel = makeViewModel(service: service)
+        viewModel.searchQuery = query
+        viewModel.queryDidChange()
+        await eventually { viewModel.artistRows.count == 20 && !viewModel.isSearching }
+
+        let originalIDs = viewModel.artistRows.map(\.id)
+        let lastRow = try XCTUnwrap(viewModel.artistRows.last)
+        viewModel.loadMoreIfNeededForArtist(currentItem: lastRow)
+        await viewModel.searchPaginationTask?.value
+        XCTAssertNotNil(viewModel.searchPaginationError)
+        XCTAssertEqual(viewModel.artistRows.map(\.id), originalIDs)
+
+        viewModel.loadMoreIfNeededForArtist(currentItem: lastRow)
+        await viewModel.searchPaginationTask?.value
+        XCTAssertEqual(service.requestedArtistOffsets, [0, 20])
+
+        service.artistPages[query]?[20] = .results([
+            MBArtistSearchResult(id: "next-artist", name: query, lifeSpan: nil)
+        ])
+        viewModel.retrySearchPagination()
+        await viewModel.searchPaginationTask?.value
+        XCTAssertEqual(service.requestedArtistOffsets, [0, 20, 20])
+        XCTAssertEqual(viewModel.artistRows.map(\.id), originalIDs + ["next-artist"])
+        XCTAssertNil(viewModel.searchPaginationError)
+        XCTAssertFalse(viewModel.hasMoreResults)
+    }
+
+    @MainActor
     func testArtistPaginationKeepsHomonymsAndDeduplicatesByMBID() async throws {
         let service = SearchServiceStub()
         let first = try JSONDecoder().decode(MBArtistSearchResult.self, from: Data(

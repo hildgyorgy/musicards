@@ -132,6 +132,8 @@ struct SearchCardContentView: View {
                 Button("Retry loading more versions") {
                     viewModel.retryReleaseVersionPagination()
                 }
+            } else if !showsVersions, viewModel.searchPaginationError != nil {
+                retrySearchPaginationButton
             }
         }
     }
@@ -183,7 +185,15 @@ struct SearchCardContentView: View {
                 MusiCardsSpinner()
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
+            } else if viewModel.searchPaginationError != nil {
+                retrySearchPaginationButton
             }
+        }
+    }
+
+    private var retrySearchPaginationButton: some View {
+        Button("Retry loading more results") {
+            viewModel.retrySearchPagination()
         }
     }
 

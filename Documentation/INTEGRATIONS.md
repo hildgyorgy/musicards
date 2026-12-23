@@ -10,6 +10,8 @@ universal compatibility promises. See [Decisions](DECISIONS.md) for rationale.
   Retries are bounded and distinguish cancellation, timeout, rate limiting,
   server unavailability and no-results. Reuse that service for new background
   metadata requests; do not bypass the limiter with independent URLSession calls.
+- When a later page of artist or release search fails, the visible rows remain.
+  Retry requests the same offset. A new search discards the old retry state.
 - Cover Art Archive requests use `front-250` thumbnails for all search result
   rows, including playable editions, and `front-500` artwork for release details.
   `CoverArtCache` bounds memory and coalesces identical requests. Artwork can be

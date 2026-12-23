@@ -86,6 +86,7 @@ Read these owners before introducing duplicate sizes/colors or one-off replaceme
   click moves the lightly blue-tinted capsule to the selected option. Reduce
   Motion suppresses the slide, and an unavailable renderer option is disabled.
   The Navidrome Connect and Disconnect actions use native glass buttons.
+- Deleting a saved Navidrome profile requires confirmation that names the profile.
 - After a verified Navidrome connection without a saved profile, SOURCE explains
   that the connection can be named and saved. The action says Save profile for a
   new entry and Save changes for an existing entry.

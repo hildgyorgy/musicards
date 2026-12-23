@@ -19,6 +19,11 @@ final class SearchViewModel: ObservableObject {
         case releaseGroup
     }
 
+    private enum SearchPage {
+        case releases
+        case artists
+    }
+
     // MARK: - Single search field (search mode)
     @Published var searchQuery: String = ""
 
@@ -33,6 +38,8 @@ final class SearchViewModel: ObservableObject {
     // MARK: - Search mode pagination
     @Published var isLoadingMore = false
     @Published var hasMoreResults = true
+    @Published private(set) var searchPaginationError: Error?
+    private var failedSearchPage: SearchPage?
 
     // MARK: - Release group mode pagination (separate — never collides with search)
     @Published var isLoadingMoreVersions = false
@@ -771,33 +778,42 @@ final class SearchViewModel: ObservableObject {
 
     func loadMoreIfNeededForRelease(currentItem: SearchReleaseRow) {
         guard mode == .search else { return }
-        guard !isLoadingMore, hasMoreResults else { return }
+        guard !isLoadingMore, hasMoreResults, failedSearchPage == nil else { return }
         guard releaseResults.last?.id == currentItem.id else { return }
 
-        isLoadingMore = true
-        let generation = searchGeneration
-        let query = normalizedSearchQuery
-
-        searchPaginationTask = Task {
-            await loadMoreReleases(query: query, generation: generation)
-            if generation == searchGeneration { isLoadingMore = false }
-        }
+        startSearchPagination(.releases)
     }
 
     func loadMoreIfNeededForArtist(currentItem: SearchArtistRow) {
         guard mode == .search else { return }
-        guard !isLoadingMore, hasMoreResults else { return }
+        guard !isLoadingMore, hasMoreResults, failedSearchPage == nil else { return }
 
         let threshold = max(artistRows.count - 5, 0)
         guard let index = artistRows.firstIndex(where: { $0.id == currentItem.id }),
               index >= threshold else { return }
 
+        startSearchPagination(.artists)
+    }
+
+    func retrySearchPagination() {
+        guard mode == .search, !isLoadingMore, let failedSearchPage else { return }
+        startSearchPagination(failedSearchPage)
+    }
+
+    private func startSearchPagination(_ page: SearchPage) {
+        failedSearchPage = nil
+        searchPaginationError = nil
         isLoadingMore = true
         let generation = searchGeneration
         let query = normalizedSearchQuery
 
         searchPaginationTask = Task {
-            await loadMoreArtists(query: query, generation: generation)
+            switch page {
+            case .releases:
+                await loadMoreReleases(query: query, generation: generation)
+            case .artists:
+                await loadMoreArtists(query: query, generation: generation)
+            }
             if generation == searchGeneration { isLoadingMore = false }
         }
     }
@@ -844,8 +860,8 @@ final class SearchViewModel: ObservableObject {
         } catch {
             guard generation == searchGeneration,
                   query == activeReleaseSearchQuery else { return }
-            hasMoreMusicBrainzReleaseResults = false
-            hasMoreResults = false
+            failedSearchPage = .releases
+            searchPaginationError = error
         }
     }
 
@@ -891,7 +907,8 @@ final class SearchViewModel: ObservableObject {
         } catch {
             guard generation == searchGeneration,
                   query == normalizedSearchQuery else { return }
-            hasMoreResults = false
+            failedSearchPage = .artists
+            searchPaginationError = error
         }
     }
 
@@ -899,6 +916,8 @@ final class SearchViewModel: ObservableObject {
     private func beginNewSearchGeneration() -> UInt64 {
         searchTask?.cancel()
         cancelPaginationTasks()
+        failedSearchPage = nil
+        searchPaginationError = nil
         searchGeneration &+= 1
         return searchGeneration
     }

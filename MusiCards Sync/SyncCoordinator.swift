@@ -4,7 +4,7 @@ import Foundation
 protocol SyncTransfer: Sendable {
     func preview(onOutput: @escaping @Sendable ([String]) -> Void) async throws -> SyncPreview
     func invalidateLibraryIndex(onOutput: @escaping @Sendable ([String]) -> Void) async throws
-    func sync(onOutput: @escaping @Sendable ([String]) -> Void) async throws
+    func sync(maximumDeletions: Int?, onOutput: @escaping @Sendable ([String]) -> Void) async throws
     func publishLibraryIndex(onOutput: @escaping @Sendable ([String]) -> Void) async throws
 }
 
@@ -84,7 +84,10 @@ struct SyncCoordinator {
 
         try Task.checkCancellation()
         onEvent(.transferring)
-        try await transfer.sync(onOutput: onOutput)
+        try await transfer.sync(
+            maximumDeletions: freshPreview.destinationDeletionCount,
+            onOutput: onOutput
+        )
         onEvent(.transferFinished)
 
         try Task.checkCancellation()

@@ -46,9 +46,32 @@ final class SyncCoordinatorTests: XCTestCase {
         }
 
         XCTAssertTrue(sawVerification)
+        XCTAssertEqual(transfer.maximumDeletions, 0)
         XCTAssertEqual(transfer.steps, [
             "source", "versions", "index", "source", "preview", "invalidate", "transfer", "publish", "preview"
         ])
+    }
+
+    func testDeletionLimitUsesFreshPreviewAndPreventsIndexPublication() async throws {
+        let transfer = TransferProbe()
+        transfer.previewResult.deletedFiles = ["old.flac"]
+        transfer.previewResult.deletedFolders = ["old-album/"]
+        transfer.previewResult.systemCleanup = [".DS_Store"]
+        transfer.transferError = SyncEngine.SyncEngineError.deletionLimitReached
+        var approvedPreview = transfer.previewResult
+        approvedPreview.deletedFiles.append("already-gone.flac")
+
+        do {
+            try await makeCoordinator(transfer).run(
+                approvedPreview: approvedPreview, onOutput: { _ in }, onEvent: { _ in }
+            )
+            XCTFail("Expected the deletion limit to stop the workflow")
+        } catch SyncEngine.SyncEngineError.deletionLimitReached {
+            XCTAssertEqual(transfer.maximumDeletions, 3)
+            XCTAssertEqual(transfer.steps, [
+                "source", "versions", "index", "source", "preview", "invalidate", "transfer"
+            ])
+        }
     }
 
     func testNewDeletionStopsBeforeDestinationWrites() async throws {
@@ -106,6 +129,8 @@ final class SyncCoordinatorTests: XCTestCase {
         var steps: [String] = []
         var previewResult = SyncPreview()
         var cancelDuringPreview = false
+        var maximumDeletions: Int?
+        var transferError: Error?
 
         func preview(onOutput: @escaping @Sendable ([String]) -> Void) async throws -> SyncPreview {
             steps.append("preview")
@@ -118,8 +143,10 @@ final class SyncCoordinatorTests: XCTestCase {
             steps.append("invalidate")
         }
 
-        func sync(onOutput: @escaping @Sendable ([String]) -> Void) async throws {
+        func sync(maximumDeletions: Int?, onOutput: @escaping @Sendable ([String]) -> Void) async throws {
             steps.append("transfer")
+            self.maximumDeletions = maximumDeletions
+            if let transferError { throw transferError }
         }
 
         func publishLibraryIndex(onOutput: @escaping @Sendable ([String]) -> Void) async throws {
