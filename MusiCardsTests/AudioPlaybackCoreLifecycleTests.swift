@@ -54,7 +54,7 @@ final class AudioPlaybackCoreLifecycleTests: XCTestCase {
         defer { backend.releaseSeek() }
         let core = AudioUnitPlaybackCore(outputDriver: InertAudioOutputDriver())
         var pcm: DecodedPCM? = try makePCM(backend)
-        weak var retainedSession = pcm
+        weak let retainedSession = pcm
         core.completePreparation(decodedPCM: pcm!, audioFormatHint: nil)
         let seek = Task { try await core.seek(to: 0.001) { XCTFail("Disposed session resumed") } }
         await fulfillment(of: [entered], timeout: 2)

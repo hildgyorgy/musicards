@@ -1,10 +1,12 @@
 #!/bin/zsh
 set -euo pipefail
 
-python3 <<'PY'
+python3 - "$@" <<'PY'
+import argparse
 import getpass
 import hashlib
 import html
+import ipaddress
 import json
 import secrets
 import socket
@@ -15,37 +17,38 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
-try:
-    sys.stdin = open("/dev/tty", "r", encoding="utf-8", buffering=1)
-except OSError:
-    pass
-
-NAVIDROME_BASE = "http://umbrel.local:4533"
-AVM_IP = "192.168.0.186"
-KNOWN_DESCRIPTION = (
-    "http://192.168.0.186:41312/"
-    "9e162908-55d4-45b2-93db-7fd295ee46de.xml"
-)
 CLIENT = "MusiCardsSetNextProbe"
 API_VERSION = "1.16.1"
 SOAP_NS = "http://schemas.xmlsoap.org/soap/envelope/"
 
 
-def api_url(endpoint, params):
-    return f"{NAVIDROME_BASE}/rest/{endpoint}.view?{urllib.parse.urlencode(params)}"
+def http_url(value, label):
+    try:
+        parts = urllib.parse.urlsplit(value)
+        if (parts.scheme in {"http", "https"} and parts.hostname
+                and parts.port != 0 and parts.username is None
+                and "?" not in value and "#" not in value
+                and not any(char.isspace() for char in value)):
+            return value
+    except ValueError:
+        pass
+    raise RuntimeError(f"{label}: HTTP(S)-cím szükséges bejelentkezési adatok és URL-paraméterek nélkül.")
 
 
-def fetch_json(endpoint, params):
-    with urllib.request.urlopen(api_url(endpoint, params), timeout=15) as response:
+def api_url(base, endpoint, params):
+    return f"{base}/rest/{endpoint}.view?{urllib.parse.urlencode(params)}"
+
+
+def fetch_json(base, endpoint, params):
+    with urllib.request.urlopen(api_url(base, endpoint, params), timeout=15) as response:
         payload = json.load(response).get("subsonic-response", {})
     if payload.get("status") != "ok":
-        message = payload.get("error", {}).get("message", "Navidrome API-hiba")
-        raise RuntimeError(message)
+        raise RuntimeError("A Navidrome API elutasította a kérést.")
     return payload
 
 
-def choose_two_songs(auth):
-    result = fetch_json("getRandomSongs", {**auth, "size": 20})
+def choose_two_songs(base, auth):
+    result = fetch_json(base, "getRandomSongs", {**auth, "size": 20})
     songs = result.get("randomSongs", {}).get("song", [])
     usable = [song for song in songs if song.get("id")]
     if len(usable) < 2:
@@ -53,13 +56,14 @@ def choose_two_songs(auth):
     return usable[0], usable[1]
 
 
-def discover_description():
-    try:
-        with urllib.request.urlopen(KNOWN_DESCRIPTION, timeout=3) as response:
-            if response.status == 200:
-                return KNOWN_DESCRIPTION
-    except (OSError, urllib.error.URLError):
-        pass
+def discover_description(renderer_ip, description_url):
+    if description_url:
+        try:
+            with urllib.request.urlopen(description_url, timeout=3) as response:
+                if response.status == 200:
+                    return description_url
+        except OSError:
+            pass
 
     targets = [
         "upnp:rootdevice",
@@ -81,14 +85,14 @@ def discover_description():
                     "",
                 ]).encode()
                 # Unicast SSDP az ismert AVM-címre megbízhatóbbnak bizonyult.
-                sock.sendto(message, (AVM_IP, 1900))
+                sock.sendto(message, (renderer_ip, 1900))
 
             while True:
                 try:
                     data, address = sock.recvfrom(65535)
                 except socket.timeout:
                     break
-                if address[0] != AVM_IP:
+                if address[0] != renderer_ip:
                     continue
                 for line in data.decode("utf-8", "replace").split("\r\n"):
                     if line.lower().startswith("location:"):
@@ -154,9 +158,8 @@ def soap_call(url, service, action, arguments=()):
         with urllib.request.urlopen(request, timeout=15) as response:
             return ET.fromstring(response.read())
     except urllib.error.HTTPError as error:
-        detail = error.read().decode("utf-8", "replace")
         raise RuntimeError(
-            f"{action} sikertelen (HTTP {error.code}): {detail}"
+            f"{action} sikertelen (HTTP {error.code})."
         ) from error
 
 
@@ -175,8 +178,8 @@ def upnp_time(seconds):
     return f"{hours}:{minutes:02d}:{seconds:02d}"
 
 
-def stream_url(song, auth):
-    return api_url("stream", {
+def stream_url(base, song, auth):
+    return api_url(base, "stream", {
         **auth,
         "id": song["id"],
         "format": "raw",
@@ -220,9 +223,35 @@ def print_song(label, song):
 
 
 def main():
+    parser = argparse.ArgumentParser(
+        prog="navidrome_avm_setnext_probe.command",
+        description="Navidrome → AVM SetNextAVTransportURI próba",
+    )
+    parser.add_argument("--navidrome-url", help="a Navidrome helyi HTTP(S)-alapcíme")
+    parser.add_argument("--renderer-ip", help="az AVM helyi IPv4-címe")
+    parser.add_argument("--description-url", help="az opcionális UPnP-leíró XML HTTP(S)-címe")
+    args = parser.parse_args()
+
+    try:
+        sys.stdin = open("/dev/tty", "r", encoding="utf-8", buffering=1)
+    except OSError:
+        raise RuntimeError("A próba interaktív terminált igényel.") from None
+
     print("Navidrome → AVM szabványos SetNextAVTransportURI próba")
-    print(f"Navidrome: {NAVIDROME_BASE}")
-    print(f"AVM:       {AVM_IP}\n")
+    base = http_url(
+        (args.navidrome_url or input("Navidrome helyi HTTP(S)-alapcíme: ")).strip(),
+        "Navidrome",
+    ).rstrip("/")
+    try:
+        renderer_ip = str(ipaddress.IPv4Address(
+            (args.renderer_ip or input("AVM helyi IPv4-címe: ")).strip()
+        ))
+    except ValueError:
+        raise RuntimeError("Érvényes AVM IPv4-cím szükséges.") from None
+    description_url = (
+        http_url(args.description_url.strip(), "UPnP-leírás")
+        if args.description_url is not None else None
+    )
 
     username = input("Navidrome-felhasználónév: ").strip()
     password = getpass.getpass("Navidrome-jelszó (nem jelenik meg): ")
@@ -242,12 +271,12 @@ def main():
     }
 
     print("\n1/4 Navidrome-hitelesítés és két véletlen szám kiválasztása…")
-    first, second = choose_two_songs(auth)
+    first, second = choose_two_songs(base, auth)
     print_song("Első szám", first)
     print_song("Következő szám", second)
 
-    first_url = stream_url(first, auth)
-    second_url = stream_url(second, auth)
+    first_url = stream_url(base, first, auth)
+    second_url = stream_url(base, second, auth)
 
     print("\n2/4 A raw stream ellenőrzése…")
     request = urllib.request.Request(first_url, headers={"Range": "bytes=0-0"})
@@ -260,12 +289,10 @@ def main():
     print(f"    Range támogatás: {content_range}")
 
     print("\n3/4 Az AVM UPnP-végpontjának felderítése…")
-    description = discover_description()
+    description = discover_description(renderer_ip, description_url)
     friendly_name, version, av_service, av_url = find_avtransport(description)
     print(f"    Renderer: {friendly_name}")
     print(f"    AVTransport: {version}")
-    print(f"    Device description: {description}")
-    print(f"    Vezérlési végpont: {av_url}")
 
     answer = input(
         "\nElindítsam az első számot, és előkészítsem a másodikat? [y/N] "
@@ -350,7 +377,11 @@ try:
 except KeyboardInterrupt:
     print("\nA próba megszakítva; az AVM lejátszása folytatódhat.")
     sys.exit(130)
-except Exception as error:
+except RuntimeError as error:
     print(f"\nHIBA: {error}", file=sys.stderr)
     sys.exit(1)
+except urllib.error.HTTPError as error:
+    sys.exit(f"\nHIBA: A szerver HTTP {error.code} választ adott.")
+except (OSError, ValueError, KeyError, ET.ParseError, EOFError) as error:
+    sys.exit(f"\nHIBA: A próba nem fejeződött be ({type(error).__name__}).")
 PY

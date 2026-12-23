@@ -14,20 +14,40 @@ enum SharedMusiCardsModel {
 
 @main
 struct CardsApp: App {
-    @StateObject private var appModel = SharedMusiCardsModel.instance
     #if os(iOS)
+    @StateObject private var appModel = SharedMusiCardsModel.instance
     @UIApplicationDelegateAdaptor(DeviceOrientationDelegate.self) private var orientationDelegate
     #endif
+
     var body: some Scene {
         #if os(macOS)
+        MusiCardsMacWindow()
+        #else
         WindowGroup {
             ContentView(appModel: appModel)
-                .frame(
-                    width: MacWindowMetrics.contentSize.width,
-                    height: MacWindowMetrics.contentSize.height
-                )
-                .containerBackground(.clear, for: .window)
-                .background(WindowAccessor())
+        }
+        #endif
+    }
+}
+
+#if os(macOS)
+@MainActor
+enum HostedDeckCommands {
+    static var selection = DeckSelection(activeID: MusiCardID.home, activeSlotIndex: MusiCardID.home.slotIndex)
+}
+
+private struct MusiCardsMacWindow: Scene {
+    var body: some Scene {
+        WindowGroup {
+            if !HostedTestProcess.isRunning {
+                ContentView(appModel: SharedMusiCardsModel.instance)
+                    .frame(
+                        width: MacWindowMetrics.contentSize.width,
+                        height: MacWindowMetrics.contentSize.height
+                    )
+                    .containerBackground(.clear, for: .window)
+                    .background(WindowAccessor())
+            }
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(
@@ -35,14 +55,25 @@ struct CardsApp: App {
             height: MacWindowMetrics.contentSize.height
         )
         .windowResizability(.contentSize)
-        .commands { MacDeckCommands(selection: $appModel.deckSelection) }
-        #else
-            WindowGroup {
-                ContentView(appModel: appModel)
-            }
-        #endif
+        .defaultLaunchBehavior(HostedTestProcess.isRunning ? .suppressed : .automatic)
+        .commands {
+            MacDeckCommands(selection: Binding(
+                get: {
+                    if HostedTestProcess.isRunning { return HostedDeckCommands.selection }
+                    return SharedMusiCardsModel.instance.deckSelection
+                },
+                set: { selection in
+                    if HostedTestProcess.isRunning {
+                        HostedDeckCommands.selection = selection
+                    } else {
+                        SharedMusiCardsModel.instance.deckSelection = selection
+                    }
+                }
+            ))
+        }
     }
 }
+#endif
 
 #if os(iOS)
 /// Foldable displays and iPads rotate; conventional phones retain portrait.

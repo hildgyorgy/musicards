@@ -20,7 +20,8 @@ final class ArtistSectionErrorTests: XCTestCase {
         )
     }
 
-    func testDiscographyErrorUsesSectionSpecificPresentation() {
+    @MainActor
+    func testDiscographyErrorUsesSectionSpecificPresentation() async {
         let view = ErrorStateView.discographyRetry(
             for: MusicBrainzServiceError.timeout(URLError(.timedOut)),
             { }
@@ -30,7 +31,8 @@ final class ArtistSectionErrorTests: XCTestCase {
         XCTAssertEqual(view.subtitle, "Please try again")
     }
 
-    func testDiscographyConnectivityErrorKeepsConnectivityGuidance() {
+    @MainActor
+    func testDiscographyConnectivityErrorKeepsConnectivityGuidance() async {
         let view = ErrorStateView.discographyRetry(
             for: MusicBrainzServiceError.connectivity(
                 URLError(.notConnectedToInternet)

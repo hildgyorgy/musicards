@@ -1,4 +1,3 @@
-import Combine
 import Foundation
 import MediaPlayer
 import XCTest
@@ -140,16 +139,16 @@ final class ReleasePlaybackQueueBuilderTests: XCTestCase {
         provider.resolvedSources[reference] = .localFile(URL(fileURLWithPath: "/tmp/carplay-test.flac"))
         let started = AsyncStream<Void>.makeStream()
         let resume = AsyncStream<Void>.makeStream()
-        let engine = CarPlayTestEngine()
+        let engine = CountingPlaybackEngine(canSeek: false)
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "CarPlayTests.\(UUID())"))
         let manager = source == .navidrome
             ? LibraryManager(localProvider: QueueLibraryProvider(), navidromeProvider: provider)
             : LibraryManager(provider: provider)
-        let model = MusiCardsAppModel(
+        let model = makeTestAppModel(
             playbackEngine: engine,
             libraryManager: manager,
             rendererBrowser: UPnPRendererBrowser(userDefaults: defaults),
-            navidromeConnection: navidromeConnection ?? NavidromeConnectionStore(defaults: defaults),
+            navidromeConnection: navidromeConnection,
             releaseDetailLoader: { _ in
                 started.continuation.finish()
                 for await _ in resume.stream {}
@@ -169,7 +168,7 @@ final class ReleasePlaybackQueueBuilderTests: XCTestCase {
     private struct CarPlayFixture {
         let releaseID: String
         let model: MusiCardsAppModel
-        let engine: CarPlayTestEngine
+        let engine: CountingPlaybackEngine
         let waitForMetadataRequest: () async -> Void
         let finishMetadataRequest: () -> Void
     }
@@ -430,44 +429,21 @@ final class ReleasePlaybackQueueBuilderTests: XCTestCase {
 }
 
 @MainActor
-private final class QueueLibraryProvider: LibraryProvider {
-    let source: LibrarySource
-    let catalogState: LibraryCatalogState = .ready
-    let catalogSummary = LibraryCatalogSummary()
-    let availabilitySubject = PassthroughSubject<Void, Never>()
+private final class QueueLibraryProvider: TestLibraryProvider {
     var playableTracks = [String: LibraryPlayableTrack]()
     var resolvedSources = [PlaybackAssetReference: PlaybackSource]()
     var resolvedReferences = [PlaybackAssetReference]()
     var requestedIdentities = [LibraryTrackIdentity]()
 
-    init(source: LibrarySource = .local) {
-        self.source = source
-    }
-
-    var availabilityChanges: AnyPublisher<Void, Never> {
-        availabilitySubject.eraseToAnyPublisher()
-    }
-
-    func refreshCatalog() async {}
-
-    func searchCatalog(
-        query: LibraryCatalogQuery,
-        limit: Int
-    ) -> [LibraryCatalogRelease] {
-        []
-    }
-    func prepareTrackAvailability(forRelease releaseID: String) async {}
-    func containsRelease(_ releaseID: String) -> Bool {
+    override func containsRelease(_ releaseID: String) -> Bool {
         playableTracks.values.contains { $0.releaseID == releaseID }
     }
-    func containsArtist(named artistName: String) -> Bool { false }
-    func containsReleaseGroup(title: String, artistName: String) -> Bool { false }
 
-    func containsTrack(_ identity: LibraryTrackIdentity) -> Bool {
+    override func containsTrack(_ identity: LibraryTrackIdentity) -> Bool {
         playableTrack(for: identity) != nil
     }
 
-    func playableTrack(
+    override func playableTrack(
         for identity: LibraryTrackIdentity
     ) -> LibraryPlayableTrack? {
         requestedIdentities.append(identity)
@@ -475,7 +451,7 @@ private final class QueueLibraryProvider: LibraryProvider {
         return playableTracks[releaseTrackID]
     }
 
-    func resolvePlaybackAsset(
+    override func resolvePlaybackAsset(
         _ reference: PlaybackAssetReference
     ) async throws -> PlaybackSource {
         resolvedReferences.append(reference)
@@ -484,17 +460,4 @@ private final class QueueLibraryProvider: LibraryProvider {
         }
         return source
     }
-}
-
-@MainActor
-private final class CarPlayTestEngine: PlaybackEngine {
-    var eventHandler: ((PlaybackEngineEvent) -> Void)?
-    let canSeek = false
-    private(set) var playCount = 0
-
-    func prepare(_ item: PlaybackQueueItem) async throws {}
-    func play() async throws { playCount += 1 }
-    func pause() async {}
-    func seek(to position: TimeInterval) async throws {}
-    func stop() async {}
 }

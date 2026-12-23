@@ -1,6 +1,6 @@
 # Roadmap
 
-Reviewed: 2026-12-16. [The handoff](codex_handoff.md) owns current implementation
+Reviewed: 2026-12-16. [The handoff](HANDOFF.md) owns current implementation
 and verification. A recorded idea is not authorization to implement it.
 
 ## Agreed current direction

@@ -1,7 +1,7 @@
 # Architecture and platform boundaries
 
 Verified against source: 2026-12-05. Current release state belongs in
-[the handoff](codex_handoff.md); playback invariants in
+[the handoff](HANDOFF.md); playback invariants in
 [PLAYER_ARCHITECTURE.md](../PLAYER_ARCHITECTURE.md).
 
 ## Composition and state

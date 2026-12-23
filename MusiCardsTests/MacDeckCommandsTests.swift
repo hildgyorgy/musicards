@@ -5,12 +5,16 @@ import XCTest
 @MainActor
 final class MacDeckCommandsTests: XCTestCase {
     func testPlayerMenuShortcutSelectsPlayerFromSearch() throws {
-        let model = SharedMusiCardsModel.instance
-        let original = model.deckSelection
-        defer { model.deckSelection = original }
-        model.deckSelection = DeckSelection(activeID: .search, activeSlotIndex: MusiCardID.search.slotIndex)
+        XCTAssertTrue(HostedTestProcess.isRunning)
+        let original = HostedDeckCommands.selection
+        defer { HostedDeckCommands.selection = original }
+        HostedDeckCommands.selection = DeckSelection(activeID: .search, activeSlotIndex: MusiCardID.search.slotIndex)
 
-        let window = try XCTUnwrap(NSApp.windows.first(where: \.isVisible))
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 100, height: 100),
+            styleMask: [.titled], backing: .buffered, defer: false
+        )
+        defer { window.orderOut(nil) }
         window.makeKeyAndOrderFront(nil)
         let mainMenu = try XCTUnwrap(NSApp.mainMenu)
         let cards = try XCTUnwrap(mainMenu.item(withTitle: "Cards")?.submenu)
@@ -25,7 +29,7 @@ final class MacDeckCommandsTests: XCTestCase {
             charactersIgnoringModifiers: "6", isARepeat: false, keyCode: 22
         ))
         XCTAssertTrue(mainMenu.performKeyEquivalent(with: event))
-        XCTAssertEqual(model.deckSelection.activeID, .player)
-        XCTAssertEqual(model.deckSelection.activeSlotIndex, MusiCardID.player.slotIndex)
+        XCTAssertEqual(HostedDeckCommands.selection.activeID, .player)
+        XCTAssertEqual(HostedDeckCommands.selection.activeSlotIndex, MusiCardID.player.slotIndex)
     }
 }

@@ -75,7 +75,7 @@ final class AVTransportClientTests: XCTestCase {
     }
 
     func testSOAPFaultIsPresentedAsRendererError() async {
-        let transport = AVTransportTransportStub(returnsFault: true)
+        let transport = AVTransportTransportStub(faultStatusCode: 500)
         let client = AVTransportClient(service: service, transport: transport)
 
         do {
@@ -87,6 +87,38 @@ final class AVTransportClientTests: XCTestCase {
                 .soapFault(code: "701", description: "Transition not available")
             )
         }
+    }
+
+    func testPlayRejectsSOAPFaultEvenWhenHTTPStatusIs200() async {
+        let transport = AVTransportTransportStub(faultStatusCode: 200)
+        let client = AVTransportClient(service: service, transport: transport)
+
+        do {
+            try await client.play()
+            XCTFail("Expected SOAP fault")
+        } catch {
+            XCTAssertEqual(
+                error as? AVTransportClientError,
+                .soapFault(code: "701", description: "Transition not available")
+            )
+        }
+    }
+
+    func testSeekRejectsInvalidPositionsBeforeSendingRequest() async {
+        let transport = AVTransportTransportStub()
+        let client = AVTransportClient(service: service, transport: transport)
+
+        for position: TimeInterval in [-0.1, .nan, .infinity, -.infinity, Double(Int.max)] {
+            do {
+                try await client.seek(to: position)
+                XCTFail("Expected invalid seek position for \(position)")
+            } catch {
+                XCTAssertEqual(error as? AVTransportClientError, .invalidSeekPosition)
+            }
+        }
+
+        let requests = await transport.requests()
+        XCTAssertTrue(requests.isEmpty)
     }
 
     func testTransportCommandsUseOrderedEscapedSOAPArguments() async throws {
@@ -148,10 +180,10 @@ final class AVTransportClientTests: XCTestCase {
 
 private actor AVTransportTransportStub: UPnPHTTPTransport {
     private var receivedRequests: [URLRequest] = []
-    private let returnsFault: Bool
+    private let faultStatusCode: Int?
 
-    init(returnsFault: Bool = false) {
-        self.returnsFault = returnsFault
+    init(faultStatusCode: Int? = nil) {
+        self.faultStatusCode = faultStatusCode
     }
 
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
@@ -160,8 +192,8 @@ private actor AVTransportTransportStub: UPnPHTTPTransport {
         let data: Data
         let statusCode: Int
 
-        if returnsFault {
-            statusCode = 500
+        if let faultStatusCode {
+            statusCode = faultStatusCode
             data = Data(
                 """
                 <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/">

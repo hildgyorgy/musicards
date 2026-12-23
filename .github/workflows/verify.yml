@@ -17,6 +17,8 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Confirm Xcode toolchain
         run: |
@@ -30,4 +32,10 @@ jobs:
           key: swiftpm-xcode-27.3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('MusiCards.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
 
       - name: Run repository verification
-        run: ./Tools/verify.sh
+        env:
+          VERIFY_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
+        run: |
+          if [[ "$VERIFY_BASE_SHA" == 0000000000000000000000000000000000000000 ]]; then
+            VERIFY_BASE_SHA="$(git mktree </dev/null)"
+          fi
+          ./Tools/verify.sh

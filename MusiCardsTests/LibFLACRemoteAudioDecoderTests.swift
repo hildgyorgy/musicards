@@ -86,7 +86,7 @@ final class LibFLACRemoteAudioDecoderTests: XCTestCase {
 
     func testRemoteFLACContinuesDecodingAfterTransientRangeFailure() async throws {
         let fixture = try loadFixture(named: "remote-stereo-16")
-        let loader = DataRangeLoader(data: fixture)
+        let loader = FailingRangeLoader(data: fixture)
         let source = try loadSource(fixture, loader: loader)
 
         try await Task.detached {
@@ -216,13 +216,13 @@ final class LibFLACRemoteAudioDecoderTests: XCTestCase {
         try loadSource(data)
     }
 
-    private func loadSource(_ data: Data, loader: DataRangeLoader? = nil) throws -> HTTPRandomAccessByteSource {
+    private func loadSource(_ data: Data, loader: FailingRangeLoader? = nil) throws -> HTTPRandomAccessByteSource {
         try HTTPRandomAccessByteSource(
             baseRequest: URLRequest(
                 url: URL(string: "https://example.invalid/libflac-test")!
             ),
             length: Int64(data.count),
-            loader: loader ?? DataRangeLoader(data: data),
+            loader: loader ?? FailingRangeLoader(data: data),
             chunkSize: 256,
             maximumCachedChunkCount: 8
         )
@@ -257,7 +257,7 @@ private final class TestByteSourceProvider:
     func makeByteSource() throws -> HTTPRandomAccessByteSource { source }
 }
 
-private actor DataRangeLoader: HTTPRangeLoading {
+private actor FailingRangeLoader: HTTPRangeLoading {
     let data: Data
     private var shouldFail = false
     private(set) var failureCount = 0
@@ -278,13 +278,7 @@ private actor DataRangeLoader: HTTPRangeLoading {
             failureCount += 1
             throw URLError(.networkConnectionLost)
         }
-        let range = Int(start)..<(Int(end) + 1)
-        return HTTPRangeLoadResult(
-            statusCode: 206,
-            contentRange: "bytes \(start)-\(end)/\(data.count)",
-            data: data.subdata(in: range),
-            exceededLimit: false
-        )
+        return fixtureRangeResponse(data: data, start: start, end: end)
     }
 }
 

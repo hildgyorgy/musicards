@@ -7,19 +7,23 @@ struct MusiCards_SyncApp: App {
 
     var body: some Scene {
         Window("MusiCards Sync", id: "sync") {
-            ContentView(model: appDelegate.model)
+            if !HostedTestProcess.isRunning {
+                ContentView(model: appDelegate.model)
+            }
         }
         .windowStyle(.hiddenTitleBar)
+        .defaultLaunchBehavior(HostedTestProcess.isRunning ? .suppressed : .automatic)
     }
 }
 
 @MainActor
 final class SyncApplicationDelegate: NSObject, NSApplicationDelegate {
-    let model = SyncViewModel()
+    lazy var model = SyncViewModel()
     private var isConfirmingQuit = false
     private var isWaitingToQuit = false
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if HostedTestProcess.isRunning { return .terminateNow }
         if isWaitingToQuit { return .terminateLater }
         if isConfirmingQuit { return .terminateCancel }
         guard model.hasWorkToFinish else { return .terminateNow }

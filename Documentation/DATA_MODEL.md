@@ -103,7 +103,7 @@ Late cover data updates matching queue items, preserving IDs and transport state
 | SwiftData local records | Imported roots, bookmarks, indexed audio-file metadata | Preserve original access identity; current store has an in-memory fallback on persistent-container failure, not an explicit schema migration plan |
 | UserDefaults | UI preferences, recents, active-source/profile metadata | Preserve established keys or implement migration |
 | Keychain | Active and saved-profile passwords | Saved editor-profile UUID and verified active credential UUID are deliberately separate |
-| RecentContentCache | Version-1 disk snapshots for recent releases/artists | Cache schema is separate from index version; unknown cache version is not an asset migration |
+| RecentContentCache | Version-1 disk snapshots for recent releases/artists | Snapshots and their MusicBrainz values use checked `Sendable` conformance. The cache schema is independent of the index version. |
 | CoverArtCache | Bounded images and coalesced in-flight requests | Memory cache, not a durable library or guarantee of artwork availability |
 | Navidrome provider | Current catalog/availability snapshots | Invalidate on verified connection revision. Revalidate cached track details on use after a successful catalog reload |
 

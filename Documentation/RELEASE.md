@@ -1,7 +1,7 @@
 # Build, verification and release
 
 Configuration checked: 2026-12-21. Current development versions and latest results
-are owned by [the handoff](codex_handoff.md); Store availability is separate.
+are owned by [the handoff](HANDOFF.md); Store availability is separate.
 
 ## Workspace and targets
 
@@ -13,9 +13,13 @@ are owned by [the handoff](codex_handoff.md); Store availability is separate.
 Open `MusiCards.xcworkspace` for both. Main tests are `MusiCardsTests`; Sync tests
 are `MusiCards SyncTests`, both macOS-hosted. App targets use Swift 6, approachable
 concurrency and MainActor default isolation; test-target isolation differs.
-App-target deployment settings override higher project-level defaults. The main app
+Project and app-target deployment settings use 26.0. The main app
 sets `ARCHS[sdk=macosx*] = arm64`; Sync excludes x86_64. Preserve Apple-silicon-only
 distribution.
+MusiCards builds the `AppIcon` set from
+[`MusiCards/Resources/Assets.xcassets`](../MusiCards/Resources/Assets.xcassets) for
+iOS and [`MusiCards/MusiCardsMac/Assets.xcassets`](../MusiCards/MusiCardsMac/Assets.xcassets)
+for macOS.
 
 The installed toolchain inspected for this guide is Xcode 27.3 (27C47). Source
 uses availability-gated iOS 27.1 fold APIs; an older SDK is not guaranteed to
@@ -79,9 +83,20 @@ From the Git root:
 ./Tools/verify.sh
 ```
 
-It checks the diff, runs main macOS tests, builds a generic iOS device app and runs
-Sync macOS tests with signing disabled. It stops on failure. It does not run iOS
-unit tests, physical playback, archives or Store validation.
+It checks the diff, runs the Python 3 UPnP probe tests and runs the two macOS
+test suites and generic iOS build with signing disabled. It stops on failure.
+It does not run iOS unit tests, physical playback, archives or Store validation.
+
+The macOS XCTest hosts suppress live app startup. Use the MusiCards test model
+factory for isolated defaults, library, credentials and recents. Sync test
+fixtures use unique defaults suites.
+
+Both test targets share `eventually` in `TestSupport` for observable state
+changes. Use a five-second deadline for polling and let tests explicitly
+release and await delayed fixture responses when checking async ordering.
+MusiCards test doubles share catalog lookup, playback call counting and
+byte-range fixture responses through `MusiCardsTests/Support`. Keep
+scenario-specific tracking and injected failures beside their tests.
 
 The [GitHub Actions verification workflow](../.github/workflows/verify.yml) runs
 the same script for pushes to `main`, pull requests and manual dispatch. It uses
@@ -92,6 +107,10 @@ It caches Xcode's Swift package downloads keyed by the committed workspace
 `Package.resolved`. No signing or distribution credentials are used. Private-repo
 macOS runner usage can consume paid GitHub Actions capacity; check the account's
 plan and usage before enabling frequent runs.
+
+The workflow checks whitespace from the pull request base or the branch tip
+before a push to the checked-out commit. Local runs check working-tree changes
+and accept `VERIFY_BASE_SHA` to check a committed range as well.
 
 For explicit Release products:
 
@@ -105,7 +124,8 @@ Finder, then launch that app directly. The path is machine-specific DerivedData,
 not necessarily /Applications. Duplicate Debug/Release/archive products can exist;
 identify them before removing any. Do not delete user library/settings/Keychain.
 
-Offline diagnostic tests (loopback networking permission may be needed):
+Repository verification includes the offline UPnP diagnostic tests. To run
+them separately (loopback networking permission may be needed):
 
 ```sh
 python3 -B -m unittest discover -s Tools/UPnP -p 'test_didl_playlist_probe.py'

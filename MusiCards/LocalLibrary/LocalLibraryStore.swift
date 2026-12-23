@@ -34,24 +34,20 @@ final class LocalLibraryStore: ObservableObject {
     private var pendingFolderConnectionID: UUID?
     private var pendingFolderConnectionTask: Task<Void, Never>?
 
-    init() {
+    init(inMemory: Bool = false) {
         do {
-            container = try ModelContainer(
-                for: LocalLibraryRootRecord.self,
-                LocalAudioFileRecord.self
-            )
+            if inMemory {
+                container = try Self.makeMemoryContainer()
+            } else {
+                container = try ModelContainer(for: LocalLibraryRootRecord.self, LocalAudioFileRecord.self)
+            }
         } catch let persistentStoreError {
             let nsError = persistentStoreError as NSError
             Self.logger.error(
                 "Persistent library store initialization failed; falling back to an in-memory store domain=\(nsError.domain, privacy: .public) code=\(nsError.code, privacy: .public) detail=\(nsError.localizedDescription, privacy: .private)"
             )
-            let memoryConfiguration = ModelConfiguration(isStoredInMemoryOnly: true)
             do {
-                container = try ModelContainer(
-                    for: LocalLibraryRootRecord.self,
-                    LocalAudioFileRecord.self,
-                    configurations: memoryConfiguration
-                )
+                container = try Self.makeMemoryContainer()
             } catch {
                 let fallbackError = error as NSError
                 Self.logger.critical(
@@ -66,6 +62,14 @@ final class LocalLibraryStore: ObservableObject {
         context = ModelContext(container)
         restoreRoots()
         rebuildLookup()
+    }
+
+    private static func makeMemoryContainer() throws -> ModelContainer {
+        try ModelContainer(
+            for: LocalLibraryRootRecord.self,
+            LocalAudioFileRecord.self,
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+        )
     }
 
     deinit {

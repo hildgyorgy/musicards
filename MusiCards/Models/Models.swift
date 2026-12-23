@@ -7,7 +7,7 @@
 
 import Foundation
 
-struct MBRelease: Codable {
+nonisolated struct MBRelease: Codable, Sendable {
     let id: String
     let title: String
     let artistCredit: [MBArtistCredit]?
@@ -138,7 +138,7 @@ struct BorrowedStreamingLinks: Equatable {
     }
 }
 
-struct MBReleaseGroupRef: Codable {
+nonisolated struct MBReleaseGroupRef: Codable, Sendable {
     let id: String
     let title: String?
     let primaryType: String?
@@ -220,7 +220,7 @@ struct MBReleaseSearchResult: Decodable, Identifiable {
     }
 }
 
-struct MBLabelInfo: Codable {
+nonisolated struct MBLabelInfo: Codable, Sendable {
     let catalogNumber: String?
     let label: MBLabel?
 
@@ -230,11 +230,11 @@ struct MBLabelInfo: Codable {
     }
 }
 
-struct MBLabel: Codable {
+nonisolated struct MBLabel: Codable, Sendable {
     let name: String?
 }
 
-struct MBMedium: Codable {
+nonisolated struct MBMedium: Codable, Sendable {
     let position: Int?
     let trackCount: Int?
     let format: String?
@@ -248,7 +248,7 @@ struct MBMedium: Codable {
     }
 }
 
-struct MBTrack: Codable {
+nonisolated struct MBTrack: Codable, Sendable {
     let id: String?
     let position: Int?
     let title: String
@@ -278,7 +278,7 @@ struct MBTrack: Codable {
     }
 }
 
-struct MBRecording: Codable {
+nonisolated struct MBRecording: Codable, Sendable {
     let id: String
     let disambiguation: String?
     let relations: [MBRelation]?
@@ -300,12 +300,12 @@ struct MBRecording: Codable {
     }
 }
 
-struct MBPlace: Codable {
+nonisolated struct MBPlace: Codable, Sendable {
     let id: String?
     let name: String
 }
 
-struct MBRelation: Codable {
+nonisolated struct MBRelation: Codable, Sendable {
     let type: String?
     let artist: MBArtist?
     let label: MBLabel?
@@ -339,7 +339,7 @@ struct MBRelation: Codable {
     }
 }
 
-struct MBArtistCredit: Codable {
+nonisolated struct MBArtistCredit: Codable, Sendable {
     let name: String
     let artist: MBArtist?
     let joinPhrase: String?
@@ -351,7 +351,7 @@ struct MBArtistCredit: Codable {
     }
 }
 
-struct MBArtist: Codable {
+nonisolated struct MBArtist: Codable, Sendable {
     let id: String
     let name: String
     let disambiguation: String?
@@ -363,7 +363,7 @@ struct MBArtist: Codable {
     }
 }
 
-struct MBArtistDetail: Codable {
+nonisolated struct MBArtistDetail: Codable, Sendable {
     let id: String
     let name: String
     let disambiguation: String?
@@ -416,21 +416,21 @@ struct MBArtistSearchResult: Decodable, Identifiable {
     }
 }
 
-struct MBRelationURL: Codable {
+nonisolated struct MBRelationURL: Codable, Sendable {
     let resource: String?
 }
 
-struct MBLifeSpan: Codable {
+nonisolated struct MBLifeSpan: Codable, Sendable {
     let begin: String?
     let end: String?
     let ended: Bool?
 }
 
-struct MBAreaRef: Codable {
+nonisolated struct MBAreaRef: Codable, Sendable {
     let name: String?
 }
 
-struct MBWorkReference: Codable {
+nonisolated struct MBWorkReference: Codable, Sendable {
     let id: String
     let title: String?
 
@@ -504,7 +504,7 @@ struct MBReleaseGroupSearchResponse: Decodable {
     }
 }
 
-struct MBReleaseGroupSummary: Codable, Identifiable, Hashable {
+nonisolated struct MBReleaseGroupSummary: Codable, Sendable, Identifiable, Hashable {
     let id: String
     let title: String
     let primaryType: String?

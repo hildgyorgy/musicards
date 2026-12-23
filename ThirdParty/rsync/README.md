@@ -65,9 +65,8 @@ The rebuilt executable reports rsync 3.5.0 with iconv and optional
 secluded-args. Its dependencies are `/usr/lib/libiconv.2.dylib`,
 `/usr/lib/libSystem.B.dylib`, and `/usr/lib/libcharset.1.dylib` only.
 
-## Patch 4 handoff
+## Distribution
 
-The eventual distribution must include this license/notice material and the
-corresponding-source archive plus this build/provenance record when shipping
-the bundled rsync executable. The DMG itself is intentionally not created in
-Patch 3.1.
+When shipping the bundled rsync executable, include the license and notice
+material, the corresponding-source archive, the build script and this
+provenance record.

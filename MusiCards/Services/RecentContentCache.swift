@@ -5,13 +5,13 @@
 
 import Foundation
 
-struct RecentReleaseSnapshot: Codable, @unchecked Sendable {
+nonisolated struct RecentReleaseSnapshot: Codable, Sendable {
     let savedAt: Date
     let release: MBRelease
     let coverData: Data?
 }
 
-struct RecentArtistSnapshot: Codable, @unchecked Sendable {
+nonisolated struct RecentArtistSnapshot: Codable, Sendable {
     let savedAt: Date
     let artist: MBArtistDetail?
     let name: String

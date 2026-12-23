@@ -82,7 +82,7 @@ final class MusiCardsAppModel: ObservableObject {
     @Published var activeLibrarySource: LibrarySource? {
         didSet {
             libraryManager.setActiveSource(activeLibrarySource)
-            LibrarySourcePreference.save(activeLibrarySource)
+            LibrarySourcePreference.save(activeLibrarySource, to: defaults)
             if activeLibrarySource != .navidrome,
                rendererBrowser.hasSelectedRendererPreference {
                 rendererBrowser.selectSystemAudioImmediately()
@@ -132,7 +132,7 @@ final class MusiCardsAppModel: ObservableObject {
     private var releaseGroupsOffset: Int = 0
     private var currentArtistIDForGroups: String?
     private var releaseSelectionGeneration: UInt64 = 0
-    private var releaseLoadTask: Task<Void, Never>?
+    private(set) var releaseLoadTask: Task<Void, Never>?
     private var streamingLinksTask: Task<Void, Never>?
     private var isBackgroundReleaseLoad = false
     private var artistSelectionGeneration: UInt64 = 0
@@ -141,6 +141,8 @@ final class MusiCardsAppModel: ObservableObject {
     private var artistDiscographyTask: Task<Void, Never>?
     private var artistPaginationTask: Task<Void, Never>?
     private var libraryArtistResolutionTask: Task<Void, Never>?
+
+    private let defaults: UserDefaults
 
     init(
         playbackEngine: PlaybackEngine? = nil,
@@ -157,10 +159,12 @@ final class MusiCardsAppModel: ObservableObject {
         artistWikipediaLoader:
             (@Sendable (URL) async throws -> WikipediaSummary?)? = nil,
         recentContentCache: RecentContentCache = .shared,
-        searchBehavior: SearchBehavior = .scoped
+        searchBehavior: SearchBehavior = .scoped,
+        defaults: UserDefaults = .standard,
+        localLibrary: LocalLibraryStore = LocalLibraryStore()
     ) {
         let service = musicBrainzService
-        let localLibrary = LocalLibraryStore()
+        self.defaults = defaults
         let carPlayRoute = CarPlayRouteState()
         self.carPlayRoute = carPlayRoute
         let navidromeLibraryProvider: NavidromeLibraryProvider?
@@ -338,11 +342,12 @@ final class MusiCardsAppModel: ObservableObject {
         }
 
         let restoredLibrarySource = LibrarySourcePreference.restoredSource(
+            from: defaults,
             navidromeIsConfigured: navidromeConnection.isConfigured
         )
         self.activeLibrarySource = restoredLibrarySource
         libraryManager.setActiveSource(restoredLibrarySource)
-        LibrarySourcePreference.save(restoredLibrarySource)
+        LibrarySourcePreference.save(restoredLibrarySource, to: defaults)
         if restoredLibrarySource != .navidrome {
             rendererBrowser.selectSystemAudioImmediately()
         }
@@ -1303,8 +1308,6 @@ final class MusiCardsAppModel: ObservableObject {
     }
 
     private func loadRecents() {
-        let defaults = UserDefaults.standard
-
         if let artistData = defaults.data(forKey: recentArtistsKey),
            let decodedArtists = try? JSONDecoder().decode([SearchArtistRow].self, from: artistData) {
             recentArtists = decodedArtists
@@ -1317,8 +1320,6 @@ final class MusiCardsAppModel: ObservableObject {
     }
 
     private func saveRecents() {
-        let defaults = UserDefaults.standard
-
         if let artistData = try? JSONEncoder().encode(recentArtists) {
             defaults.set(artistData, forKey: recentArtistsKey)
         }

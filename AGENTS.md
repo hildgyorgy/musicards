@@ -8,7 +8,7 @@ checkout path remembered from another session.
 ## Start a session
 
 1. Read [README.md](README.md) for the product and documentation map.
-2. Read [the current handoff](Documentation/codex_handoff.md) and inspect
+2. Read [the current handoff](Documentation/HANDOFF.md) and inspect
    `git status --short --branch` and `git log -5 --oneline`.
 3. Read the topic documents linked there, then inspect the affected code/tests.
    For playback read [PLAYER_ARCHITECTURE.md](PLAYER_ARCHITECTURE.md); for Sync
@@ -78,4 +78,3 @@ checkout path remembered from another session.
 [roadmap](Documentation/MusiCards_Roadmap.md) owns future priorities.
 
 Do not create a parallel `docs/` tree or duplicate current state across documents.
-Historical experiment briefs are evidence, not standing implementation orders.

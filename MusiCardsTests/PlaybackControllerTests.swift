@@ -387,7 +387,7 @@ final class PlaybackControllerTests: XCTestCase {
         await controller.play()
 
         engine.emit(.finished)
-        await waitUntil { controller.currentIndex == 1 && controller.status == .playing }
+        await eventually { controller.currentIndex == 1 && controller.status == .playing }
 
         XCTAssertEqual(engine.preparedIDs, ["item-1", "item-2"])
     }
@@ -423,7 +423,7 @@ final class PlaybackControllerTests: XCTestCase {
         await controller.play()
 
         engine.emit(.finished)
-        await waitUntil { controller.status == .stopped }
+        await eventually { controller.status == .stopped }
 
         XCTAssertEqual(controller.position, 0)
         XCTAssertEqual(engine.restoreCount, 1)
@@ -709,7 +709,7 @@ final class PlaybackControllerTests: XCTestCase {
         let stalePlay = Task { @MainActor in
             await controller.play()
         }
-        await waitUntil { resolver.hasPendingResolution }
+        await eventually { resolver.hasPendingResolution }
 
         await controller.replaceQueue(with: [item(2)])
         let stopCountAfterReplacement = engine.stopCount
@@ -749,7 +749,7 @@ final class PlaybackControllerTests: XCTestCase {
         }
         await controller.replaceQueue(with: [item(1)])
         let oldPlay = Task { await controller.play() }
-        await waitUntil { oldOperation != nil }
+        await eventually { oldOperation != nil }
         guard let oldOperation else {
             oldPlay.cancel()
             return
@@ -825,18 +825,6 @@ final class PlaybackControllerTests: XCTestCase {
         )
     }
 
-    @MainActor
-    private func waitUntil(
-        _ predicate: @escaping @MainActor () -> Bool
-    ) async {
-        for _ in 0..<100 {
-            if predicate() {
-                return
-            }
-            await Task.yield()
-        }
-        XCTFail("The expected asynchronous state change did not arrive.")
-    }
 }
 
 @MainActor

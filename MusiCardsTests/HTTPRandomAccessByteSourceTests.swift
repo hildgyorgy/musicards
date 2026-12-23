@@ -69,7 +69,7 @@ final class HTTPRandomAccessByteSourceTests: XCTestCase {
             }
         })
         let reader = Task { try await detachedRead(source, offset: 0, count: 16) }
-        await waitUntil { await backoff.delays.count == 1 }
+        await eventually { await backoff.delays.count == 1 }
         source.cancel()
 
         do {
@@ -78,7 +78,7 @@ final class HTTPRandomAccessByteSourceTests: XCTestCase {
         } catch {
             XCTAssertEqual(error as? HTTPRandomAccessByteSourceError, .cancelled)
         }
-        await waitUntil { await backoff.wasCancelled }
+        await eventually { await backoff.wasCancelled }
         let requestCount = await loader.requestCount()
         XCTAssertEqual(requestCount, 1)
     }
@@ -178,7 +178,7 @@ final class HTTPRandomAccessByteSourceTests: XCTestCase {
             try source.read(offset: 0, count: 16)
         }
 
-        await waitUntil { await loader.requestCount() == 1 }
+        await eventually { await loader.requestCount() == 1 }
         source.cancel()
 
         do {
@@ -335,15 +335,6 @@ final class HTTPRandomAccessByteSourceTests: XCTestCase {
         Data((offset..<(offset + count)).map { UInt8($0 % 251) })
     }
 
-    private func waitUntil(
-        _ predicate: @escaping @Sendable () async -> Bool
-    ) async {
-        for _ in 0..<200 {
-            if await predicate() { return }
-            try? await Task.sleep(nanoseconds: 5_000_000)
-        }
-        XCTFail("The expected asynchronous state did not arrive")
-    }
 }
 
 private nonisolated struct FixedRangeResult: HTTPRangeLoading {

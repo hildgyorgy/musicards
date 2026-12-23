@@ -7,7 +7,7 @@ final class RemoteAudioFileDecoderTests: XCTestCase {
     @MainActor
     func testProductionRemoteDecoderPrimesCallbackBackedPCM() async throws {
         let wave = makePCM16Wave(sampleRate: 8_000, seconds: 2)
-        let loader = DataRangeLoader(data: wave)
+        let loader = RecordingRangeLoader(data: wave)
         let byteSource = try HTTPRandomAccessByteSource(
             baseRequest: URLRequest(
                 url: URL(string: "https://example.invalid/rest/stream")!
@@ -71,7 +71,7 @@ final class RemoteAudioFileDecoderTests: XCTestCase {
     func testRemotePreparationRebuildsDecoderOnceWithRefreshedLength() async throws {
         let wave = makePCM16Wave(sampleRate: 8_000, seconds: 2)
         let actualSize = Int64(wave.count)
-        let loader = DataRangeLoader(data: wave)
+        let loader = RecordingRangeLoader(data: wave)
         let stale = try makeByteSource(length: actualSize - 1, loader: loader)
         let fresh = try makeByteSource(length: actualSize, loader: loader)
         let provider = RemoteByteSourceProviderStub(source: stale)
@@ -92,7 +92,7 @@ final class RemoteAudioFileDecoderTests: XCTestCase {
     func testSecondSizeMismatchDoesNotRefreshAgain() async throws {
         let wave = makePCM16Wave(sampleRate: 8_000, seconds: 2)
         let actualSize = Int64(wave.count)
-        let loader = DataRangeLoader(data: wave)
+        let loader = RecordingRangeLoader(data: wave)
         let stale = try makeByteSource(length: actualSize - 1, loader: loader)
         let stillStale = try makeByteSource(length: actualSize - 2, loader: loader)
         let provider = RemoteByteSourceProviderStub(source: stale)
@@ -114,7 +114,7 @@ final class RemoteAudioFileDecoderTests: XCTestCase {
     @MainActor
     func testStopCancelsSongRefreshDuringPreparation() async throws {
         let wave = makePCM16Wave(sampleRate: 8_000, seconds: 2)
-        let stale = try makeByteSource(length: Int64(wave.count) - 1, loader: DataRangeLoader(data: wave))
+        let stale = try makeByteSource(length: Int64(wave.count) - 1, loader: RecordingRangeLoader(data: wave))
         let provider = RemoteByteSourceProviderStub(source: stale)
         let started = expectation(description: "Song refresh started")
         let cancelled = expectation(description: "Song refresh cancelled")
@@ -150,7 +150,7 @@ final class RemoteAudioFileDecoderTests: XCTestCase {
         let wave = makePCM16Wave(sampleRate: 8_000, seconds: 2)
         let started = expectation(description: "Initial Range request started")
         let cancelled = expectation(description: "Range request cancelled")
-        let loader = DataRangeLoader(data: wave, beforeLoad: {
+        let loader = RecordingRangeLoader(data: wave, beforeLoad: {
             started.fulfill()
             do {
                 try await Task.sleep(for: .seconds(10))
@@ -177,7 +177,7 @@ final class RemoteAudioFileDecoderTests: XCTestCase {
         }
     }
 
-    private func makeByteSource(length: Int64, loader: DataRangeLoader) throws -> HTTPRandomAccessByteSource {
+    private func makeByteSource(length: Int64, loader: RecordingRangeLoader) throws -> HTTPRandomAccessByteSource {
         try HTTPRandomAccessByteSource(
             baseRequest: URLRequest(url: URL(string: "https://example.invalid/rest/stream")!),
             length: length, loader: loader, chunkSize: 4_096
@@ -255,7 +255,7 @@ private final class RemoteByteSourceProviderStub:
     }
 }
 
-private actor DataRangeLoader: HTTPRangeLoading {
+private actor RecordingRangeLoader: HTTPRangeLoading {
     private let data: Data
     private let beforeLoad: (@Sendable () async throws -> Void)?
     private var requests = 0
@@ -272,13 +272,7 @@ private actor DataRangeLoader: HTTPRangeLoading {
     ) async throws -> HTTPRangeLoadResult {
         requests += 1
         try await beforeLoad?()
-        let range = Int(start)..<(Int(end) + 1)
-        return HTTPRangeLoadResult(
-            statusCode: 206,
-            contentRange: "bytes \(start)-\(end)/\(data.count)",
-            data: data.subdata(in: range),
-            exceededLimit: false
-        )
+        return fixtureRangeResponse(data: data, start: start, end: end)
     }
 
     func requestCount() -> Int {

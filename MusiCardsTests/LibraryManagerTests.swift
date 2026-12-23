@@ -1,4 +1,3 @@
-import Combine
 import Foundation
 import XCTest
 @testable import MusiCards
@@ -274,73 +273,41 @@ final class LibraryManagerTests: XCTestCase {
 }
 
 @MainActor
-private final class LibraryProviderSpy: LibraryProvider {
-    let source: LibrarySource
-    var catalogState: LibraryCatalogState = .ready
-    var catalogSummary = LibraryCatalogSummary()
-    let availabilitySubject = PassthroughSubject<Void, Never>()
+private final class LibraryProviderSpy: TestLibraryProvider {
     var releaseIDs = Set<String>()
     var artistNames = Set<String>()
     var releaseGroups = Set<String>()
-    var catalogReleases = [LibraryCatalogRelease]()
     var trackIdentities = Set<LibraryTrackIdentity>()
     var refreshCount = 0
     var refreshIfNeededCount = 0
     var resolvedPlaybackSource: PlaybackSource?
     var resolvedReferences = [PlaybackAssetReference]()
 
-    var availabilityChanges: AnyPublisher<Void, Never> {
-        availabilitySubject.eraseToAnyPublisher()
-    }
-
-    init(source: LibrarySource = .local) {
-        self.source = source
-    }
-
-    func refreshCatalog() async {
+    override func refreshCatalog() async {
         refreshCount += 1
     }
 
-    func refreshCatalogIfNeeded() async {
+    override func refreshCatalogIfNeeded() async {
         refreshIfNeededCount += 1
     }
 
-    func searchCatalog(
-        query: LibraryCatalogQuery,
-        limit: Int
-    ) -> [LibraryCatalogRelease] {
-        LibraryCatalogSearch.search(
-            catalogReleases,
-            query: query,
-            limit: limit
-        )
-    }
-
-    func prepareTrackAvailability(forRelease releaseID: String) async {}
-
-    func containsRelease(_ releaseID: String) -> Bool {
+    override func containsRelease(_ releaseID: String) -> Bool {
         releaseIDs.contains(releaseID)
     }
 
-    func containsArtist(named artistName: String) -> Bool {
+    override func containsArtist(named artistName: String) -> Bool {
         artistNames.contains(artistName)
     }
 
-    func containsReleaseGroup(title: String, artistName: String) -> Bool {
+    override func containsReleaseGroup(title: String, artistName: String) -> Bool {
         releaseGroups.contains("\(title)::\(artistName)")
     }
 
-    func containsTrack(_ identity: LibraryTrackIdentity) -> Bool {
+    override func containsTrack(_ identity: LibraryTrackIdentity) -> Bool {
         trackIdentities.contains(identity)
     }
 
-    func playableTrack(
-        for identity: LibraryTrackIdentity
-    ) -> LibraryPlayableTrack? {
-        nil
-    }
-
-    func resolvePlaybackAsset(
+    override func resolvePlaybackAsset(
         _ reference: PlaybackAssetReference
     ) async throws -> PlaybackSource {
         resolvedReferences.append(reference)

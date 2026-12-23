@@ -2,6 +2,10 @@ import XCTest
 @testable import MusiCards_Sync
 
 final class SyncViewModelTests: XCTestCase {
+    func testRunsInIsolatedHost() {
+        XCTAssertTrue(HostedTestProcess.isRunning)
+    }
+
     private var suiteName: String!
     private var userDefaults: UserDefaults!
 
@@ -359,7 +363,7 @@ final class SyncViewModelTests: XCTestCase {
         try oldIndex.write(to: targetIndex)
 
         model.checkSync()
-        try await waitUntil { !model.isChecking }
+        await eventually { !model.isChecking }
         XCTAssertEqual(model.preview.newFiles, ["new.flac"])
         XCTAssertEqual(model.preview.deletedFiles, ["obsolete.flac"])
         XCTAssertTrue(model.canSync)
@@ -367,7 +371,7 @@ final class SyncViewModelTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: targetIndex), oldIndex)
 
         model.performSync()
-        try await waitUntil { !model.isSyncing }
+        await eventually { !model.isSyncing }
         XCTAssertEqual(model.syncPhase, .completed)
         XCTAssertNil(model.errorMessage)
         XCTAssertTrue(model.progress.indexSummary.previousIndexRemoved)
@@ -423,14 +427,14 @@ final class SyncViewModelTests: XCTestCase {
         model.selectSource(path: folders.source.path)
         model.selectLocalDestination(path: folders.destination.path)
         model.checkSync()
-        try await waitUntil { !model.isChecking }
+        await eventually { !model.isChecking }
         XCTAssertTrue(model.canSync)
         model.performSync()
         defer { model.stopCurrentOperation() }
 
         if stop {
             var transferPID: pid_t?
-            try await waitUntil {
+            await eventually {
                 transferPID = (try? String(contentsOf: marker, encoding: .utf8))
                     .flatMap { pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
                 return transferPID != nil
@@ -439,12 +443,12 @@ final class SyncViewModelTests: XCTestCase {
             XCTAssertEqual(model.syncPhase, .synchronizing)
             XCTAssertEqual(kill(pid, 0), 0)
             model.stopCurrentOperation()
-            try await waitUntil { !model.isSyncing }
+            await eventually { !model.isSyncing }
             XCTAssertEqual(kill(pid, 0), -1)
             XCTAssertEqual(model.syncPhase, .synchronizationStopped)
             XCTAssertNil(model.errorMessage)
         } else {
-            try await waitUntil { !model.isSyncing }
+            await eventually { !model.isSyncing }
             XCTAssertEqual(model.syncPhase, .synchronizationFailed)
             XCTAssertTrue(model.errorMessage?.contains("exit code 23") == true)
         }
@@ -492,7 +496,7 @@ final class SyncViewModelTests: XCTestCase {
         try FileManager.default.createDirectory(at: earlier, withIntermediateDirectories: false)
         try Data().write(to: earlier.appendingPathComponent("old.flac"))
         model.checkSync()
-        try await waitUntil { !model.isChecking }
+        await eventually { !model.isChecking }
         XCTAssertEqual(model.preview.deletedFiles, ["already-approved/old.flac"])
         XCTAssertEqual(model.preview.deletedFolders, ["already-approved/"])
         XCTAssertFalse(model.progress.checkLog.lines.isEmpty)
@@ -500,7 +504,7 @@ final class SyncViewModelTests: XCTestCase {
         try FileManager.default.removeItem(at: earlier)
         try FileManager.default.removeItem(at: folders.source.appendingPathComponent(removedFolder))
         model.performSync()
-        try await waitUntil { !model.isSyncing }
+        await eventually { !model.isSyncing }
         XCTAssertEqual(model.preview.deletedFiles, [removedName])
         XCTAssertEqual(model.preview.deletedFolders, ["\(removedFolder)/"])
         XCTAssertTrue(model.errorMessage?.contains("confirm Sync again") == true)
@@ -510,7 +514,7 @@ final class SyncViewModelTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: folders.destination.appendingPathComponent(removedName).path))
 
         model.performSync()
-        try await waitUntil { !model.isSyncing }
+        await eventually { !model.isSyncing }
         XCTAssertEqual(model.syncPhase, .completed)
         XCTAssertEqual(model.progress.completedSummary.deletedFiles, 1)
         XCTAssertEqual(model.progress.completedSummary.deletedFolders, 1)
@@ -531,12 +535,12 @@ final class SyncViewModelTests: XCTestCase {
         try Data().write(to: sourceTrack)
         try original.write(to: targetIndex)
         model.checkSync()
-        try await waitUntil { !model.isChecking }
+        await eventually { !model.isChecking }
         XCTAssertEqual(model.preview.newFiles, ["new.flac"])
 
         try original.write(to: destinationTrack)
         model.performSync()
-        try await waitUntil { !model.isSyncing }
+        await eventually { !model.isSyncing }
         XCTAssertEqual(model.preview.modifiedFiles, ["new.flac"])
         XCTAssertTrue(model.errorMessage?.contains("confirm Sync again") == true)
         XCTAssertFalse(model.progress.indexSummary.previousIndexRemoved)
@@ -558,12 +562,12 @@ final class SyncViewModelTests: XCTestCase {
         try original.write(to: targetTrack)
 
         model.checkSync()
-        try await waitUntil { !model.isChecking }
+        await eventually { !model.isChecking }
         XCTAssertFalse(model.hasChecked)
         XCTAssertTrue(model.errorMessage?.contains("no supported audio files") == true)
 
         model.createSourceLibraryIndex()
-        try await waitUntil { !model.isIndexingSource }
+        await eventually { !model.isIndexingSource }
         XCTAssertNil(model.errorMessage)
         XCTAssertNotNil(model.sourceIndexSummary)
 
@@ -571,12 +575,12 @@ final class SyncViewModelTests: XCTestCase {
         let track = folders.source.appendingPathComponent("untagged.flac")
         try Data().write(to: track)
         model.checkSync()
-        try await waitUntil { !model.isChecking }
+        await eventually { !model.isChecking }
         XCTAssertTrue(model.canSync)
 
         try FileManager.default.removeItem(at: track)
         model.performSync()
-        try await waitUntil { !model.isSyncing }
+        await eventually { !model.isSyncing }
         XCTAssertEqual(model.syncPhase, .synchronizationFailed)
         XCTAssertTrue(model.errorMessage?.contains("no supported audio files") == true)
         XCTAssertEqual(try Data(contentsOf: targetIndex), original)
@@ -616,12 +620,12 @@ final class SyncViewModelTests: XCTestCase {
         try original.write(to: targetIndex)
 
         model.checkSync()
-        try await waitUntil { !model.isChecking }
+        await eventually { !model.isChecking }
         XCTAssertTrue(model.canSync)
         model.performSync()
         defer { model.stopCurrentOperation() }
         var workerPID: pid_t?
-        try await waitUntil {
+        await eventually {
             workerPID = (try? String(contentsOf: marker, encoding: .utf8))
                 .flatMap { pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
             return workerPID != nil
@@ -637,7 +641,7 @@ final class SyncViewModelTests: XCTestCase {
         } else {
             model.stopCurrentOperation()
         }
-        try await waitUntil { !model.isSyncing && kill(pid, 0) != 0 }
+        await eventually { !model.isSyncing && kill(pid, 0) != 0 }
 
         XCTAssertEqual(model.syncPhase, .synchronizationStopped)
         XCTAssertNil(model.errorMessage)
@@ -695,18 +699,6 @@ final class SyncViewModelTests: XCTestCase {
         return (root, source, destination)
     }
 
-    @MainActor
-    private func waitUntil(_ condition: () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(5)
-        while !condition() {
-            guard ContinuousClock.now < deadline else { throw WaitError.timeout }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-    }
-
-    private enum WaitError: Error {
-        case timeout
-    }
 
     @MainActor
     private func makeModel(

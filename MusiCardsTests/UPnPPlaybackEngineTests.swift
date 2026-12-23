@@ -136,19 +136,15 @@ final class UPnPPlaybackEngineTests: XCTestCase {
         try await engine.play()
         await engine.pause()
         let pausedCount = await client.snapshotCount
-        try await Task.sleep(for: .milliseconds(25))
-        let afterPause = await client.snapshotCount
-        XCTAssertGreaterThan(afterPause, pausedCount)
+        await eventually { await client.snapshotCount > pausedCount }
         await engine.stop()
         let stoppedCount = await client.snapshotCount
-        try await Task.sleep(for: .milliseconds(25))
-        let afterStop = await client.snapshotCount
-        XCTAssertGreaterThan(afterStop, stoppedCount)
+        await eventually { await client.snapshotCount > stoppedCount }
+        let polling = engine.pollTask
         engine.endObservingRenderer()
-        let disabledCount = await client.snapshotCount
-        try await Task.sleep(for: .milliseconds(25))
-        let afterDisable = await client.snapshotCount
-        XCTAssertEqual(afterDisable, disabledCount)
+        XCTAssertNil(engine.pollTask)
+        XCTAssertEqual(polling?.isCancelled, true)
+        await polling?.value
     }
 
     @MainActor
@@ -199,15 +195,6 @@ final class UPnPPlaybackEngineTests: XCTestCase {
         XCTAssertEqual(events.count, before)
         let commands = await client.commands
         XCTAssertTrue(commands.isEmpty, "Selecting/observing idle output must not control transport")
-    }
-
-    @MainActor
-    private func eventually(_ predicate: () -> Bool) async {
-        for _ in 0..<200 {
-            if predicate() { return }
-            try? await Task.sleep(for: .milliseconds(2))
-        }
-        XCTAssertTrue(predicate())
     }
 
     @MainActor
@@ -346,10 +333,7 @@ final class UPnPPlaybackEngineTests: XCTestCase {
         let items = [makeItem("first"), makeItem("second")]
         engine.releaseQueueProvider = { ReleasePlaybackQueue(items: items, selectedIndex: 0) }
         let preparation = Task { try await engine.prepare(items[0]) }
-        for _ in 0..<100 {
-            if await server.started { break }
-            try await Task.sleep(for: .milliseconds(1))
-        }
+        await eventually { await server.started }
         await engine.stop()
         do { try await preparation.value; XCTFail("Stale preparation should be cancelled") }
         catch is CancellationError {} catch { XCTFail("Unexpected error: \(error)") }
@@ -606,12 +590,12 @@ final class UPnPPlaybackEngineTests: XCTestCase {
         }
         try await engine.prepare(makeItem("first"))
         try await engine.play()
-        await fulfillment(of: [interrupted], timeout: 2)
+        await fulfillment(of: [interrupted], timeout: 5)
+        let polling = engine.pollTask
         await engine.stop()
-        let stoppedCount = await client.snapshotCount
-        try await Task.sleep(for: .milliseconds(80))
-        let laterCount = await client.snapshotCount
-        XCTAssertEqual(laterCount, stoppedCount)
+        XCTAssertNil(engine.pollTask)
+        XCTAssertEqual(polling?.isCancelled, true)
+        await polling?.value
         let commands = await client.commands
         XCTAssertEqual(commands.filter { $0.kind == "play" }.count, 1)
         XCTAssertEqual(commands.last, .stop)
@@ -826,18 +810,16 @@ final class UPnPPlaybackEngineTests: XCTestCase {
 }
 
 @MainActor
-private final class MeteringSystemEngine: PlaybackEngine {
-    var eventHandler: ((PlaybackEngineEvent) -> Void)?
-    var canSeek: Bool { true }
+private final class MeteringSystemEngine: CountingPlaybackEngine {
     private(set) var meteringEnabled = false
     private(set) var prepareCount = 0
-    private(set) var playCount = 0
-    func prepare(_ item: PlaybackQueueItem) async throws { prepareCount += 1 }
-    func play() async throws { playCount += 1 }
-    func pause() async {}
-    func stop() async {}
-    func seek(to position: TimeInterval) async throws {}
-    func setSignalMeteringEnabled(_ enabled: Bool) { meteringEnabled = enabled }
+
+    init() {
+        super.init(canSeek: true)
+    }
+
+    override func prepare(_ item: PlaybackQueueItem) async throws { prepareCount += 1 }
+    override func setSignalMeteringEnabled(_ enabled: Bool) { meteringEnabled = enabled }
 }
 
 @MainActor

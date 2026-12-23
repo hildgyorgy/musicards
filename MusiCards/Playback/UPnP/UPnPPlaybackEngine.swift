@@ -119,7 +119,7 @@ final class UPnPPlaybackEngine: PlaybackEngine {
     private var client: (any AVTransportControlling)?
     private var volumeClient: (any RenderingControlControlling)?
     private var session = Session()
-    private var pollTask: Task<Void, Never>?
+    private(set) var pollTask: Task<Void, Never>?
     private var consecutivePollFailures = 0
     private var volumePollCounter = 0
     private var lastPlayingPosition: TimeInterval?

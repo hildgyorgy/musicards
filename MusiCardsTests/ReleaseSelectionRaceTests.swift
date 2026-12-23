@@ -33,7 +33,7 @@ final class ReleaseSelectionRaceTests: XCTestCase {
     func testAdoptedArtworkLoadsEvenWhileBrowsingAnotherRelease() async throws {
         let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC")!
         let cover = try XCTUnwrap(PlatformImage(data: png))
-        let model = MusiCardsAppModel(
+        let model = makeTestAppModel(
             playbackEngine: PendingPlaybackEngine(),
             releaseDetailLoader: { Self.release(id: $0) },
             releaseCoverLoader: { _ in cover }
@@ -55,20 +55,25 @@ final class ReleaseSelectionRaceTests: XCTestCase {
 
     @MainActor
     func testLatestReleaseSelectionWinsWhenOlderSuccessFinishesLast() async {
+        let gate = TestResponseGate()
+        defer { gate.open() }
         let model = makeModel { id in
             if id == "A" {
-                try? await Task.sleep(nanoseconds: 150_000_000)
+                await gate.wait()
             }
             return Self.release(id: id)
         }
 
         model.selectRelease(row(id: "A"))
+        let first = model.releaseLoadTask
+        await eventually { gate.isWaiting }
         model.selectRelease(row(id: "B"))
 
         await eventually {
             model.selectedRelease?.id == "B" && !model.isLoadingRelease
         }
-        try? await Task.sleep(nanoseconds: 180_000_000)
+        gate.open()
+        await first?.value
 
         XCTAssertEqual(model.selectedReleaseID, "B")
         XCTAssertEqual(model.selectedRelease?.id, "B")
@@ -77,14 +82,20 @@ final class ReleaseSelectionRaceTests: XCTestCase {
 
     @MainActor
     func testLateReleaseLoadPreservesManualCardChange() async {
+        let gate = TestResponseGate()
+        defer { gate.open() }
         let model = makeModel { id in
-            try await Task.sleep(for: .milliseconds(50))
+            await gate.wait()
             return Self.release(id: id)
         }
         model.selectRelease(row(id: "late-navigation"), activateImmediately: true)
+        await eventually { gate.isWaiting }
         model.deckSelection = DeckSelection(activeID: .tracks, activeSlotIndex: MusiCardID.tracks.slotIndex)
 
-        await eventually { model.selectedRelease?.id == "late-navigation" && !model.isLoadingRelease }
+        gate.open()
+        await model.releaseLoadTask?.value
+        XCTAssertEqual(model.selectedRelease?.id, "late-navigation")
+        XCTAssertFalse(model.isLoadingRelease)
         XCTAssertEqual(model.deckSelection.activeID, .tracks)
     }
 
@@ -101,21 +112,26 @@ final class ReleaseSelectionRaceTests: XCTestCase {
 
     @MainActor
     func testOlderReleaseFailureCannotClearNewerSuccess() async {
+        let gate = TestResponseGate()
+        defer { gate.open() }
         let model = makeModel { id in
             if id == "A" {
-                try? await Task.sleep(nanoseconds: 150_000_000)
+                await gate.wait()
                 throw ReleaseLoadTestError.failed
             }
             return Self.release(id: id)
         }
 
         model.selectRelease(row(id: "A"))
+        let first = model.releaseLoadTask
+        await eventually { gate.isWaiting }
         model.selectRelease(row(id: "B"))
 
         await eventually {
             model.selectedRelease?.id == "B" && !model.isLoadingRelease
         }
-        try? await Task.sleep(nanoseconds: 180_000_000)
+        gate.open()
+        await first?.value
 
         XCTAssertEqual(model.selectedReleaseID, "B")
         XCTAssertEqual(model.selectedRelease?.id, "B")
@@ -124,7 +140,7 @@ final class ReleaseSelectionRaceTests: XCTestCase {
 
     @MainActor
     func testAdoptedPlaybackPreloadsCardsWithoutLeavingPlayer() async {
-        let model = MusiCardsAppModel(
+        let model = makeTestAppModel(
             playbackEngine: PendingPlaybackEngine(),
             releaseDetailLoader: { id in
                 Self.release(id: id)
@@ -218,7 +234,7 @@ final class ReleaseSelectionRaceTests: XCTestCase {
     private func makeModel(
         loader: @escaping @Sendable (String) async throws -> MBRelease
     ) -> MusiCardsAppModel {
-        MusiCardsAppModel(
+        makeTestAppModel(
             playbackEngine: PendingPlaybackEngine(),
             releaseDetailLoader: loader,
             releaseCoverLoader: { _ in nil }
@@ -274,18 +290,6 @@ final class ReleaseSelectionRaceTests: XCTestCase {
         )
     }
 
-    @MainActor
-    private func eventually(
-        _ condition: @escaping @MainActor () -> Bool,
-        file: StaticString = #filePath,
-        line: UInt = #line
-    ) async {
-        for _ in 0..<100 {
-            if condition() { return }
-            try? await Task.sleep(nanoseconds: 10_000_000)
-        }
-        XCTFail("Condition was not satisfied", file: file, line: line)
-    }
 }
 
 private enum ReleaseLoadTestError: Error {

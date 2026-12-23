@@ -121,6 +121,8 @@ legacy queue may feed it; passive observers may not compete with it.
 Known-track polling updates track, position, Pause/Resume and volume. A rejected
 Play counts as success only if the matching stream is actually confirmed playing
 without an error; matching includes server origin/path, not song ID alone.
+AVTransport rejects invalid seek positions before sending a request and treats
+a SOAP Fault as a renderer error even when the response has HTTP status 200.
 The volume slider coalesces live updates during a drag and sends the final level
 on release. A canceled update cannot clear a newer update's task.
 Late artwork patches matching display metadata and Now Playing's image cache,

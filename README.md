@@ -15,7 +15,7 @@ one-way destination copies of a music archive and generates/transfers the shared
 
 ## Start here
 
-Read [AGENTS.md](AGENTS.md), then [the current handoff](Documentation/codex_handoff.md).
+Read [AGENTS.md](AGENTS.md), then [the current handoff](Documentation/HANDOFF.md).
 The handoff records the development version, recent evidence, limitations and the
 next starting point. Source is authoritative for implementation; decision records
 preserve intent that cannot be reconstructed reliably from code alone.
@@ -78,13 +78,11 @@ separate rsync executable ([GPLv3 and source provenance](ThirdParty/rsync/README
 [notices](ThirdParty/rsync/NOTICE.md)).
 
 Both apps are working products. The current development versions, verification
-results and limits are recorded in [the handoff](Documentation/codex_handoff.md);
+results and limits are recorded in [the handoff](Documentation/HANDOFF.md);
 a local version number does not establish Store availability.
 
 ## Scope and history
 
 MusicBrainz Explorer (webapp), MusiRenderer and the app-support website are separate
 projects. This repository documents interoperability, not their implementations.
-Historical experiment briefs remain available under Documentation, visibly marked
-as historical. [The continuity migration record](Documentation/History/2026-12-05-documentation.md)
-explains where older notes can be recovered from Git. No previous chat is required.
+Superseded briefs and experiment notes are available in the Git history.

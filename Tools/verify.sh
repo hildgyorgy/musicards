@@ -19,6 +19,16 @@ run_step \
     "Checking the Git diff for whitespace errors" \
     git diff HEAD --check
 
+if [[ -n "${VERIFY_BASE_SHA:-}" ]]; then
+    run_step \
+        "Checking the committed diff for whitespace errors" \
+        git diff --check "$VERIFY_BASE_SHA" HEAD --
+fi
+
+run_step \
+    "Running the UPnP playlist probe tests" \
+    python3 -B -m unittest discover -s Tools/UPnP -p 'test_didl_playlist_probe.py'
+
 run_step \
     "Running MusiCards tests on macOS" \
     xcodebuild \

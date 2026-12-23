@@ -46,8 +46,9 @@ final class SearchViewModel: ObservableObject {
     @Published var searchError: Error?
     @Published var isSearching = false
 
-    private var searchTask: Task<Void, Never>?
-    private var searchPaginationTask: Task<Void, Never>?
+    private(set) var libraryRefreshTask: Task<Void, Never>?
+    private(set) var searchTask: Task<Void, Never>?
+    private(set) var searchPaginationTask: Task<Void, Never>?
     private var releaseVersionPaginationTask: Task<Void, Never>?
     private var libraryAvailabilityObservation: AnyCancellable?
     private let musicBrainzService: any MusicBrainzSearchServing
@@ -87,7 +88,7 @@ final class SearchViewModel: ObservableObject {
             // ObservableObject publishes immediately before its state changes.
             // Re-rank on the next main-actor turn so source switches and a
             // newly ready Navidrome catalog are already visible to queries.
-            Task { @MainActor [weak self] in
+            self?.libraryRefreshTask = Task { @MainActor [weak self] in
                 await Task.yield()
                 self?.activeLibraryDidChange()
             }

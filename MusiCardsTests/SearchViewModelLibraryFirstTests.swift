@@ -1,4 +1,3 @@
-import Combine
 import Foundation
 import XCTest
 @testable import MusiCards
@@ -6,14 +5,14 @@ import XCTest
 final class SearchViewModelLibraryFirstTests: XCTestCase {
     @MainActor
     func testLibraryDiscographyContinuesAcrossHiddenPagesAndRetriesTheFailedOffset() async {
-        let provider = SearchLibraryProvider(source: .local)
+        let provider = TestLibraryProvider(source: .local)
         provider.catalogReleases = [LibraryCatalogRelease(
             releaseID: "owned-edition", title: "Owned album", artistName: "Example Artist"
         )]
         let manager = LibraryManager(provider: provider, metadataService: SearchServiceStub())
         manager.rememberReleaseGroup(id: "owned-group", releaseIDs: ["owned-edition"])
         let loader = LibraryDiscographyPageProbe()
-        let model = MusiCardsAppModel(
+        let model = makeTestAppModel(
             playbackEngine: PendingPlaybackEngine(), libraryManager: manager,
             artistDetailLoader: { _ in throw URLError(.resourceUnavailable) },
             artistReleaseGroupsLoader: { _, _, offset in try await loader.load(offset: offset) },
@@ -56,7 +55,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
         let artistID = "00000000-0000-0000-0000-000000000003"
         let otherArtistID = "00000000-0000-0000-0000-000000000004"
         let credit = "Edvard Grieg, Robert Schumann; Orchestra"
-        let provider = SearchLibraryProvider(source: .local)
+        let provider = TestLibraryProvider(source: .local)
         provider.catalogReleases = [
             LibraryCatalogRelease(releaseID: releaseID, title: "Piano Concertos: Local Edition", artistName: credit)
         ]
@@ -69,7 +68,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
                 id: groupID, title: "Grieg & Schumann: Piano Concertos",
                 primaryType: "Album", secondaryTypes: ["Compilation"]
             ))
-        ], 0)
+        ])
         service.releaseGroupSearchResults = [MBReleaseGroupSummary(
             id: groupID, title: "Grieg & Schumann: Piano Concertos",
             primaryType: "Album", secondaryTypes: ["Compilation"], firstReleaseDate: "1994", disambiguation: nil
@@ -123,7 +122,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
         let steveID = "00000000-0000-0000-0000-000000000003"
         let johnID = "00000000-0000-0000-0000-000000000004"
         let credit = "Steve Khan, John Patitucci, Jack DeJohnette"
-        let provider = SearchLibraryProvider(source: .navidrome)
+        let provider = TestLibraryProvider(source: .navidrome)
         provider.catalogReleases = [LibraryCatalogRelease(
             releaseID: releaseID,
             title: "The Green Field = El Prado Verde",
@@ -142,7 +141,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
                 ],
                 releaseGroup: MBReleaseGroupRef(id: groupID, title: "The Green Field")
             )
-        ], 0)
+        ])
         let manager = LibraryManager(provider: provider, metadataService: service)
         let viewModel = SearchViewModel(
             service: service, libraryManager: manager,
@@ -183,8 +182,8 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
         let releaseID = "00000000-0000-0000-0000-000000000001"
         let service = SearchServiceStub()
         let query = "reid:\(releaseID)"
-        service.behaviors[query] = .failure(0)
-        let provider = SearchLibraryProvider(source: .local)
+        service.behaviors[query] = .failure
+        let provider = TestLibraryProvider(source: .local)
         provider.catalogReleases = [
             LibraryCatalogRelease(releaseID: releaseID, title: "Album", artistName: "Artist"),
             LibraryCatalogRelease(releaseID: "unrequested-release", title: "Other", artistName: "Other")
@@ -198,7 +197,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
                 id: "unrequested-release", title: "Wrong result",
                 releaseGroup: MBReleaseGroupRef(id: "wrong-group", title: nil)
             )
-        ], 0)
+        ])
         await manager.prepareReleaseMetadata(for: [releaseID])
         XCTAssertEqual(service.requestedQueries.count, 2)
         XCTAssertFalse(manager.containsReleaseGroup(id: "wrong-group"))
@@ -207,7 +206,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
                 id: releaseID, title: "Album",
                 releaseGroup: MBReleaseGroupRef(id: "correct-group", title: nil)
             )
-        ], 0)
+        ])
         await manager.prepareReleaseMetadata(for: [releaseID])
         XCTAssertTrue(manager.containsReleaseGroup(id: "correct-group"))
         await manager.prepareReleaseMetadata(for: [releaseID])
@@ -218,20 +217,24 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
     func testCancelledMetadataResponseDoesNotPublishMembership() async {
         let releaseID = "00000000-0000-0000-0000-000000000001"
         let service = SearchServiceStub()
+        let gate = TestResponseGate()
+        defer { gate.open() }
+        service.releaseGates["reid:\(releaseID)"] = gate
         service.behaviors["reid:\(releaseID)"] = .results([
             MBReleaseSearchResult(
                 id: releaseID, title: "Album",
                 releaseGroup: MBReleaseGroupRef(id: "group", title: nil)
             )
-        ], 30_000_000)
-        let provider = SearchLibraryProvider(source: .local)
+        ])
+        let provider = TestLibraryProvider(source: .local)
         provider.catalogReleases = [LibraryCatalogRelease(
             releaseID: releaseID, title: "Album", artistName: "Artist"
         )]
         let manager = LibraryManager(provider: provider, metadataService: service)
         let task = Task { await manager.prepareReleaseMetadata(for: [releaseID]) }
-        await eventually { !service.requestedQueries.isEmpty }
+        await eventually { gate.isWaiting }
         task.cancel()
+        gate.open()
         await task.value
         XCTAssertFalse(manager.containsReleaseGroup(id: "group"))
     }
@@ -319,7 +322,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
     @MainActor
     func testBarcodeRetryRepeatsTheSameBarcodeRequest() async {
         let service = SearchServiceStub()
-        service.behaviors["barcode:0123456789012"] = .failure(0)
+        service.behaviors["barcode:0123456789012"] = .failure
         let viewModel = makeViewModel(service: service)
 
         viewModel.searchByBarcode("0 123456 789012")
@@ -343,9 +346,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
                     id: "barcode-release-\($0)",
                     title: "Barcode Release \($0)"
                 )
-            },
-            0
-        )
+            })
         let viewModel = makeViewModel(service: service)
 
         viewModel.searchByBarcode("0123456789012")
@@ -358,7 +359,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
     @MainActor
     func testRecognizedTrackRetryRepeatsRecordingResolution() async {
         let service = SearchServiceStub()
-        service.recordingBehavior = .error(SearchTestError.failed, 0)
+        service.recordingBehavior = .error(SearchTestError.failed)
         let viewModel = makeViewModel(service: service)
 
         viewModel.searchByRecognizedTrack(
@@ -398,7 +399,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
                 artistCredit: candidate.artistCredit,
                 releases: [candidate]
             )
-        ], 0)
+        ])
         service.loadedReleases["release-a"] = MBRelease(
             id: "release-a",
             title: "Kind of Blue",
@@ -424,7 +425,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
             annotation: nil
         )
         service.releaseGroupPages["group-a"] = [
-            0: .error(SearchTestError.failed, 0)
+            0: .error(SearchTestError.failed)
         ]
         let viewModel = makeViewModel(service: service)
 
@@ -445,7 +446,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
 
     @MainActor
     func testRecognizedTrackClearsPreviousReleaseMergeState() async {
-        let provider = SearchLibraryProvider(source: .local)
+        let provider = TestLibraryProvider(source: .local)
         provider.catalogReleases = [
             LibraryCatalogRelease(
                 releaseID: "owned-release",
@@ -475,7 +476,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
         XCTAssertTrue(viewModel.releaseResults.isEmpty)
 
         provider.availabilitySubject.send()
-        try? await Task.sleep(nanoseconds: 30_000_000)
+        await viewModel.libraryRefreshTask?.value
 
         XCTAssertTrue(viewModel.releaseResults.isEmpty)
     }
@@ -559,7 +560,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
 
         viewModel.searchQuery = "miles "
         viewModel.queryDidChange()
-        try? await Task.sleep(nanoseconds: 30_000_000)
+        await viewModel.searchTask?.value
 
         XCTAssertEqual(service.requestedArtistQueries, ["miles"])
     }
@@ -575,7 +576,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
 
         viewModel.searchQuery = "miles davis, "
         viewModel.queryDidChange()
-        try? await Task.sleep(nanoseconds: 30_000_000)
+        await viewModel.searchTask?.value
 
         XCTAssertEqual(service.requestedQueries, ["miles davis,"])
     }
@@ -591,7 +592,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
 
         viewModel.searchQuery = "miles davis,"
         viewModel.queryDidChange()
-        try? await Task.sleep(nanoseconds: 30_000_000)
+        await viewModel.searchTask?.value
 
         XCTAssertEqual(service.requestedQueries, ["miles davis,"])
     }
@@ -629,7 +630,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
     @MainActor
     func testRetryRepeatsSameNormalizedQueryAfterFailure() async {
         let service = SearchServiceStub()
-        service.behaviors["miles davis,"] = .failure(0)
+        service.behaviors["miles davis,"] = .failure
         let viewModel = makeViewModel(service: service)
 
         viewModel.searchQuery = "miles davis, "
@@ -647,7 +648,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
     @MainActor
     func testCancellationErrorDoesNotPublishSearchError() async {
         let service = SearchServiceStub()
-        service.behaviors["miles davis,"] = .error(CancellationError(), 0)
+        service.behaviors["miles davis,"] = .error(CancellationError())
         let viewModel = makeViewModel(service: service)
 
         viewModel.searchQuery = "miles davis,"
@@ -660,7 +661,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
     @MainActor
     func testURLCancellationDoesNotPublishConnectivityError() async {
         let service = SearchServiceStub()
-        service.behaviors["miles davis,"] = .error(URLError(.cancelled), 0)
+        service.behaviors["miles davis,"] = .error(URLError(.cancelled))
         let viewModel = makeViewModel(service: service)
 
         viewModel.searchQuery = "miles davis,"
@@ -695,10 +696,13 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
 
     @MainActor
     func testLibraryResultSurvivesMusicBrainzFailure() async {
-        let provider = SearchLibraryProvider(source: .local)
+        let provider = TestLibraryProvider(source: .local)
         provider.catalogReleases = [nevermindRelease]
         let service = SearchServiceStub()
-        service.behaviors["Nirvana, Nevermind"] = .failure(80_000_000)
+        let gate = TestResponseGate()
+        defer { gate.open() }
+        service.releaseGates["Nirvana, Nevermind"] = gate
+        service.behaviors["Nirvana, Nevermind"] = .failure
         let viewModel = SearchViewModel(
             service: service,
             libraryManager: LibraryManager(provider: provider),
@@ -713,10 +717,12 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
             viewModel.releaseResults.map(\.id) == [self.nevermindRelease.releaseID]
                 && !viewModel.isSearching
         }
+        await eventually { gate.isWaiting }
         XCTAssertFalse(
             service.completedReleaseQueries.contains("Nirvana, Nevermind")
         )
-        try? await Task.sleep(nanoseconds: 120_000_000)
+        gate.open()
+        await viewModel.searchTask?.value
 
         XCTAssertEqual(
             viewModel.releaseResults.map(\.id),
@@ -727,14 +733,14 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
 
     @MainActor
     func testReleaseVersionPromotesOwnedExactReleaseOutsideFirstPage() async {
-        let provider = SearchLibraryProvider(source: .local)
+        let provider = TestLibraryProvider(source: .local)
         provider.catalogReleases = [nevermindRelease]
         let service = SearchServiceStub()
         let releaseGroupID = "11111111-1111-1111-1111-111111111111"
         let validationQuery = "rgid:\(releaseGroupID) AND (reid:\(nevermindRelease.releaseID))"
         service.behaviors[validationQuery] = .results([
             MBReleaseSearchResult(id: nevermindRelease.releaseID, title: "Nevermind")
-        ], 0)
+        ])
 
         let viewModel = SearchViewModel(
             service: service,
@@ -758,16 +764,16 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
 
     @MainActor
     func testReleaseVersionsRequestThumbnailsForOwnedAndUnownedEditions() async {
-        let provider = SearchLibraryProvider(source: .local)
+        let provider = TestLibraryProvider(source: .local)
         provider.catalogReleases = [nevermindRelease]
         let service = SearchServiceStub()
         let groupID = "11111111-1111-1111-1111-111111111111"
         let owned = MBReleaseSearchResult(id: nevermindRelease.releaseID, title: "Nevermind")
         let unowned = MBReleaseSearchResult(id: "other-edition", title: "Nevermind")
         let validationQuery = "rgid:\(groupID) AND (reid:\(owned.id))"
-        service.behaviors[validationQuery] = .results([owned], 0)
+        service.behaviors[validationQuery] = .results([owned])
         service.releaseGroupPages[groupID] = [
-            0: .page([unowned, owned], hasMore: false, delay: 0)
+            0: .page([unowned, owned], hasMore: false)
         ]
         let requests = CoverArtRequestProbe()
         let viewModel = SearchViewModel(
@@ -791,12 +797,12 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
 
     @MainActor
     func testReleaseVersionRejectsFalseLibraryCandidate() async {
-        let provider = SearchLibraryProvider(source: .local)
+        let provider = TestLibraryProvider(source: .local)
         provider.catalogReleases = [nevermindRelease]
         let service = SearchServiceStub()
         let releaseGroupID = "22222222-2222-2222-2222-222222222222"
         let validationQuery = "rgid:\(releaseGroupID) AND (reid:\(nevermindRelease.releaseID))"
-        service.behaviors[validationQuery] = .empty(0)
+        service.behaviors[validationQuery] = .empty
 
         let viewModel = SearchViewModel(
             service: service,
@@ -818,11 +824,14 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
     @MainActor
     func testStaleReleaseGroupFailureCannotReplaceNewerGroup() async {
         let service = SearchServiceStub()
+        let gate = TestResponseGate()
+        defer { gate.open() }
+        service.groupGates["group-a"] = gate
         service.releaseGroupPages["group-a"] = [
-            0: .error(SearchTestError.failed, 150_000_000)
+            0: .error(SearchTestError.failed)
         ]
         service.releaseGroupPages["group-b"] = [
-            0: .page([], hasMore: false, delay: 0)
+            0: .page([], hasMore: false)
         ]
         let viewModel = makeViewModel(service: service)
 
@@ -831,7 +840,8 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
             releaseTitle: "Group A",
             artistName: "Artist"
         )
-        await eventually { service.requestedReleaseGroupIDs.contains("group-a") }
+        let first = viewModel.searchTask
+        await eventually { gate.isWaiting }
 
         viewModel.loadReleaseGroupResults(
             releaseGroupID: "group-b",
@@ -839,7 +849,8 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
             artistName: "Artist"
         )
         await eventually { !viewModel.isSearching }
-        try? await Task.sleep(nanoseconds: 180_000_000)
+        gate.open()
+        await first?.value
 
         XCTAssertEqual(
             viewModel.mode,
@@ -851,9 +862,12 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
 
     @MainActor
     func testMusicBrainzResultsAppendWithoutWaitingForCoverArt() async {
-        let provider = SearchLibraryProvider(source: .navidrome)
+        let provider = TestLibraryProvider(source: .navidrome)
         provider.catalogReleases = [nevermindRelease]
         let service = SearchServiceStub()
+        let gate = TestResponseGate()
+        defer { gate.open() }
+        service.releaseGates["Nirvana, Nevermind"] = gate
         service.behaviors["Nirvana, Nevermind"] = .results(
             [
                 MBReleaseSearchResult(
@@ -864,9 +878,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
                     id: "6e1d48f7-717c-416e-af35-5d2454a13af2",
                     title: "Another Nevermind Release"
                 )
-            ],
-            80_000_000
-        )
+            ])
         let viewModel = SearchViewModel(
             service: service,
             libraryManager: LibraryManager(provider: provider),
@@ -884,7 +896,8 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
         )
         XCTAssertTrue(viewModel.isLoadingMore)
 
-        await eventually { viewModel.releaseResults.count == 2 }
+        gate.open()
+        await viewModel.searchTask?.value
 
         XCTAssertEqual(
             viewModel.releaseResults.map(\.id),
@@ -903,7 +916,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
 
     @MainActor
     func testReleaseResultsShowTwentyAndRequestNextPageOnlyAtBottom() async {
-        let provider = SearchLibraryProvider(source: .navidrome)
+        let provider = TestLibraryProvider(source: .navidrome)
         provider.catalogReleases = [nevermindRelease]
         let service = SearchServiceStub()
         service.releasePages["Nirvana, Nevermind"] = [
@@ -955,7 +968,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
 
     @MainActor
     func testCatalogBecomingReadyUpdatesExistingQuery() async {
-        let provider = SearchLibraryProvider(source: .navidrome)
+        let provider = TestLibraryProvider(source: .navidrome)
         let service = SearchServiceStub()
         let viewModel = SearchViewModel(
             service: service,
@@ -978,7 +991,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
 
     @MainActor
     func testSourceSwitchReplacesOwnedResultsForCurrentQuery() async {
-        let local = SearchLibraryProvider(source: .local)
+        let local = TestLibraryProvider(source: .local)
         local.catalogReleases = [
             LibraryCatalogRelease(
                 releaseID: "local-release",
@@ -986,7 +999,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
                 artistName: "Shared Artist"
             )
         ]
-        let navidrome = SearchLibraryProvider(source: .navidrome)
+        let navidrome = TestLibraryProvider(source: .navidrome)
         navidrome.catalogReleases = [
             LibraryCatalogRelease(
                 releaseID: "navidrome-release",
@@ -1017,7 +1030,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
 
     @MainActor
     func testStaleFailureCannotReplaceNewerLibraryResults() async {
-        let provider = SearchLibraryProvider(source: .local)
+        let provider = TestLibraryProvider(source: .local)
         provider.catalogReleases = [
             LibraryCatalogRelease(
                 releaseID: "first",
@@ -1031,7 +1044,10 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
             )
         ]
         let service = SearchServiceStub()
-        service.behaviors["Artist, First"] = .failure(150_000_000)
+        let gate = TestResponseGate()
+        defer { gate.open() }
+        service.releaseGates["Artist, First"] = gate
+        service.behaviors["Artist, First"] = .failure
         let viewModel = SearchViewModel(
             service: service,
             libraryManager: LibraryManager(provider: provider),
@@ -1041,12 +1057,14 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
 
         viewModel.searchQuery = "Artist, First"
         viewModel.queryDidChange()
-        await eventually { service.requestedQueries.contains("Artist, First") }
+        let first = viewModel.searchTask
+        await eventually { gate.isWaiting }
 
         viewModel.searchQuery = "Artist, Second"
         viewModel.queryDidChange()
         await eventually { viewModel.releaseResults.map(\.id) == ["second"] }
-        try? await Task.sleep(nanoseconds: 180_000_000)
+        gate.open()
+        await first?.value
 
         XCTAssertEqual(viewModel.releaseResults.map(\.id), ["second"])
         XCTAssertNil(viewModel.searchError)
@@ -1054,7 +1072,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
 
     @MainActor
     func testArtistSearchModeDoesNotPublishLibraryReleaseRows() async {
-        let provider = SearchLibraryProvider(source: .local)
+        let provider = TestLibraryProvider(source: .local)
         provider.catalogReleases = [nevermindRelease]
         let service = SearchServiceStub()
         let viewModel = SearchViewModel(
@@ -1082,8 +1100,8 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
             id: "second", name: first.name, lifeSpan: nil, disambiguation: "Canadian group"
         )
         service.artistPages[first.name] = [
-            0: .results([first] + artistResults(prefix: "other", count: 19), 0),
-            20: .results([first, second], 0)
+            0: .results([first] + artistResults(prefix: "other", count: 19)),
+            20: .results([first, second])
         ]
         let viewModel = makeViewModel(service: service)
         viewModel.searchQuery = first.name
@@ -1104,18 +1122,18 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
         let ownedArtistID = "00000000-0000-0000-0000-000000000002"
         let otherArtistID = "00000000-0000-0000-0000-000000000003"
         let name = "Common Name"
-        let provider = SearchLibraryProvider(source: .local)
+        let provider = TestLibraryProvider(source: .local)
         provider.catalogReleases = [LibraryCatalogRelease(releaseID: releaseID, title: "Album", artistName: name)]
         let service = SearchServiceStub()
         service.artistPages[name] = [0: .results([
             MBArtistSearchResult(id: otherArtistID, name: name, lifeSpan: nil),
             MBArtistSearchResult(id: ownedArtistID, name: name, lifeSpan: nil)
-        ], 0)]
+        ])]
         service.behaviors["reid:\(releaseID)"] = .results([
             MBReleaseSearchResult(id: releaseID, title: "Album", artistCredit: [
                 MBArtistCredit(name: name, artist: MBArtist(id: ownedArtistID, name: name), joinPhrase: nil)
             ])
-        ], 0)
+        ])
         let manager = LibraryManager(provider: provider, metadataService: service)
         let viewModel = SearchViewModel(service: service, libraryManager: manager, searchDebounceNanoseconds: 0)
         viewModel.searchQuery = name
@@ -1144,7 +1162,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
             MBReleaseSearchResult(id: otherReleaseID, title: "Other album", artistCredit: [
                 MBArtistCredit(name: name, artist: MBArtist(id: otherArtistID, name: name), joinPhrase: nil)
             ])
-        ], 0)
+        ])
         let ambiguousArtist = await manager.artistForLibraryCredit(libraryRow)
         XCTAssertNil(ambiguousArtist)
     }
@@ -1152,12 +1170,15 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
     @MainActor
     func testStaleArtistPageCannotAppendIntoNewerSearch() async {
         let service = SearchServiceStub()
+        let gate = TestResponseGate()
+        defer { gate.open() }
+        service.artistPageGates[20] = gate
         service.artistPages["alpha"] = [
-            0: .results(artistResults(prefix: "alpha", count: 20), 0),
-            20: .results(artistResults(prefix: "stale", count: 20), 150_000_000)
+            0: .results(artistResults(prefix: "alpha", count: 20)),
+            20: .results(artistResults(prefix: "stale", count: 20))
         ]
         service.artistPages["beta"] = [
-            0: .results([MBArtistSearchResult(id: "beta", name: "Beta", lifeSpan: nil)], 0)
+            0: .results([MBArtistSearchResult(id: "beta", name: "Beta", lifeSpan: nil)])
         ]
         let viewModel = makeViewModel(service: service)
 
@@ -1168,12 +1189,14 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
         viewModel.loadMoreIfNeededForArtist(
             currentItem: viewModel.artistRows[19]
         )
-        await eventually { service.requestedArtistOffsets.contains(20) }
+        let first = viewModel.searchPaginationTask
+        await eventually { gate.isWaiting }
 
         viewModel.searchQuery = "beta"
         viewModel.queryDidChange()
         await eventually { viewModel.artistRows.map(\.id) == ["beta"] }
-        try? await Task.sleep(nanoseconds: 180_000_000)
+        gate.open()
+        await first?.value
 
         XCTAssertEqual(viewModel.artistRows.map(\.id), ["beta"])
         XCTAssertFalse(viewModel.isLoadingMore)
@@ -1194,7 +1217,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
         SearchViewModel(
             service: service,
             libraryManager: LibraryManager(
-                provider: SearchLibraryProvider(source: .local)
+                provider: TestLibraryProvider(source: .local)
             ),
             searchDebounceNanoseconds: 0,
             coverArtLoader: { _, _ in nil }
@@ -1230,18 +1253,6 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
         }
     }
 
-    @MainActor
-    private func eventually(
-        _ condition: @escaping @MainActor () -> Bool,
-        file: StaticString = #filePath,
-        line: UInt = #line
-    ) async {
-        for _ in 0..<100 {
-            if condition() { return }
-            try? await Task.sleep(nanoseconds: 10_000_000)
-        }
-        XCTFail("Condition was not satisfied", file: file, line: line)
-    }
 }
 
 private actor CoverArtRequestProbe {
@@ -1269,79 +1280,38 @@ private actor LibraryDiscographyPageProbe {
 }
 
 @MainActor
-private final class SearchLibraryProvider: LibraryProvider {
-    let source: LibrarySource
-    var catalogState: LibraryCatalogState = .ready
-    var catalogSummary = LibraryCatalogSummary()
-    let availabilitySubject = PassthroughSubject<Void, Never>()
-    var catalogReleases: [LibraryCatalogRelease] = []
-
-    init(source: LibrarySource) {
-        self.source = source
-    }
-
-    var availabilityChanges: AnyPublisher<Void, Never> {
-        availabilitySubject.eraseToAnyPublisher()
-    }
-
-    func refreshCatalog() async {}
-    func searchCatalog(
-        query: LibraryCatalogQuery,
-        limit: Int
-    ) -> [LibraryCatalogRelease] {
-        LibraryCatalogSearch.search(
-            catalogReleases,
-            query: query,
-            limit: limit
-        )
-    }
-    func prepareTrackAvailability(forRelease releaseID: String) async {}
-    func containsRelease(_ releaseID: String) -> Bool {
-        catalogReleases.contains { $0.releaseID == releaseID }
-    }
-    func containsArtist(named artistName: String) -> Bool { false }
-    func containsReleaseGroup(title: String, artistName: String) -> Bool { false }
-    func containsTrack(_ identity: LibraryTrackIdentity) -> Bool { false }
-    func playableTrack(for identity: LibraryTrackIdentity) -> LibraryPlayableTrack? {
-        nil
-    }
-    func resolvePlaybackAsset(
-        _ reference: PlaybackAssetReference
-    ) async throws -> PlaybackSource {
-        throw PlaybackAssetResolutionError.assetUnavailable
-    }
-}
-
-@MainActor
 private final class SearchServiceStub: MusicBrainzSearchServing {
     enum Behavior {
-        case empty(UInt64)
-        case failure(UInt64)
-        case results([MBReleaseSearchResult], UInt64)
-        case error(Error, UInt64)
+        case empty
+        case failure
+        case results([MBReleaseSearchResult])
+        case error(Error)
     }
 
     enum ArtistBehavior {
-        case results([MBArtistSearchResult], UInt64)
-        case error(Error, UInt64)
+        case results([MBArtistSearchResult])
+        case error(Error)
     }
 
     enum ReleaseGroupBehavior {
-        case page([MBReleaseSearchResult], hasMore: Bool, delay: UInt64)
-        case error(Error, UInt64)
+        case page([MBReleaseSearchResult], hasMore: Bool)
+        case error(Error)
     }
 
     enum RecordingBehavior {
-        case results([MBRecordingSearchResult], UInt64)
-        case error(Error, UInt64)
+        case results([MBRecordingSearchResult])
+        case error(Error)
     }
 
     var behaviors: [String: Behavior] = [:]
     var releasePages: [String: [Int: [MBReleaseSearchResult]]] = [:]
     var artistPages: [String: [Int: ArtistBehavior]] = [:]
     var releaseGroupPages: [String: [Int: ReleaseGroupBehavior]] = [:]
-    var recordingBehavior: RecordingBehavior = .results([], 0)
+    var recordingBehavior: RecordingBehavior = .results([])
     var loadedReleases: [String: MBRelease] = [:]
+    var releaseGates: [String: TestResponseGate] = [:]
+    var groupGates: [String: TestResponseGate] = [:]
+    var artistPageGates: [Int: TestResponseGate] = [:]
     var releaseGroupSearchResults: [MBReleaseGroupSummary] = []
     private(set) var requestedQueries: [String] = []
     private(set) var requestedReleaseOffsets: [Int] = []
@@ -1364,26 +1334,23 @@ private final class SearchServiceStub: MusicBrainzSearchServing {
     ) async throws -> [MBReleaseSearchResult] {
         requestedQueries.append(query)
         requestedReleaseOffsets.append(offset)
+        await releaseGates[query]?.wait()
         if let page = releasePages[query]?[offset] {
             completedReleaseQueries.append(query)
             return page
         }
-        let behavior = behaviors[query] ?? .empty(0)
+        let behavior = behaviors[query] ?? .empty
         switch behavior {
-        case .empty(let delay):
-            try? await Task.sleep(nanoseconds: delay)
+        case .empty:
             completedReleaseQueries.append(query)
             return []
-        case .failure(let delay):
-            try? await Task.sleep(nanoseconds: delay)
+        case .failure:
             completedReleaseQueries.append(query)
             throw SearchTestError.failed
-        case .results(let results, let delay):
-            try? await Task.sleep(nanoseconds: delay)
+        case .results(let results):
             completedReleaseQueries.append(query)
             return results
-        case .error(let error, let delay):
-            try? await Task.sleep(nanoseconds: delay)
+        case .error(let error):
             completedReleaseQueries.append(query)
             throw error
         }
@@ -1396,13 +1363,12 @@ private final class SearchServiceStub: MusicBrainzSearchServing {
     ) async throws -> [MBArtistSearchResult] {
         requestedArtistQueries.append(query)
         requestedArtistOffsets.append(offset)
+        await artistPageGates[offset]?.wait()
         guard let behavior = artistPages[query]?[offset] else { return [] }
         switch behavior {
-        case .results(let results, let delay):
-            try? await Task.sleep(nanoseconds: delay)
+        case .results(let results):
             return results
-        case .error(let error, let delay):
-            try? await Task.sleep(nanoseconds: delay)
+        case .error(let error):
             throw error
         }
     }
@@ -1413,15 +1379,14 @@ private final class SearchServiceStub: MusicBrainzSearchServing {
         offset: Int
     ) async throws -> (releases: [MBReleaseSearchResult], hasMore: Bool) {
         requestedReleaseGroupIDs.append(id)
+        await groupGates[id]?.wait()
         guard let behavior = releaseGroupPages[id]?[offset] else {
             return ([], false)
         }
         switch behavior {
-        case .page(let releases, let hasMore, let delay):
-            try? await Task.sleep(nanoseconds: delay)
+        case .page(let releases, let hasMore):
             return (releases, hasMore)
-        case .error(let error, let delay):
-            try? await Task.sleep(nanoseconds: delay)
+        case .error(let error):
             throw error
         }
     }
@@ -1434,11 +1399,9 @@ private final class SearchServiceStub: MusicBrainzSearchServing {
     ) async throws -> [MBRecordingSearchResult] {
         requestedRecordingQueries.append("\(artistName ?? "")|\(trackTitle)")
         switch recordingBehavior {
-        case .results(let results, let delay):
-            try? await Task.sleep(nanoseconds: delay)
+        case .results(let results):
             return results
-        case .error(let error, let delay):
-            try? await Task.sleep(nanoseconds: delay)
+        case .error(let error):
             throw error
         }
     }

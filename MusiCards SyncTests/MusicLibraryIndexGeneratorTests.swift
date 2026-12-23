@@ -43,7 +43,7 @@ final class MusicLibraryIndexGeneratorTests: XCTestCase {
         }
         try manager.createDirectory(at: readable, withIntermediateDirectories: true)
         let releaseID = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
-        let audio = try taggedFLAC(releaseID: releaseID)
+        let audio = taggedFLAC(releaseID: releaseID)
         try audio.write(to: blocked.appendingPathComponent("hidden.flac"))
         try audio.write(to: readable.appendingPathComponent("track.flac"))
         try manager.setAttributes([.posixPermissions: 0], ofItemAtPath: blocked.path)

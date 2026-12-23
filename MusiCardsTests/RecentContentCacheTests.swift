@@ -3,6 +3,20 @@ import XCTest
 
 final class RecentContentCacheTests: XCTestCase {
     @MainActor
+    func testHostedModelsKeepSeparateRecentLists() {
+        XCTAssertTrue(HostedTestProcess.isRunning)
+        let first = makeTestAppModel(playbackEngine: PendingPlaybackEngine())
+        let row = SearchReleaseRow(
+            id: "fixture-release", title: "Fixture", artistLine: "Artist",
+            metaLine: "", disambiguation: "", hasCoverArt: false
+        )
+        first.addRecentRelease(row)
+        let second = makeTestAppModel(playbackEngine: PendingPlaybackEngine())
+        XCTAssertEqual(first.recentReleases.map(\.id), [row.id])
+        XCTAssertTrue(second.recentReleases.isEmpty)
+    }
+
+    @MainActor
     func testSnapshotsRoundTripAndPruningRemovesNonRecentEntries() async {
         let fileURL = temporaryCacheURL()
         let cache = RecentContentCache(fileURL: fileURL)
@@ -66,7 +80,7 @@ final class RecentContentCacheTests: XCTestCase {
             ),
             for: "cached-release"
         )
-        let model = MusiCardsAppModel(
+        let model = makeTestAppModel(
             playbackEngine: PendingPlaybackEngine(),
             releaseDetailLoader: { id in
                 if id == "cached-release" {
@@ -91,7 +105,7 @@ final class RecentContentCacheTests: XCTestCase {
 
     @MainActor
     func testLoadedReleaseReplacesPlaybackFormatInRecentMetadata() async {
-        let model = MusiCardsAppModel(
+        let model = makeTestAppModel(
             playbackEngine: PendingPlaybackEngine(),
             releaseDetailLoader: { id in
                 Self.releaseWithMetadata(id: id, title: "Point of View")
@@ -138,7 +152,7 @@ final class RecentContentCacheTests: XCTestCase {
             ),
             for: "cached-artist"
         )
-        let model = MusiCardsAppModel(
+        let model = makeTestAppModel(
             playbackEngine: PendingPlaybackEngine(),
             releaseDetailLoader: { id in Self.release(id: id, title: id) },
             releaseCoverLoader: { _ in nil },
@@ -269,16 +283,4 @@ final class RecentContentCacheTests: XCTestCase {
         )
     }
 
-    @MainActor
-    private func eventually(
-        _ condition: @escaping @MainActor () -> Bool,
-        file: StaticString = #filePath,
-        line: UInt = #line
-    ) async {
-        for _ in 0..<100 {
-            if condition() { return }
-            try? await Task.sleep(nanoseconds: 10_000_000)
-        }
-        XCTFail("Condition was not satisfied", file: file, line: line)
-    }
 }

@@ -93,7 +93,7 @@ final class ArtistIndependentLoadingTests: XCTestCase {
         artistWikipediaLoader:
             @escaping @Sendable (URL) async throws -> WikipediaSummary?
     ) -> MusiCardsAppModel {
-        MusiCardsAppModel(
+        makeTestAppModel(
             playbackEngine: PendingPlaybackEngine(),
             releaseDetailLoader: { id in Self.release(id: id) },
             releaseCoverLoader: { _ in nil },
@@ -106,18 +106,6 @@ final class ArtistIndependentLoadingTests: XCTestCase {
                     .appendingPathComponent("RecentContent.json")
             )
         )
-    }
-
-    private func eventually(
-        _ condition: @escaping @MainActor () -> Bool,
-        file: StaticString = #filePath,
-        line: UInt = #line
-    ) async {
-        for _ in 0..<200 {
-            if condition() { return }
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-        XCTFail("Condition was not met", file: file, line: line)
     }
 
     nonisolated private static func artistRow() -> SearchArtistRow {

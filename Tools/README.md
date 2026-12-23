@@ -78,10 +78,11 @@ Run the complete local verification from anywhere inside the repository:
 
 The script stops at the first failure and performs these checks in order:
 
-1. checks the current Git diff for whitespace errors;
-2. runs the MusiCards test suite on macOS;
-3. builds MusiCards for a generic iOS device;
-4. runs the MusiCards Sync test suite on macOS.
+1. checks the working-tree diff and any commit range set via `VERIFY_BASE_SHA`;
+2. runs the UPnP playlist probe tests with Python 3;
+3. runs the MusiCards test suite on macOS;
+4. builds MusiCards for a generic iOS device;
+5. runs the MusiCards Sync test suite on macOS.
 
 It requires the Xcode version used by the project and does not modify source
 files or attempt to fix failures automatically.
@@ -94,7 +95,19 @@ Preserve these tools independently of the native implementation:
 - `UPnP/didl_playlist_probe.py`: standalone DIDL_S playlist controller, no
   third-party Python dependencies. Use `--help` for its current options.
 - `UPnP/test_didl_playlist_probe.py`: fake-renderer/loopback regression tests.
-- `UPnP/navidrome_avm_setnext_probe.command`: earlier current/next experiment.
+- [`UPnP/navidrome_avm_setnext_probe.command`](UPnP/navidrome_avm_setnext_probe.command)
+  tests current/next playback. Run it in a terminal to enter the Navidrome
+  base URL and AVM IPv4 address, or pass them explicitly. The credentials
+  are entered interactively with a hidden password.
+
+  ```sh
+  ./Tools/UPnP/navidrome_avm_setnext_probe.command \
+    --navidrome-url http://navidrome.example:4533 --renderer-ip 192.0.2.10
+  ```
+
+  Replace the example addresses with your own. The probe discovers the
+  UPnP description over SSDP. If you already have the description URL,
+  pass `--description-url` to try it first.
 
 The playlist probe was physically successful on the user's AVM. It briefly
 serves XML, verifies transfer, closes the listener before Play and exits; it

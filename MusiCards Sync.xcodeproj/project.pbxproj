@@ -82,6 +82,11 @@
 			path = Shared;
 			sourceTree = "<group>";
 		};
+		F6010000305A0000000000EE /* TestSupport */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = TestSupport;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -117,6 +122,7 @@
 				F6010000305A000000000041 /* Products */,
 				F6010000305A000000000020 /* MusiCards Sync */,
 				F6010000305A000000000021 /* MusiCards SyncTests */,
+				F6010000305A0000000000EE /* TestSupport */,
 				F6010000305A000000000022 /* Shared */,
 				F6010000305A000000000002 /* ThirdParty/rsync/rsync */,
 				F6010000305A000000000007 /* ThirdParty/rsync/NOTICE.md */,
@@ -190,6 +196,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				F6010000305A000000000021 /* MusiCards SyncTests */,
+				F6010000305A0000000000EE /* TestSupport */,
 			);
 			name = "MusiCards SyncTests";
 			productName = "MusiCards SyncTests";
@@ -336,7 +343,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "MusiCards Sync";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
-				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 György Hild.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -374,7 +381,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "MusiCards Sync";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
-				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 György Hild.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",

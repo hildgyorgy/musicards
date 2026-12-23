@@ -2,7 +2,7 @@
 
 Checked against source: 2026-12-05. This replaces the earlier cleanup brief;
 its requests to add a ViewModel/tests are historical, not unfinished instructions.
-Read [AGENTS.md](../../AGENTS.md) and [the current handoff](../codex_handoff.md) first.
+Read [AGENTS.md](../../AGENTS.md) and [the current handoff](../HANDOFF.md) first.
 Current versions/build evidence belong there; packaging rules are in [Release](../RELEASE.md).
 
 ## Purpose and workflow
@@ -110,9 +110,8 @@ need library.json; its copied files still need their MusicBrainz tags/catalog sc
   escalating if it remains active.
 - Pipe data is accumulated as bytes before decoding incomplete UTF-8 lines;
   preserve CR/LF/EOF handling and release readability handlers on EOF.
-- NFC/NFD is a real macOS/Linux compatibility issue. The retained
-  [NFD-NFC examples](NFD-NFC.md) explain the original problem, not an instruction
-  to run commands against those historical personal destinations.
+- macOS and Linux can represent the same filename with different Unicode
+  normalization. Preserve conversion and collision handling across both forms.
 - Hungarian accented-name copying was verified. The recorded iconv path rejects
   some emoji filenames; do not claim all Unicode transfer is solved or change
   normalization without collision/round-trip and actual-copy regression tests.

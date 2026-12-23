@@ -95,12 +95,15 @@ extension AVTransportControlling {
 }
 
 nonisolated enum AVTransportClientError: LocalizedError, Equatable, Sendable {
+    case invalidSeekPosition
     case invalidResponse
     case httpStatus(Int)
     case soapFault(code: String?, description: String?)
 
     var errorDescription: String? {
         switch self {
+        case .invalidSeekPosition:
+            "The renderer seek position is invalid."
         case .invalidResponse:
             "The renderer returned an invalid AVTransport response."
         case let .httpStatus(status):
@@ -208,11 +211,14 @@ nonisolated struct AVTransportClient: Sendable {
     }
 
     func seek(to position: TimeInterval) async throws {
+        guard position >= 0, let seconds = Int(exactly: position.rounded()) else {
+            throw AVTransportClientError.invalidSeekPosition
+        }
         _ = try await call(
             action: "Seek",
             arguments: [
                 ("Unit", "REL_TIME"),
-                ("Target", Self.timeString(position))
+                ("Target", Self.timeString(seconds))
             ]
         )
     }
@@ -243,17 +249,19 @@ nonisolated struct AVTransportClient: Sendable {
                 "AVTransport response action=\(action, privacy: .public) status=\(response.statusCode, privacy: .public)"
             )
         }
-        guard 200..<300 ~= response.statusCode else {
-            if let fault = try? UPnPSOAPResponseParser.parse(data),
-               fault["errorCode"] != nil || fault["errorDescription"] != nil {
-                throw AVTransportClientError.soapFault(
-                    code: fault["errorCode"],
-                    description: fault["errorDescription"]
-                )
-            }
+        let isSuccess = 200..<300 ~= response.statusCode
+        let parsed = Result { try UPnPSOAPResponseParser.parseResponse(data) }
+        if case let .success(soap) = parsed,
+           soap.hasFault || (!isSuccess && (soap.values["errorCode"] != nil || soap.values["errorDescription"] != nil)) {
+            throw AVTransportClientError.soapFault(
+                code: soap.values["errorCode"],
+                description: soap.values["errorDescription"] ?? soap.values["faultstring"]
+            )
+        }
+        guard isSuccess else {
             throw AVTransportClientError.httpStatus(response.statusCode)
         }
-        return try UPnPSOAPResponseParser.parse(data)
+        return try parsed.get().values
     }
 
     private static func timeInterval(_ value: String?) -> TimeInterval? {
@@ -263,11 +271,9 @@ nonisolated struct AVTransportClient: Sendable {
         return parts[0] * 3_600 + parts[1] * 60 + parts[2]
     }
 
-    private static func timeString(_ interval: TimeInterval) -> String {
-        let seconds = max(Int(interval.rounded()), 0)
-        return String(
-            format: "%d:%02d:%02d",
-            seconds / 3_600,
+    private static func timeString(_ seconds: Int) -> String {
+        "\(seconds / 3_600):" + String(
+            format: "%02d:%02d",
             (seconds % 3_600) / 60,
             seconds % 60
         )
@@ -278,13 +284,17 @@ extension AVTransportClient: AVTransportControlling {}
 
 nonisolated enum UPnPSOAPResponseParser {
     static func parse(_ data: Data) throws -> [String: String] {
+        try parseResponse(data).values
+    }
+
+    static func parseResponse(_ data: Data) throws -> (values: [String: String], hasFault: Bool) {
         let delegate = SOAPLeafValueXMLDelegate()
         let parser = XMLParser(data: data)
         parser.delegate = delegate
         guard parser.parse(), delegate.parseError == nil else {
             throw AVTransportClientError.invalidResponse
         }
-        return delegate.values
+        return (delegate.values, delegate.hasFault)
     }
 }
 
@@ -292,9 +302,11 @@ private nonisolated final class SOAPLeafValueXMLDelegate:
     NSObject, XMLParserDelegate {
     var values: [String: String] = [:]
     var parseError: Error?
+    private(set) var hasFault = false
 
     private var currentElement = ""
     private var text = ""
+    private var elementPath: [String] = []
 
     func parser(
         _ parser: XMLParser,
@@ -304,6 +316,10 @@ private nonisolated final class SOAPLeafValueXMLDelegate:
         attributes attributeDict: [String: String] = [:]
     ) {
         currentElement = soapLocalName(elementName)
+        elementPath.append(currentElement)
+        if elementPath == ["Envelope", "Body", "Fault"] {
+            hasFault = true
+        }
         text = ""
     }
 
@@ -324,6 +340,7 @@ private nonisolated final class SOAPLeafValueXMLDelegate:
         }
         currentElement = ""
         text = ""
+        elementPath.removeLast()
     }
 
     func parser(_ parser: XMLParser, parseErrorOccurred parseError: Error) {
