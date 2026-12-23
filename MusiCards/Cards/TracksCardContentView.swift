@@ -33,6 +33,7 @@ struct TracksCardContentView: View {
     private struct ComposerLoadID: Equatable {
         let releaseID: String
         let recordingIDs: [String]
+        let embeddedComposers: [String?]
         let retry: Int
     }
 #if os(iOS)
@@ -89,7 +90,11 @@ struct TracksCardContentView: View {
 #endif
                 }
             }
-            .task(id: ComposerLoadID(releaseID: release.id, recordingIDs: composerIDs, retry: composerRetry)) {
+            .task(id: ComposerLoadID(
+                releaseID: release.id, recordingIDs: composerIDs,
+                embeddedComposers: composerTracks.map { ClassicalMetadataStore.embeddedComposer(for: $0) },
+                retry: composerRetry
+            )) {
                 // Track details load their own recording/work metadata for
                 // every genre. This album-wide preload only supplies the
                 // shared composer/work headers in the classical track layout.

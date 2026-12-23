@@ -12,6 +12,20 @@ final class AppleMusicReleaseLookup {
         let artist: String
     }
 
+    private struct AlbumKey: Equatable {
+        let album: String
+        let artist: String
+
+        init?(album: String?, artist: String?) {
+            guard let album = album?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  let artist = artist?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !album.isEmpty, !artist.isEmpty else { return nil }
+            self.album = album
+            self.artist = artist
+        }
+    }
+
+    private var matchedAlbum: AlbumKey?
     private let load: (String, String) async throws -> Match?
     private var generation: UInt64 = 0
     private(set) var match: Match?
@@ -24,15 +38,21 @@ final class AppleMusicReleaseLookup {
         guard !Task.isCancelled else { return }
         generation &+= 1
         let request = generation
+        let key = AlbumKey(album: album, artist: artist)
+        if let key, key == matchedAlbum, let match {
+            onChange(match)
+            return
+        }
+
         let result: Match?
-        if let album, !album.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-           let artist, !artist.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            result = try? await load(album, artist)
+        if let key {
+            result = try? await load(key.album, key.artist)
         } else {
             result = nil
         }
 
         guard request == generation, !Task.isCancelled else { return }
+        matchedAlbum = result == nil ? nil : key
         match = result
         onChange(result)
     }
@@ -40,6 +60,7 @@ final class AppleMusicReleaseLookup {
     #if os(iOS)
     private var observer: NSObjectProtocol?
     private var refreshTask: Task<Void, Never>?
+    private var refreshingAlbum: AlbumKey?
 
     convenience init(service: MusicBrainzService) {
         self.init { album, artist in
@@ -95,13 +116,18 @@ final class AppleMusicReleaseLookup {
     }
 
     private func refreshFromPlayer(onChange: @escaping @MainActor (Match?) -> Void) {
-        refreshTask?.cancel()
         let item = MPMusicPlayerController.systemMusicPlayer.nowPlayingItem
         let album = item?.albumTitle
         let artist = item?.albumArtist?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
             ? item?.albumArtist : item?.artist
+        let key = AlbumKey(album: album, artist: artist)
+        if refreshTask != nil, key == refreshingAlbum { return }
+        refreshTask?.cancel()
+        refreshingAlbum = key
         refreshTask = Task { [weak self] in
             await self?.refresh(album: album, artist: artist, onChange: onChange)
+            guard !Task.isCancelled else { return }
+            self?.refreshTask = nil
         }
     }
 

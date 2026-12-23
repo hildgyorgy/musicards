@@ -348,6 +348,41 @@ final class SyncViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testLargeDeletionRequiresSecondApprovalAboveOneHundredFiles() async throws {
+        for count in [100, 101] {
+            let folders = try makeSyncFolders()
+            defer { try? FileManager.default.removeItem(at: folders.root) }
+            let model = makeModel()
+            model.selectSource(path: folders.source.path)
+            model.selectLocalDestination(path: folders.destination.path)
+            try taggedTrack().write(to: folders.source.appendingPathComponent("source.flac"))
+            for index in 0..<count {
+                try Data("obsolete".utf8).write(to: folders.destination.appendingPathComponent("old-\(index).flac"))
+            }
+            model.checkSync()
+            await eventually { !model.isChecking && model.canSync }
+            XCTAssertEqual(model.preview.deletedFiles.count, count)
+
+            model.performSync()
+            if count == 101 {
+                XCTAssertTrue(model.showLargeDeletionConfirmation)
+                XCTAssertEqual(model.largeDeletionFileCount, count)
+                XCTAssertFalse(model.isSyncing)
+                XCTAssertTrue(FileManager.default.fileExists(atPath: folders.destination.appendingPathComponent("old-0.flac").path))
+                model.cancelLargeDeletion()
+                model.confirmLargeDeletion()
+                XCTAssertFalse(model.isSyncing)
+                model.performSync()
+                model.confirmLargeDeletion()
+            } else {
+                XCTAssertFalse(model.showLargeDeletionConfirmation)
+            }
+            await eventually { !model.isSyncing && model.syncPhase == .completed }
+            XCTAssertEqual(model.progress.completedSummary.deletedFiles, count)
+        }
+    }
+
+    @MainActor
     func testApprovedSyncCopiesTrackDeletesObsoleteTrackAndPublishesVerifiedIndex() async throws {
         let folders = try makeSyncFolders()
         defer { try? FileManager.default.removeItem(at: folders.root) }

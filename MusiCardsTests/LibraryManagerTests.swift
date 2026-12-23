@@ -192,7 +192,7 @@ final class LibraryManagerTests: XCTestCase {
 
         manager.setActiveSource(.navidrome)
         manager.setActiveSource(.local)
-        await Task.yield()
+        await eventually { navidrome.refreshCount == 1 }
 
         XCTAssertEqual(local.refreshCount, 0)
         XCTAssertEqual(navidrome.refreshCount, 1)
@@ -240,9 +240,9 @@ final class LibraryManagerTests: XCTestCase {
         )
 
         manager.setActiveSource(.navidrome)
-        await Task.yield()
+        await eventually { navidrome.refreshCount == 1 }
         manager.setActiveSource(.navidrome)
-        await Task.yield()
+        await eventually { navidrome.refreshCount == 2 }
 
         XCTAssertEqual(navidrome.refreshCount, 2)
     }

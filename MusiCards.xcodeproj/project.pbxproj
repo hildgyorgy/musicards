@@ -47,6 +47,11 @@
 		F59B714D2F853B7C0086AB37 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = F59B714C2F853B7C0086AB37 /* Models.swift */; };
 		F59B714F2F8540170086AB37 /* MusiCardsAppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F59B714E2F8540150086AB37 /* MusiCardsAppModel.swift */; };
 		F6CA00000000000000000001 /* AppleMusicReleaseLookup.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6CA00000000000000000002 /* AppleMusicReleaseLookup.swift */; };
+		F6CA00000000000000000003 /* RecentsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6CA00000000000000000004 /* RecentsStore.swift */; };
+		F6CA00000000000000000005 /* DiscoveryModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6CA00000000000000000006 /* DiscoveryModel.swift */; };
+		F6CA00000000000000000007 /* PlaybackStarter.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6CA00000000000000000008 /* PlaybackStarter.swift */; };
+		F6CA00000000000000000009 /* ArtistModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6CA0000000000000000000A /* ArtistModel.swift */; };
+		F6CA0000000000000000000B /* ReleaseModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6CA0000000000000000000C /* ReleaseModel.swift */; };
 		F59CE9382FBFBACF00649EA1 /* WikipediaSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F59CE9362FBFBACE00649EA1 /* WikipediaSheetView.swift */; };
 		F59F29102F90DBF900A50F8C /* MBTextFormatter.swift in Sources */ = {isa = PBXBuildFile; fileRef = F59F290F2F90DBF700A50F8C /* MBTextFormatter.swift */; };
 		F5A1B2C42FC0000000000002 /* LibraryConnectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5A1B2C32FC0000000000001 /* LibraryConnectionView.swift */; };
@@ -141,6 +146,11 @@
 		F59B714C2F853B7C0086AB37 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		F59B714E2F8540150086AB37 /* MusiCardsAppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusiCardsAppModel.swift; sourceTree = "<group>"; };
 		F6CA00000000000000000002 /* AppleMusicReleaseLookup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleMusicReleaseLookup.swift; sourceTree = "<group>"; };
+		F6CA00000000000000000004 /* RecentsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecentsStore.swift; sourceTree = "<group>"; };
+		F6CA00000000000000000006 /* DiscoveryModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscoveryModel.swift; sourceTree = "<group>"; };
+		F6CA00000000000000000008 /* PlaybackStarter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackStarter.swift; sourceTree = "<group>"; };
+		F6CA0000000000000000000A /* ArtistModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtistModel.swift; sourceTree = "<group>"; };
+		F6CA0000000000000000000C /* ReleaseModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReleaseModel.swift; sourceTree = "<group>"; };
 		F59CE9362FBFBACE00649EA1 /* WikipediaSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WikipediaSheetView.swift; sourceTree = "<group>"; };
 		F59F290F2F90DBF700A50F8C /* MBTextFormatter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MBTextFormatter.swift; sourceTree = "<group>"; };
 		F5A1B2C32FC0000000000001 /* LibraryConnectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryConnectionView.swift; sourceTree = "<group>"; };
@@ -305,6 +315,11 @@
 				F6C500023130000000000002 /* MusiCardsCarPlaySceneDelegate.swift */,
 				F59B714E2F8540150086AB37 /* MusiCardsAppModel.swift */,
 				F6CA00000000000000000002 /* AppleMusicReleaseLookup.swift */,
+				F6CA00000000000000000004 /* RecentsStore.swift */,
+				F6CA00000000000000000006 /* DiscoveryModel.swift */,
+				F6CA00000000000000000008 /* PlaybackStarter.swift */,
+				F6CA0000000000000000000A /* ArtistModel.swift */,
+				F6CA0000000000000000000C /* ReleaseModel.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -563,6 +578,11 @@
 				F51B14C93034752D00697B18 /* LibrarySource.swift in Sources */,
 				F59B714F2F8540170086AB37 /* MusiCardsAppModel.swift in Sources */,
 				F6CA00000000000000000001 /* AppleMusicReleaseLookup.swift in Sources */,
+				F6CA00000000000000000003 /* RecentsStore.swift in Sources */,
+				F6CA00000000000000000005 /* DiscoveryModel.swift in Sources */,
+				F6CA00000000000000000007 /* PlaybackStarter.swift in Sources */,
+				F6CA00000000000000000009 /* ArtistModel.swift in Sources */,
+				F6CA0000000000000000000B /* ReleaseModel.swift in Sources */,
 				F6A10002312C000000000002 /* RecentContentCache.swift in Sources */,
 				F5ECDD4A2F85780C006161E3 /* TracksCardContentView.swift in Sources */,
 				F6F10001315100000000001A /* ReleaseLinerNotesView.swift in Sources */,

@@ -118,9 +118,10 @@ final class UPnPPlaybackEngineTests: XCTestCase {
         await client.setSnapshots([foreign])
         await engine.pollRenderer()
         XCTAssertEqual(gate.calls, 1)
+        let oldLookup = controller.rendererFollowTask
         await controller.replaceQueue(with: [makeItem("chosen")])
         gate.resume(ReleasePlaybackQueue(items: [makeItem("foreign")], selectedIndex: 0))
-        for _ in 0..<10 { await Task.yield() }
+        await oldLookup?.value
         XCTAssertEqual(controller.currentItem?.id, "chosen")
         XCTAssertEqual(controller.status, .idle)
         engine.endObservingRenderer()
@@ -164,8 +165,9 @@ final class UPnPPlaybackEngineTests: XCTestCase {
         await eventually { gate.isWaiting }
         await client.setSnapshots([Self.snapshot(state: "PLAYING", songID: "newer", position: 1)])
         let before = await client.commands
+        let oldLookup = controller.rendererFollowTask
         gate.resume(ReleasePlaybackQueue(items: [makeItem("foreign")], selectedIndex: 0))
-        for _ in 0..<50 { await Task.yield() }
+        await oldLookup?.value
         XCTAssertEqual(controller.currentItem?.id, "old")
         let after = await client.commands
         XCTAssertEqual(after, before)

@@ -25,10 +25,6 @@ private final class CarPlayRouteState {
 
 @MainActor
 final class MusiCardsAppModel: ObservableObject {
-    nonisolated private static let shazamLogger = Logger(
-        subsystem: "hu.hildgyorgy.musicards",
-        category: "Shazam"
-    )
     nonisolated private static let rendererAdoptionLogger = Logger(
         subsystem: "hu.hildgyorgy.musicards",
         category: "RendererAdoption"
@@ -42,42 +38,65 @@ final class MusiCardsAppModel: ObservableObject {
             if oldValue.activeID != deckSelection.activeID
                 || oldValue.activeSlotIndex != deckSelection.activeSlotIndex {
                 deckSelectionGeneration &+= 1
+                if oldValue.activeID == .release || deckSelection.activeID == .release {
+                    releaseModel.setCardVisible(deckSelection.activeID == .release)
+                }
             }
         }
     }
     private var deckSelectionGeneration: UInt64 = 0
 
-    @Published var selectedReleaseID: String?
-    @Published var selectedRelease: MBRelease?
-    @Published var borrowedStreamingLinks = BorrowedStreamingLinks()
-    @Published var selectedReleaseCover: PlatformImage?
-    @Published var isLoadingRelease: Bool = false
-    @Published var selectedArtistID: String?
-    @Published var selectedArtist: MBArtistDetail?
-    @Published var selectedArtistName: String = ""
-    @Published var selectedArtistLifeSpan: String?
-    @Published var isLoadingArtistHeader: Bool = false
-    @Published var isLoadingArtistWikipedia: Bool = false
-    @Published var isLoadingArtistDiscography: Bool = false
-    @Published var artistReleaseGroups: [MBReleaseGroupSummary] = []
-    @Published var discographyError: Error?
-    @Published var artistWikipedia: WikipediaSummary?
-    @Published var artistWikipediaError: Error?
-    @Published var isArtistWikipediaUnavailable: Bool = false
-    @Published var releaseError: Error?
-    @Published var artistError: Error?
-    @Published var recentArtists: [SearchArtistRow] = []
-    @Published var recentReleases: [SearchReleaseRow] = []
-    @Published var nowPlayingRelease: SearchReleaseRow?
+    var selectedReleaseID: String? {
+        get { releaseModel.selectedReleaseID }
+        set { releaseModel.selectedReleaseID = newValue }
+    }
+    var selectedRelease: MBRelease? {
+        get { releaseModel.selectedRelease }
+        set { releaseModel.selectedRelease = newValue }
+    }
+    var borrowedStreamingLinks: BorrowedStreamingLinks { releaseModel.borrowedStreamingLinks }
+    var selectedReleaseCover: PlatformImage? {
+        get { releaseModel.selectedReleaseCover }
+        set { releaseModel.selectedReleaseCover = newValue }
+    }
+    var isLoadingRelease: Bool { releaseModel.isLoadingRelease }
+    var selectedArtistID: String? { artistModel.selectedArtistID }
+    var selectedArtist: MBArtistDetail? { artistModel.selectedArtist }
+    var selectedArtistName: String { artistModel.selectedArtistName }
+    var selectedArtistLifeSpan: String? { artistModel.selectedArtistLifeSpan }
+    var isLoadingArtistHeader: Bool { artistModel.isLoadingArtistHeader }
+    var isLoadingArtistWikipedia: Bool { artistModel.isLoadingArtistWikipedia }
+    var isLoadingArtistDiscography: Bool { artistModel.isLoadingArtistDiscography }
+    var artistReleaseGroups: [MBReleaseGroupSummary] { artistModel.artistReleaseGroups }
+    var discographyError: Error? { artistModel.discographyError }
+    var artistWikipedia: WikipediaSummary? { artistModel.artistWikipedia }
+    var artistWikipediaError: Error? { artistModel.artistWikipediaError }
+    var isArtistWikipediaUnavailable: Bool { artistModel.isArtistWikipediaUnavailable }
+    var releaseError: Error? { releaseModel.releaseError }
+    var artistError: Error? { artistModel.artistError }
+    var recentArtists: [SearchArtistRow] { recents.recentArtists }
+    var recentReleases: [SearchReleaseRow] { recents.recentReleases }
+    var nowPlayingRelease: SearchReleaseRow? {
+        #if os(iOS)
+        discovery.nowPlayingRelease
+        #else
+        nil
+        #endif
+    }
     @Published private(set) var hasCurrentPlaybackItem = false
 
-    @Published var isShazamListening: Bool = false
-    @Published var shazamStatusMessage: String?
+    #if os(iOS)
+    var isShazamListening: Bool { discovery.isShazamListening }
+    var shazamStatusMessage: String? { discovery.shazamStatusMessage }
+    #else
+    var isShazamListening: Bool { false }
+    var shazamStatusMessage: String? { nil }
+    #endif
 
     // Pagination for release groups
-    @Published var isLoadingMoreReleaseGroups: Bool = false
-    @Published var hasMoreReleaseGroups: Bool = false
-    @Published private(set) var releaseGroupPaginationError: Error?
+    var isLoadingMoreReleaseGroups: Bool { artistModel.isLoadingMoreReleaseGroups }
+    var hasMoreReleaseGroups: Bool { artistModel.hasMoreReleaseGroups }
+    var releaseGroupPaginationError: Error? { artistModel.releaseGroupPaginationError }
 
     @Published var activeLibrarySource: LibrarySource? {
         didSet {
@@ -98,7 +117,7 @@ final class MusiCardsAppModel: ObservableObject {
     let libraryManager: LibraryManager
     let navidromeConnection: NavidromeConnectionStore
     let rendererBrowser: UPnPRendererBrowser
-    private let releasePlaybackQueueBuilder: ReleasePlaybackQueueBuilder
+    private let playbackStarter: PlaybackStarter
     private let carPlayRoute: CarPlayRouteState
 
     private var localPlaybackNowPlayingCoordinator:
@@ -110,6 +129,8 @@ final class MusiCardsAppModel: ObservableObject {
 
     private let musicBrainzService = MusicBrainzService()
     private let releaseDetailLoader: @Sendable (String) async throws -> MBRelease
+    private let streamingEditionsLoader:
+        (String, Int, Int) async throws -> (releases: [MBReleaseSearchResult], hasMore: Bool)
     private let releaseCoverLoader: @Sendable (String) async -> PlatformImage?
     private let artistDetailLoader:
         @Sendable (String) async throws -> MBArtistDetail
@@ -120,29 +141,35 @@ final class MusiCardsAppModel: ObservableObject {
         @Sendable (URL) async throws -> WikipediaSummary?
     private let recentContentCache: RecentContentCache
 
-    private let recentArtistsKey = "recentArtists"
-    private let recentReleasesKey = "recentReleases"
+    private let recents: RecentsStore
+    private let defaults: UserDefaults
 
 #if os(iOS)
-    private let shazamService = ShazamRecognitionService()
-    private lazy var appleMusicLookup = AppleMusicReleaseLookup(service: musicBrainzService)
+    private lazy var discovery = DiscoveryModel(service: musicBrainzService)
     #endif
 
-    private let releaseGroupsPageSize: Int = 25
-    private var releaseGroupsOffset: Int = 0
-    private var currentArtistIDForGroups: String?
-    private var releaseSelectionGeneration: UInt64 = 0
-    private(set) var releaseLoadTask: Task<Void, Never>?
-    private var streamingLinksTask: Task<Void, Never>?
-    private var isBackgroundReleaseLoad = false
-    private var artistSelectionGeneration: UInt64 = 0
-    private var artistLoadTask: Task<Void, Never>?
-    private var artistWikipediaTask: Task<Void, Never>?
-    private var artistDiscographyTask: Task<Void, Never>?
-    private var artistPaginationTask: Task<Void, Never>?
+    var releaseLoadTask: Task<Void, Never>? { releaseModel.releaseLoadTask }
+    var releaseCoverTask: Task<Void, Never>? { releaseModel.releaseCoverTask }
+    var streamingLinksTask: Task<Void, Never>? { releaseModel.streamingLinksTask }
+    var isBackgroundReleaseLoad: Bool { releaseModel.isBackgroundReleaseLoad }
     private var libraryArtistResolutionTask: Task<Void, Never>?
 
-    private let defaults: UserDefaults
+    private lazy var releaseModel = ReleaseModel(
+        libraryManager: libraryManager, playbackController: playbackController,
+        recentContentCache: recentContentCache, recents: recents,
+        releaseDetailLoader: releaseDetailLoader, releaseCoverLoader: releaseCoverLoader,
+        streamingEditionsLoader: streamingEditionsLoader
+    )
+
+    private lazy var artistModel = ArtistModel(
+        libraryManager: libraryManager, recentContentCache: recentContentCache,
+        artistDetailLoader: artistDetailLoader, artistReleaseGroupsLoader: artistReleaseGroupsLoader,
+        artistWikipediaLoader: artistWikipediaLoader,
+        isRecentArtist: { [weak self] id in self?.recentArtists.contains { $0.id == id } == true },
+        shouldPrefetchHiddenGroups: { [weak self] in
+            self?.searchViewModel.searchScope == .libraryOnly && self?.deckSelection.activeID == .artist
+        }
+    )
 
     init(
         playbackEngine: PlaybackEngine? = nil,
@@ -151,6 +178,8 @@ final class MusiCardsAppModel: ObservableObject {
         navidromeConnection: NavidromeConnectionStore = NavidromeConnectionStore(),
         releaseDetailLoader: (@Sendable (String) async throws -> MBRelease)? = nil,
         releaseCoverLoader: (@Sendable (String) async -> PlatformImage?)? = nil,
+        streamingEditionsLoader:
+            ((String, Int, Int) async throws -> (releases: [MBReleaseSearchResult], hasMore: Bool))? = nil,
         artistDetailLoader:
             (@Sendable (String) async throws -> MBArtistDetail)? = nil,
         artistReleaseGroupsLoader:
@@ -165,6 +194,7 @@ final class MusiCardsAppModel: ObservableObject {
     ) {
         let service = musicBrainzService
         self.defaults = defaults
+        self.recents = RecentsStore(defaults: defaults, cache: recentContentCache)
         let carPlayRoute = CarPlayRouteState()
         self.carPlayRoute = carPlayRoute
         let navidromeLibraryProvider: NavidromeLibraryProvider?
@@ -243,13 +273,22 @@ final class MusiCardsAppModel: ObservableObject {
         self.rendererBrowser = rendererBrowser
         self.localLibrary = localLibrary
         self.libraryManager = libraryManager
-        self.releasePlaybackQueueBuilder = releasePlaybackQueueBuilder
-        self.releaseDetailLoader = releaseDetailLoader ?? { id in
+        let detailLoader: @Sendable (String) async throws -> MBRelease = releaseDetailLoader ?? { id in
             try await service.loadRelease(id: id)
         }
-        self.releaseCoverLoader = releaseCoverLoader ?? { id in
+        self.streamingEditionsLoader = streamingEditionsLoader ?? { id, limit, offset in
+            try await service.fetchReleasesForReleaseGroup(id: id, limit: limit, offset: offset)
+        }
+        let coverLoader: @Sendable (String) async -> PlatformImage? = releaseCoverLoader ?? { id in
             await CoverArtCache.shared.image(for: id, size: .full)
         }
+        self.releaseDetailLoader = detailLoader
+        self.releaseCoverLoader = coverLoader
+        self.playbackStarter = PlaybackStarter(
+            playbackController: playbackController, libraryManager: libraryManager,
+            releasePlaybackQueueBuilder: releasePlaybackQueueBuilder, navidromeConnection: navidromeConnection,
+            releaseDetailLoader: detailLoader, releaseCoverLoader: coverLoader
+        )
         self.artistDetailLoader = artistDetailLoader ?? { id in
             try await service.fetchArtist(id: id)
         }
@@ -352,7 +391,6 @@ final class MusiCardsAppModel: ObservableObject {
             rendererBrowser.selectSystemAudioImmediately()
         }
 
-        loadRecents()
         networkMonitor.pathUpdateHandler = { [weak self] _ in
             Task { @MainActor [weak self] in
                 await self?.navidromeConnection.networkDidChange()
@@ -365,10 +403,10 @@ final class MusiCardsAppModel: ObservableObject {
             rendererBrowser.refresh()
         }
         Task { [weak self] in
-            await self?.refreshRecentReleaseMetadataFromCache()
+            await self?.recents.refreshReleaseMetadataFromCache()
         }
 #if os(iOS)
-        appleMusicLookup.start { [weak self] in self?.nowPlayingRelease = $0?.release }
+        discovery.start()
         #endif
         #if os(macOS)
         localLibrary.startAutomaticRefresh()
@@ -403,59 +441,13 @@ final class MusiCardsAppModel: ObservableObject {
     /// Fetch the playing album's cover independently of the browsing selection
     /// so artwork never delays or restarts transport.
     func preloadPlaybackArtwork(from queue: ReleasePlaybackQueue) async {
-        guard queue.items.indices.contains(queue.selectedIndex) else { return }
-        let track = queue.items[queue.selectedIndex].track
-        guard let releaseID = track.releaseID, !releaseID.isEmpty,
-              playbackController.currentItem?.track.releaseID == releaseID,
-              playbackController.currentItem?.track.artworkData == nil else { return }
-        let cover = await releaseCoverLoader(releaseID)
-        guard !Task.isCancelled, let data = imageData(for: cover) else { return }
-        playbackController.updateArtwork(data, forReleaseID: releaseID)
+        await playbackStarter.preloadPlaybackArtwork(from: queue)
     }
 
     func preloadPlaybackContext(
         from queue: ReleasePlaybackQueue
     ) async {
-        guard queue.items.indices.contains(queue.selectedIndex),
-              let releaseID = queue.items[queue.selectedIndex].track.releaseID?
-                .trimmingCharacters(in: .whitespacesAndNewlines),
-              !releaseID.isEmpty,
-              selectedReleaseID == nil || selectedReleaseID == releaseID else {
-            return
-        }
-
-        if selectedRelease?.id != releaseID {
-            releaseLoadTask?.cancel()
-            streamingLinksTask?.cancel()
-            borrowedStreamingLinks = BorrowedStreamingLinks()
-            releaseSelectionGeneration &+= 1
-            let generation = releaseSelectionGeneration
-
-            selectedReleaseID = releaseID
-            isBackgroundReleaseLoad = true
-            isLoadingRelease = true
-            releaseError = nil
-            selectedRelease = nil
-            selectedReleaseCover = nil
-
-            let task = Task(priority: .utility) { [weak self] in
-                guard let self else { return }
-                await self.loadReleaseAndCover(
-                    id: releaseID,
-                    generation: generation,
-                    activationGeneration: nil
-                )
-            }
-            releaseLoadTask = task
-            await task.value
-
-            guard generation == releaseSelectionGeneration,
-                  selectedReleaseID == releaseID else { return }
-            isBackgroundReleaseLoad = false
-        }
-
-        guard let release = selectedRelease,
-              release.id == releaseID,
+        guard let release = await releaseModel.preload(from: queue),
               selectedArtistID == nil,
               let artist = Self.unambiguousArtist(in: release) else { return }
         selectArtist(
@@ -497,83 +489,24 @@ final class MusiCardsAppModel: ObservableObject {
         }
     }
 
-    func playIndexedTrack(
-        releaseTrackID: String?,
-        recordingID: String?
-    ) {
-        guard let release = selectedRelease else {
-            return
-        }
-        let selection = ReleasePlaybackSelection(
-            releaseTrackID: releaseTrackID,
-            recordingID: recordingID
+    func playIndexedTrack(releaseTrackID: String?, recordingID: String?) {
+        guard let release = selectedRelease else { return }
+        playbackStarter.playIndexedTrack(
+            release: release, releaseTrackID: releaseTrackID, recordingID: recordingID,
+            artworkData: { [weak self] in self?.playbackArtworkData(for: $0) }
         )
-        let playbackSource = libraryManager.source
-
-        let request = playbackController.beginQueueRequest()
-        Task {
-            guard await playbackController.prepareForQueueReplacement(request)
-            else { return }
-            guard let queue = await releasePlaybackQueueBuilder.buildQueue(
-                for: release,
-                selection: selection,
-                source: playbackSource,
-                artworkData: playbackArtworkData()
-            ) else {
-                playbackController.abandonQueueRequest(request)
-                return
-            }
-            guard await playbackController.replaceQueue(
-                with: queue.items,
-                startingAt: queue.selectedIndex,
-                request: request
-            ) else { return }
-            await playbackController.play()
-        }
-    }
-
-    private func playbackArtworkData() -> Data? {
-        #if canImport(UIKit)
-        selectedReleaseCover?.pngData()
-        #elseif canImport(AppKit)
-        selectedReleaseCover?.tiffRepresentation
-        #else
-        nil
-        #endif
     }
 
     func playSelectedRelease() {
         guard let release = selectedRelease else { return }
-        let playbackSource = libraryManager.source
-        let request = playbackController.beginQueueRequest()
-        Task {
-            guard await playbackController.prepareForQueueReplacement(request)
-            else { return }
-            await libraryManager.prepareTrackAvailability(
-                forRelease: release.id,
-                from: playbackSource
-            )
-            guard let selection = releasePlaybackQueueBuilder
-                .firstPlayableSelection(
-                    in: release,
-                    source: playbackSource
-                ),
-                  let queue = await releasePlaybackQueueBuilder.buildQueue(
-                    for: release,
-                    selection: selection,
-                    source: playbackSource,
-                    artworkData: playbackArtworkData()
-                  ) else {
-                playbackController.abandonQueueRequest(request)
-                return
-            }
-            guard await playbackController.replaceQueue(
-                with: queue.items,
-                startingAt: queue.selectedIndex,
-                request: request
-            ) else { return }
-            await playbackController.play()
+        playbackStarter.playSelectedRelease(release) { [weak self] in
+            self?.playbackArtworkData(for: $0)
         }
+    }
+
+    private func playbackArtworkData(for releaseID: String) -> Data? {
+        guard selectedReleaseID == releaseID else { return nil }
+        return PlaybackStarter.imageData(for: selectedReleaseCover)
     }
 
     func beginCarPlaySession() -> UUID {
@@ -602,45 +535,7 @@ final class MusiCardsAppModel: ObservableObject {
     }
 
     func playCarPlayRelease(_ releaseID: String, in session: UUID) async -> Bool {
-        guard isCurrentCarPlaySession(session), MBIdentifiers.isMBID(releaseID),
-              libraryManager.containsRelease(releaseID) else { return false }
-        let source = libraryManager.source
-        let activation = navidromeConnection.connectionActivationRevision
-        func isCurrentAlbumRequest() -> Bool {
-            isCurrentCarPlaySession(session) && libraryManager.source == source
-                && (source != .navidrome || navidromeConnection.connectionActivationRevision == activation)
-        }
-        let request = playbackController.beginQueueRequest()
-        var shouldAbandon = true
-        defer {
-            if shouldAbandon { playbackController.abandonQueueRequest(request) }
-        }
-        guard await playbackController.prepareForQueueReplacement(request),
-              isCurrentAlbumRequest() else { return false }
-        do {
-            let release = try await releaseDetailLoader(releaseID)
-            guard isCurrentAlbumRequest(),
-                  release.id.caseInsensitiveCompare(releaseID) == .orderedSame else { return false }
-            await libraryManager.prepareTrackAvailability(forRelease: releaseID, from: source)
-            guard isCurrentAlbumRequest(),
-                  let selection = releasePlaybackQueueBuilder.firstPlayableSelection(in: release, source: source),
-                  let queue = await releasePlaybackQueueBuilder.buildQueue(
-                    for: release, selection: selection, source: source
-                  ),
-                  isCurrentAlbumRequest() else { return false }
-            guard await playbackController.replaceQueue(
-                with: queue.items, startingAt: queue.selectedIndex, request: request
-            ), isCurrentAlbumRequest() else { return false }
-            await playbackController.play()
-            shouldAbandon = !isCurrentAlbumRequest()
-            guard !shouldAbandon, playbackController.status.isPlaying else { return false }
-            Task(priority: .utility) { [weak self] in
-                await self?.preloadPlaybackArtwork(from: queue)
-            }
-            return true
-        } catch {
-            return false
-        }
+        await playbackStarter.playCarPlayRelease(releaseID) { isCurrentCarPlaySession(session) }
     }
 
     var showsNavigationLoadingIndicator: Bool {
@@ -650,40 +545,17 @@ final class MusiCardsAppModel: ObservableObject {
 
     // MARK: - Release
 
-    func selectRelease(
-        _ row: SearchReleaseRow,
-        activateImmediately: Bool = false
-    ) {
+    func selectRelease(_ row: SearchReleaseRow, activateImmediately: Bool = false) {
         libraryArtistResolutionTask?.cancel()
-        releaseLoadTask?.cancel()
-        streamingLinksTask?.cancel()
-        borrowedStreamingLinks = BorrowedStreamingLinks()
-        releaseSelectionGeneration &+= 1
-        let generation = releaseSelectionGeneration
-
-        isBackgroundReleaseLoad = false
-        selectedReleaseID = row.id
-        isLoadingRelease = true
-        releaseError = nil
-        selectedRelease = nil
-        selectedReleaseCover = nil
-
+        let activationGeneration = deckSelectionGeneration
+        releaseModel.select(row.id, onReady: activateImmediately ? nil : { [weak self] in
+            guard let self, activationGeneration == deckSelectionGeneration else { return }
+            activateReleaseCardIfNeeded()
+        })
         if activateImmediately {
             withAnimation(AppStyle.animation) {
-                deckSelection = DeckSelection<MusiCardID>(
-                    activeID: .release,
-                    activeSlotIndex: MusiCardID.release.slotIndex
-                )
+                deckSelection = DeckSelection(activeID: .release, activeSlotIndex: MusiCardID.release.slotIndex)
             }
-        }
-
-        let activationGeneration = activateImmediately ? nil : deckSelectionGeneration
-        releaseLoadTask = Task {
-            await loadReleaseAndCover(
-                id: row.id,
-                generation: generation,
-                activationGeneration: activationGeneration
-            )
         }
     }
 
@@ -694,149 +566,7 @@ final class MusiCardsAppModel: ObservableObject {
         addRecentRelease(row)
     }
 
-    func retryRelease() {
-        guard let selectedReleaseID else { return }
-
-        releaseLoadTask?.cancel()
-        streamingLinksTask?.cancel()
-        borrowedStreamingLinks = BorrowedStreamingLinks()
-        releaseSelectionGeneration &+= 1
-        let generation = releaseSelectionGeneration
-
-        isBackgroundReleaseLoad = false
-        isLoadingRelease = true
-        releaseError = nil
-        selectedRelease = nil
-        selectedReleaseCover = nil
-
-        releaseLoadTask = Task {
-            await loadReleaseAndCover(
-                id: selectedReleaseID,
-                generation: generation,
-                activationGeneration: nil
-            )
-        }
-    }
-
-    private func loadReleaseAndCover(
-        id: String,
-        generation: UInt64,
-        activationGeneration: UInt64?
-    ) async {
-        if let cached = await recentContentCache.release(for: id) {
-            guard generation == releaseSelectionGeneration,
-                  selectedReleaseID == id else {
-                return
-            }
-            selectedRelease = cached.release
-            startStreamingLinksLookup(for: cached.release, generation: generation)
-            selectedReleaseCover = cached.coverData.flatMap(PlatformImage.init(data:))
-            isLoadingRelease = false
-            releaseError = nil
-            updateRecentReleaseMetadata(from: cached.release)
-            if activationGeneration == deckSelectionGeneration {
-                activateReleaseCardIfNeeded()
-            }
-        }
-
-        do {
-            async let releaseTask = releaseDetailLoader(id)
-            async let coverTask = releaseCoverLoader(id)
-
-            let release = try await releaseTask
-            let cover = await coverTask
-
-            guard generation == releaseSelectionGeneration,
-                  selectedReleaseID == id else {
-                return
-            }
-
-            selectedRelease = release
-            startStreamingLinksLookup(for: release, generation: generation)
-            if let group = release.releaseGroup {
-                libraryManager.rememberReleaseGroup(id: group.id, releaseIDs: [release.id])
-            }
-            selectedReleaseCover = cover
-            isLoadingRelease = false
-            releaseError = nil
-            updateRecentReleaseMetadata(from: release)
-
-            if activationGeneration == deckSelectionGeneration {
-                activateReleaseCardIfNeeded()
-            }
-
-            if recentReleases.contains(where: { $0.id == id }) {
-                await recentContentCache.save(
-                    RecentReleaseSnapshot(
-                        savedAt: Date(),
-                        release: release,
-                        coverData: imageData(for: cover)
-                    ),
-                    for: id
-                )
-            }
-        } catch is CancellationError {
-            return
-        } catch {
-            guard generation == releaseSelectionGeneration,
-                  selectedReleaseID == id else {
-                return
-            }
-
-            isLoadingRelease = false
-            if selectedRelease?.id == id {
-                releaseError = nil
-            } else {
-                selectedRelease = nil
-                selectedReleaseCover = nil
-                releaseError = error
-            }
-        }
-    }
-
-    private func startStreamingLinksLookup(for release: MBRelease, generation: UInt64) {
-        streamingLinksTask?.cancel()
-        borrowedStreamingLinks = BorrowedStreamingLinks()
-        guard !release.isDigitalMedia, let groupID = release.releaseGroup?.id else { return }
-
-        streamingLinksTask = Task {
-            var links = BorrowedStreamingLinks()
-            var offset = 0
-            do {
-                while true {
-                    try Task.checkCancellation()
-                    let page = try await musicBrainzService.fetchReleasesForReleaseGroup(
-                        id: groupID, limit: 100, offset: offset
-                    )
-                    for candidate in page.releases where candidate.id != release.id &&
-                        candidate.media?.contains(where: { $0.format == "Digital Media" }) == true {
-                        try Task.checkCancellation()
-                        let detail: MBRelease
-                        do {
-                            detail = try await musicBrainzService.loadRelease(id: candidate.id)
-                        } catch is CancellationError {
-                            return
-                        } catch {
-                            continue
-                        }
-                        guard detail.isDigitalMedia,
-                              detail.releaseGroup?.id == groupID else { continue }
-                        links.consider(detail)
-                        guard !Task.isCancelled,
-                              generation == releaseSelectionGeneration,
-                              selectedReleaseID == release.id else { return }
-                        borrowedStreamingLinks = links
-                    }
-                    guard page.hasMore else { break }
-                    offset += page.releases.count
-                }
-            } catch is CancellationError {
-                return
-            } catch {
-                // The release's own links remain usable if related editions cannot load.
-            }
-        }
-    }
+    func retryRelease() { releaseModel.retry() }
 
     private func activateReleaseCardIfNeeded() {
         guard deckSelection.activeID != .release else { return }
@@ -848,29 +578,19 @@ final class MusiCardsAppModel: ObservableObject {
         }
     }
 
-    private func imageData(for image: PlatformImage?) -> Data? {
-        #if canImport(UIKit)
-        image?.pngData()
-        #elseif canImport(AppKit)
-        image?.tiffRepresentation
-        #else
-        nil
-        #endif
-    }
-
     // MARK: - Artist
 
     func selectArtist(_ row: SearchArtistRow) {
         libraryArtistResolutionTask?.cancel()
         if row.isLibraryCredit {
             let query = searchViewModel.searchQuery
-            let generation = artistSelectionGeneration
+            let generation = artistModel.artistSelectionGeneration
             let navigationGeneration = deckSelectionGeneration
             libraryArtistResolutionTask = Task { [weak self] in
                 guard let self,
                       let artist = await libraryManager.artistForLibraryCredit(row),
                       !Task.isCancelled,
-                      generation == artistSelectionGeneration,
+                      generation == artistModel.artistSelectionGeneration,
                       navigationGeneration == deckSelectionGeneration,
                       query == searchViewModel.searchQuery else { return }
                 selectArtist(id: artist.id, name: artist.name, lifeSpan: nil)
@@ -889,52 +609,16 @@ final class MusiCardsAppModel: ObservableObject {
     }
 
     private func selectArtist(
-        id: String,
-        name: String?,
-        lifeSpan: String?,
-        activateImmediately: Bool = true,
-        priority: TaskPriority? = nil
+        id: String, name: String?, lifeSpan: String?,
+        activateImmediately: Bool = true, priority: TaskPriority? = nil
     ) {
         libraryArtistResolutionTask?.cancel()
-        artistLoadTask?.cancel()
-        artistWikipediaTask?.cancel()
-        artistDiscographyTask?.cancel()
-        artistPaginationTask?.cancel()
-        artistSelectionGeneration &+= 1
-        let generation = artistSelectionGeneration
-
-        // Reset pagination
-        releaseGroupsOffset = 0
-        hasMoreReleaseGroups = false
-        isLoadingMoreReleaseGroups = false
-        releaseGroupPaginationError = nil
-        currentArtistIDForGroups = id
-
-        selectedArtistID = id
-        selectedArtist = nil
-        selectedArtistName = name ?? ""
-        selectedArtistLifeSpan = lifeSpan
-        artistReleaseGroups = []
-        discographyError = nil
-        artistWikipedia = nil
-        artistWikipediaError = nil
-        isArtistWikipediaUnavailable = false
-        artistError = nil
-
-        isLoadingArtistHeader = false
-        isLoadingArtistWikipedia = true
-        isLoadingArtistDiscography = true
-
-        if activateImmediately {
-            withAnimation(AppStyle.animation) {
-                deckSelection = DeckSelection<MusiCardID>(
-                    activeID: .artist,
-                    activeSlotIndex: MusiCardID.artist.slotIndex
-                )
+        artistModel.selectArtist(id: id, name: name, lifeSpan: lifeSpan, priority: priority) {
+            if activateImmediately {
+                withAnimation(AppStyle.animation) {
+                    deckSelection = DeckSelection(activeID: .artist, activeSlotIndex: MusiCardID.artist.slotIndex)
+                }
             }
-        }
-        artistLoadTask = Task(priority: priority) {
-            await loadArtist(id: id, generation: generation)
         }
     }
 
@@ -961,315 +645,19 @@ final class MusiCardsAppModel: ObservableObject {
         return artist
     }
 
-    func retryArtist() {
-        guard let artistID = selectedArtistID else { return }
-        artistWikipediaTask?.cancel()
-        artistError = nil
-        artistWikipediaError = nil
-        isArtistWikipediaUnavailable = false
-        isLoadingArtistWikipedia = artistWikipedia == nil
-        let generation = artistSelectionGeneration
-        artistWikipediaTask = Task {
-            await loadArtistDetail(id: artistID, generation: generation)
-        }
+    func retryArtist() { artistModel.retryArtist() }
+    func retryDiscography() { artistModel.retryDiscography() }
+    func retryArtistWikipedia() { artistModel.retryArtistWikipedia() }
+
+    nonisolated static func hasUsableArtistHeader(artist: MBArtistDetail?, name: String) -> Bool {
+        ArtistModel.hasUsableArtistHeader(artist: artist, name: name)
     }
-
-    func retryDiscography() {
-        guard let artistID = selectedArtistID else { return }
-        retryDiscography(for: artistID)
-    }
-
-    func retryArtistWikipedia() {
-        guard let artistID = selectedArtistID else { return }
-        artistWikipediaTask?.cancel()
-        artistWikipediaError = nil
-        isArtistWikipediaUnavailable = false
-        isLoadingArtistWikipedia = artistWikipedia == nil
-        let generation = artistSelectionGeneration
-        artistWikipediaTask = Task {
-            if let artist = selectedArtist {
-                await loadArtistWikipedia(
-                    for: artist,
-                    id: artistID,
-                    generation: generation
-                )
-            } else {
-                await loadArtistDetail(id: artistID, generation: generation)
-            }
-        }
-    }
-
-    nonisolated static func hasUsableArtistHeader(
-        artist: MBArtistDetail?,
-        name: String
-    ) -> Bool {
-        artist != nil || !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    private func retryDiscography(for artistID: String) {
-        artistDiscographyTask?.cancel()
-        artistPaginationTask?.cancel()
-        let generation = artistSelectionGeneration
-
-        discographyError = nil
-        releaseGroupPaginationError = nil
-        artistReleaseGroups = []
-        releaseGroupsOffset = 0
-        hasMoreReleaseGroups = false
-        isLoadingMoreReleaseGroups = false
-        isLoadingArtistDiscography = true
-        currentArtistIDForGroups = artistID
-
-        artistDiscographyTask = Task {
-            _ = await loadDiscographyPage(id: artistID, generation: generation)
-        }
-    }
-
-    private func loadArtist(id: String, generation: UInt64) async {
-        if let cached = await recentContentCache.artist(for: id) {
-            guard generation == artistSelectionGeneration,
-                  selectedArtistID == id else {
-                return
-            }
-            selectedArtist = cached.artist
-            selectedArtistName = cached.name
-            selectedArtistLifeSpan = cached.lifeSpan
-            artistReleaseGroups = cached.releaseGroups
-            hasMoreReleaseGroups = cached.hasMoreReleaseGroups
-            releaseGroupsOffset = cached.releaseGroups.count
-            currentArtistIDForGroups = id
-            if let title = cached.wikipediaTitle,
-               let extract = cached.wikipediaExtract {
-                let languageCode = cached.wikipediaLanguageCode ?? "en"
-                if let pageURL = cached.wikipediaPageURL
-                    ?? MusicBrainzService.wikipediaPageURL(
-                        for: title,
-                        languageCode: languageCode
-                    ) {
-                    artistWikipedia = WikipediaSummary(
-                        title: title,
-                        extract: extract,
-                        languageCode: languageCode,
-                        pageURL: pageURL
-                    )
-                }
-            }
-            discographyError = nil
-            artistError = nil
-        }
-
-        guard generation == artistSelectionGeneration,
-              selectedArtistID == id else { return }
-
-        // Start the metadata/Wikipedia branch first. The discography branch is
-        // independent and publishes as soon as its own first page arrives.
-        artistWikipediaTask = Task {
-            await loadArtistDetail(id: id, generation: generation)
-        }
-        await Task.yield()
-        guard generation == artistSelectionGeneration,
-              selectedArtistID == id else { return }
-        artistDiscographyTask = Task {
-            _ = await loadDiscographyPage(id: id, generation: generation)
-        }
-    }
-
-    private func loadDiscographyPage(id: String, generation: UInt64) async -> Bool {
-        if artistReleaseGroups.isEmpty {
-            isLoadingArtistDiscography = true
-        }
-        defer {
-            if !Task.isCancelled, generation == artistSelectionGeneration, selectedArtistID == id {
-                isLoadingArtistDiscography = false
-            }
-        }
-        do {
-            let (groups, hasMore) = try await artistReleaseGroupsLoader(
-                id,
-                releaseGroupsPageSize,
-                0
-            )
-            try Task.checkCancellation()
-            guard generation == artistSelectionGeneration, selectedArtistID == id else { return false }
-            artistReleaseGroups = groups
-            discographyError = nil
-            hasMoreReleaseGroups = hasMore && !groups.isEmpty
-            releaseGroupsOffset = groups.count
-            currentArtistIDForGroups = id
-            await cacheSelectedArtist(id: id, generation: generation)
-            return true
-        } catch is CancellationError { return false }
-        catch {
-            guard !Task.isCancelled, generation == artistSelectionGeneration, selectedArtistID == id else { return false }
-            discographyError = error
-            if !Self.hasUsableArtistHeader(artist: selectedArtist, name: selectedArtistName) {
-                artistError = error
-            }
-            return false
-        }
-    }
-
-    private func loadArtistDetail(id: String, generation: UInt64) async {
-        do {
-            let artist = try await artistDetailLoader(id)
-            guard generation == artistSelectionGeneration, selectedArtistID == id else { return }
-            selectedArtist = artist
-            artistError = nil
-            if selectedArtistName.isEmpty { selectedArtistName = artist.name }
-            if selectedArtistLifeSpan == nil {
-                selectedArtistLifeSpan = MBTextFormatter.lifeSpanText(from: artist.lifeSpan)
-            }
-
-            await loadArtistWikipedia(
-                for: artist,
-                id: id,
-                generation: generation
-            )
-
-        } catch is CancellationError {
-            return
-        } catch {
-            guard generation == artistSelectionGeneration, selectedArtistID == id else { return }
-            isLoadingArtistWikipedia = false
-            if artistWikipedia == nil {
-                artistWikipediaError = error
-            }
-            if !Self.hasUsableArtistHeader(artist: selectedArtist, name: selectedArtistName) {
-                artistError = error
-            }
-        }
-    }
-
-    private func loadArtistWikipedia(
-        for artist: MBArtistDetail,
-        id: String,
-        generation: UInt64
-    ) async {
-        guard generation == artistSelectionGeneration,
-              selectedArtistID == id else { return }
-
-        // A cached excerpt stays visible while its network refresh runs.
-        isLoadingArtistWikipedia = artistWikipedia == nil
-        artistWikipediaError = nil
-        isArtistWikipediaUnavailable = false
-
-        guard let wikidataURL = artist.relations?
-            .first(where: { $0.type == "wikidata" })?
-            .url?
-            .resource
-            .flatMap(URL.init(string:)) else {
-            if artistWikipedia == nil {
-                isArtistWikipediaUnavailable = true
-            }
-            isLoadingArtistWikipedia = false
-            await cacheSelectedArtist(id: id, generation: generation)
-            return
-        }
-
-        do {
-            let summary = try await artistWikipediaLoader(wikidataURL)
-            guard generation == artistSelectionGeneration,
-                  selectedArtistID == id else { return }
-            artistWikipedia = summary
-            isArtistWikipediaUnavailable = summary == nil
-            isLoadingArtistWikipedia = false
-            await cacheSelectedArtist(id: id, generation: generation)
-        } catch is CancellationError {
-            return
-        } catch {
-            guard generation == artistSelectionGeneration,
-                  selectedArtistID == id else { return }
-            isLoadingArtistWikipedia = false
-            if artistWikipedia == nil {
-                artistWikipediaError = error
-            }
-        }
-    }
-
-    private func cacheSelectedArtist(id: String, generation: UInt64) async {
-        guard generation == artistSelectionGeneration,
-              selectedArtistID == id,
-              recentArtists.contains(where: { $0.id == id }) else {
-            return
-        }
-        await recentContentCache.save(
-            RecentArtistSnapshot(
-                savedAt: Date(),
-                artist: selectedArtist,
-                name: selectedArtistName,
-                lifeSpan: selectedArtistLifeSpan,
-                releaseGroups: artistReleaseGroups,
-                hasMoreReleaseGroups: hasMoreReleaseGroups,
-                wikipediaTitle: artistWikipedia?.title,
-                wikipediaExtract: artistWikipedia?.extract,
-                wikipediaLanguageCode: artistWikipedia?.languageCode,
-                wikipediaPageURL: artistWikipedia?.pageURL
-            ),
-            for: id
-        )
-    }
-
-    // MARK: - Release group pagination
 
     func loadMoreReleaseGroupsIfNeeded(currentItem: MBReleaseGroupSummary? = nil) {
-        guard !isLoadingArtistDiscography, !isLoadingMoreReleaseGroups,
-              hasMoreReleaseGroups, releaseGroupPaginationError == nil else { return }
-
-        if let currentItem {
-            // MusicBrainz browsing prefetches within five items of the end.
-            let threshold = max(artistReleaseGroups.count - 5, 0)
-            guard let index = artistReleaseGroups.firstIndex(where: { $0.id == currentItem.id }),
-                  index >= threshold else { return }
-        }
-
-        isLoadingMoreReleaseGroups = true
-
-        let generation = artistSelectionGeneration
-        artistPaginationTask?.cancel()
-        artistPaginationTask = Task { await loadMoreReleaseGroups(generation: generation) }
+        artistModel.loadMoreReleaseGroupsIfNeeded(currentItem: currentItem)
     }
 
-    func retryReleaseGroupPagination() {
-        releaseGroupPaginationError = nil
-        loadMoreReleaseGroupsIfNeeded()
-    }
-
-    private func loadMoreReleaseGroups(generation: UInt64) async {
-        defer {
-            if !Task.isCancelled, generation == artistSelectionGeneration {
-                isLoadingMoreReleaseGroups = false
-            }
-        }
-        guard let artistID = currentArtistIDForGroups else {
-            return
-        }
-
-        do {
-            while true {
-                try Task.checkCancellation()
-                let (groups, hasMore) = try await artistReleaseGroupsLoader(
-                    artistID, releaseGroupsPageSize, releaseGroupsOffset
-                )
-                try Task.checkCancellation()
-                guard generation == artistSelectionGeneration, selectedArtistID == artistID else { return }
-
-                artistReleaseGroups.append(contentsOf: groups)
-                releaseGroupsOffset += groups.count
-                hasMoreReleaseGroups = hasMore && !groups.isEmpty
-
-                // In My Library an entire page can be filtered out, leaving
-                // no new row to trigger the next request.
-                guard hasMoreReleaseGroups, searchViewModel.searchScope == .libraryOnly,
-                      deckSelection.activeID == .artist,
-                      !groups.contains(where: { libraryManager.containsReleaseGroup(id: $0.id) }) else { return }
-            }
-        } catch is CancellationError {
-            return
-        } catch {
-            guard !Task.isCancelled, generation == artistSelectionGeneration, selectedArtistID == artistID else { return }
-            releaseGroupPaginationError = error
-        }
-    }
+    func retryReleaseGroupPagination() { artistModel.retryReleaseGroupPagination() }
 
     // MARK: - Release group selection
 
@@ -1292,143 +680,29 @@ final class MusiCardsAppModel: ObservableObject {
     // MARK: - Recents
 
     func addRecentArtist(_ artist: SearchArtistRow) {
-        recentArtists.removeAll { $0.id == artist.id }
-        recentArtists.insert(artist, at: 0)
-        recentArtists = Array(recentArtists.prefix(3))
-        saveRecents()
-        pruneRecentContentCache()
+        recents.addRecentArtist(artist)
     }
 
     func addRecentRelease(_ release: SearchReleaseRow) {
-        recentReleases.removeAll { $0.id == release.id }
-        recentReleases.insert(release, at: 0)
-        recentReleases = Array(recentReleases.prefix(3))
-        saveRecents()
-        pruneRecentContentCache()
-    }
-
-    private func loadRecents() {
-        if let artistData = defaults.data(forKey: recentArtistsKey),
-           let decodedArtists = try? JSONDecoder().decode([SearchArtistRow].self, from: artistData) {
-            recentArtists = decodedArtists
-        }
-
-        if let releaseData = defaults.data(forKey: recentReleasesKey),
-           let decodedReleases = try? JSONDecoder().decode([SearchReleaseRow].self, from: releaseData) {
-            recentReleases = decodedReleases
-        }
-    }
-
-    private func saveRecents() {
-        if let artistData = try? JSONEncoder().encode(recentArtists) {
-            defaults.set(artistData, forKey: recentArtistsKey)
-        }
-
-        if let releaseData = try? JSONEncoder().encode(recentReleases) {
-            defaults.set(releaseData, forKey: recentReleasesKey)
-        }
-    }
-
-    private func refreshRecentReleaseMetadataFromCache() async {
-        for id in recentReleases.map(\.id) {
-            guard let cached = await recentContentCache.release(for: id) else {
-                continue
-            }
-            updateRecentReleaseMetadata(from: cached.release)
-        }
-    }
-
-    private func updateRecentReleaseMetadata(from release: MBRelease) {
-        guard let index = recentReleases.firstIndex(where: {
-            $0.id == release.id
-        }) else {
-            return
-        }
-
-        recentReleases[index] = recentReleases[index].enriched(with: release)
-        saveRecents()
-    }
-
-    private func pruneRecentContentCache() {
-        let artistIDs = Set(recentArtists.map(\.id))
-        let releaseIDs = Set(recentReleases.map(\.id))
-        Task {
-            await recentContentCache.retain(
-                artistIDs: artistIDs,
-                releaseIDs: releaseIDs
-            )
-        }
+        recents.addRecentRelease(release)
     }
 
     // MARK: - Shazam
 
     func startShazamSearch() {
-    #if os(iOS)
-        guard !isShazamListening else { return }
-
-        isShazamListening = true
-        shazamStatusMessage = nil
-
-        Task {
-            do {
-                try await shazamService.requestMicrophonePermission()
-                let match = try await playbackController.withSystemAudioPausedForMicrophone {
-                    try await shazamService.recognize()
-                }
-
-                Self.shazamLogger.debug(
-                    "Shazam match artist=\(match.artist, privacy: .private) title=\(match.title, privacy: .private)"
-                )
-
-                searchViewModel.searchByRecognizedTrack(match)
-
-                isShazamListening = false
-                shazamStatusMessage = nil
-                
-            } catch {
-                let nsError = error as NSError
-                Self.shazamLogger.error(
-                    "Shazam recognition failed domain=\(nsError.domain, privacy: .public) code=\(nsError.code, privacy: .public) detail=\(nsError.localizedDescription, privacy: .private)"
-                )
-
-                shazamStatusMessage = shazamMessage(for: error)
-
-                Task {
-                    try? await Task.sleep(nanoseconds: 1_500_000_000)
-                    shazamStatusMessage = nil
-                }
-
-                isShazamListening = false
-            }
+        #if os(iOS)
+        discovery.startShazamSearch(playbackController: playbackController) { [weak self] match in
+            self?.searchViewModel.searchByRecognizedTrack(match)
         }
-    #endif
+        #endif
     }
-    
-    private func shazamMessage(for error: Error) -> String {
-    #if os(iOS)
-        if let shazamError = error as? ShazamRecognitionError {
-            switch shazamError {
-            case .microphonePermissionDenied:
-                return "Microphone access denied"
-            case .microphoneUnavailable:
-                return "Microphone unavailable"
-            case .noMatch:
-                return "No match"
-            case .missingTitleOrArtist:
-                return "Incomplete Shazam match"
-            }
-        }
-    #endif
 
-        return "Shazam failed"
-    }
-    
     // MARK: - Now Playing
 
 #if os(iOS)
     func openNowPlayingVersions() {
         guard
-            let match = appleMusicLookup.match,
+            let match = discovery.nowPlayingMatch,
             let groupID = match.releaseGroupID
         else { return }
 

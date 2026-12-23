@@ -268,7 +268,7 @@ struct PlayerCardContentView: View {
 
             if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 8) }
 
-            Text(formatTime(controller.preparedDuration ?? track.duration ?? 0))
+            Text(MBTextFormatter.playbackTime(controller.preparedDuration ?? track.duration ?? 0))
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
@@ -384,10 +384,6 @@ struct PlayerCardContentView: View {
     #endif
     private let playerFooterInfoSpacing: CGFloat = 8
 
-    private func formatTime(_ time: TimeInterval) -> String {
-        let seconds = max(Int(time.rounded(.down)), 0)
-        return MBTextFormatter.minutesAndSeconds(seconds)
-    }
 }
 
 private struct RendererVolumeControl: View {

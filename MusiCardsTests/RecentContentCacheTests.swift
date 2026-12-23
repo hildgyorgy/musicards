@@ -1,7 +1,142 @@
+import AppKit
+import Observation
 import XCTest
 @testable import MusiCards
 
 final class RecentContentCacheTests: XCTestCase {
+    @MainActor
+    func testRecentArtistChangesAreObservableThroughAppModel() async {
+        let model = makeTestAppModel(playbackEngine: PendingPlaybackEngine())
+        let observed = expectation(description: "Recent artists changed")
+        withObservationTracking {
+            _ = model.recentArtists
+        } onChange: {
+            observed.fulfill()
+        }
+        for id in ["one", "two", "three", "four", "two"] {
+            model.addRecentArtist(SearchArtistRow(id: id, name: id, lifeSpan: ""))
+        }
+        await fulfillment(of: [observed], timeout: 1)
+        XCTAssertEqual(model.recentArtists.map(\.id), ["two", "four", "three"])
+    }
+
+    @MainActor
+    func testFreshReleasePublishesWhileCoverIsPendingAndPreservesLegacyTIFFOnFailure() async throws {
+        let id = "release-a"
+        let gate = TestResponseGate()
+        defer { gate.open() }
+        let fileURL = temporaryCacheURL()
+        let cache = RecentContentCache(fileURL: fileURL)
+        let legacyTIFF = try XCTUnwrap(Self.coverBitmap().tiffRepresentation)
+        await cache.save(
+            RecentReleaseSnapshot(
+                savedAt: Date(), release: Self.release(id: id, title: "Cached"),
+                coverData: legacyTIFF
+            ),
+            for: id
+        )
+        let model = makeTestAppModel(
+            playbackEngine: PendingPlaybackEngine(),
+            releaseDetailLoader: { Self.release(id: $0, title: "Fresh") },
+            releaseCoverLoader: { _ in
+                await gate.wait()
+                return nil
+            },
+            recentContentCache: RecentContentCache(fileURL: fileURL)
+        )
+        model.selectRecentRelease(Self.releaseRow(id: id))
+
+        await eventually { gate.isWaiting && model.selectedRelease?.title == "Fresh" }
+        XCTAssertFalse(model.isLoadingRelease)
+        let decodedCover = try XCTUnwrap(model.selectedReleaseCover)
+        gate.open()
+        await model.releaseCoverTask?.value
+        XCTAssertTrue(model.selectedReleaseCover === decodedCover)
+        let reloaded = await RecentContentCache(fileURL: fileURL).release(for: id)
+        XCTAssertEqual(reloaded?.release.title, "Fresh")
+        let data = try XCTUnwrap(reloaded?.coverData)
+        XCTAssertTrue(data.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]))
+        XCTAssertNotNil(NSImage(data: data))
+    }
+
+    @MainActor
+    func testLateCoverFillsMissingQueueArtworkWithoutReplacingExistingArtwork() async throws {
+        let id = "release-a"
+        let gate = TestResponseGate()
+        defer { gate.open() }
+        let model = makeTestAppModel(
+            playbackEngine: PendingPlaybackEngine(),
+            releaseDetailLoader: { Self.release(id: $0, title: "Fresh") },
+            releaseCoverLoader: { _ in
+                await gate.wait()
+                return await MainActor.run { Self.coverBitmap().tiffRepresentation.flatMap(NSImage.init(data:)) }
+            }
+        )
+        let originalArtwork = try XCTUnwrap(Self.coverBitmap().tiffRepresentation)
+        let artworkByTrack: [Data?] = [originalArtwork, nil]
+        let items: [PlaybackQueueItem] = artworkByTrack.enumerated().map { index, artwork in
+            PlaybackQueueItem(
+                track: PlaybackTrack(
+                    id: "track-\(index)", releaseTrackID: nil, recordingID: nil,
+                    releaseID: id, title: "Track", artist: "Artist",
+                    albumTitle: "Release", duration: nil, artworkData: artwork
+                ),
+                source: .localFile(URL(fileURLWithPath: "/tmp/track-\(index).flac"))
+            )
+        }
+        await model.playbackController.replaceQueue(with: items)
+        let preload = Task {
+            await model.preloadPlaybackContext(from: ReleasePlaybackQueue(items: items, selectedIndex: 0))
+        }
+        await eventually { gate.isWaiting && model.selectedRelease?.id == id }
+        XCTAssertEqual(model.selectedRelease?.id, id)
+        XCTAssertNotNil(model.selectedReleaseCover)
+        XCTAssertEqual(model.playbackController.currentItem?.track.artworkData, originalArtwork)
+
+        gate.open()
+        await preload.value
+        await model.releaseCoverTask?.value
+        XCTAssertEqual(model.playbackController.queue.first?.track.artworkData, originalArtwork)
+        let data = try XCTUnwrap(model.playbackController.queue.last?.track.artworkData)
+        XCTAssertTrue(data.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]))
+    }
+
+    @MainActor
+    func testLateCoverDoesNotReplaceNewReleaseArtwork() async {
+        let gate = TestResponseGate()
+        defer { gate.open() }
+        let model = makeTestAppModel(
+            playbackEngine: PendingPlaybackEngine(),
+            releaseDetailLoader: { Self.release(id: $0, title: $0) },
+            releaseCoverLoader: { id in
+                guard id == "old" else { return nil }
+                await gate.wait()
+                return await MainActor.run { Self.coverBitmap().tiffRepresentation.flatMap(NSImage.init(data:)) }
+            }
+        )
+        model.selectRelease(Self.releaseRow(id: "old"))
+        await eventually { gate.isWaiting && model.selectedRelease?.id == "old" }
+        let oldCoverTask = model.releaseCoverTask
+        model.selectRelease(Self.releaseRow(id: "new"))
+        await eventually { model.selectedRelease?.id == "new" }
+        gate.open()
+        await oldCoverTask?.value
+        XCTAssertNil(model.selectedReleaseCover)
+    }
+
+    @MainActor
+    private static func coverBitmap() -> NSBitmapImageRep {
+        let bitmap = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 2,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        )!
+        for y in 0..<2 {
+            for x in 0..<2 { bitmap.setColor(.systemBlue, atX: x, y: y) }
+        }
+        return bitmap
+    }
+
     @MainActor
     func testHostedModelsKeepSeparateRecentLists() {
         XCTAssertTrue(HostedTestProcess.isRunning)

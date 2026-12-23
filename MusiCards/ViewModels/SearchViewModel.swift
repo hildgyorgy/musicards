@@ -37,6 +37,7 @@ final class SearchViewModel: ObservableObject {
     // MARK: - Release group mode pagination (separate — never collides with search)
     @Published var isLoadingMoreVersions = false
     @Published var hasMoreVersions = false
+    @Published private(set) var versionPaginationError: Error?
 
     // MARK: - Shared state
     @Published var mode: SearchMode = .search
@@ -55,7 +56,6 @@ final class SearchViewModel: ObservableObject {
     private let libraryManager: LibraryManager
     private let searchDebounceNanoseconds: UInt64
     private let searchBehavior: SearchBehavior
-    private let coverArtLoader: @Sendable (String, CoverArtSize) async -> PlatformImage?
     private var searchGeneration: UInt64 = 0
     private var activeSearchRequest: SearchRequest?
     private var lastScheduledNormalizedQuery: String?
@@ -73,16 +73,12 @@ final class SearchViewModel: ObservableObject {
         service: any MusicBrainzSearchServing,
         libraryManager: LibraryManager,
         searchDebounceNanoseconds: UInt64 = 350_000_000,
-        searchBehavior: SearchBehavior = .scoped,
-        coverArtLoader: @escaping @Sendable (String, CoverArtSize) async -> PlatformImage? = {
-            await CoverArtCache.shared.image(for: $0, size: $1)
-        }
+        searchBehavior: SearchBehavior = .scoped
     ) {
         self.musicBrainzService = service
         self.libraryManager = libraryManager
         self.searchDebounceNanoseconds = searchDebounceNanoseconds
         self.searchBehavior = searchBehavior
-        self.coverArtLoader = coverArtLoader
         libraryAvailabilityObservation = libraryManager.objectWillChange.sink {
             @MainActor [weak self] in
             // ObservableObject publishes immediately before its state changes.
@@ -218,11 +214,7 @@ final class SearchViewModel: ObservableObject {
                 hasMoreResults = false
                 searchError = nil
 
-                await prepareReleaseRowsSequentially(
-                    from: playableReleasesFirst(results),
-                    append: false,
-                    generation: generation
-                )
+                appendReleaseRows(makeReleaseRows(from: playableReleasesFirst(results)))
 
             } catch is CancellationError {
                 return
@@ -326,11 +318,7 @@ final class SearchViewModel: ObservableObject {
                     currentOffset = 1
                     hasMoreResults = false
 
-                    await prepareReleaseRowsSequentially(
-                        from: [candidate],
-                        append: false,
-                        generation: generation
-                    )
+                    releaseResults = makeReleaseRows(from: [candidate])
                     return
                 }
 
@@ -605,7 +593,7 @@ final class SearchViewModel: ObservableObject {
               mode == .releaseGroupResults(releaseGroupID: releaseGroupID)
         else { return }
         if !promotedRows.isEmpty {
-            publishPromotedLibraryRows(promotedRows)
+            appendReleaseRows(promotedRows)
             // Let the promoted rows become visible while the bounded MB page
             // request is still in flight.
             isSearching = false
@@ -634,11 +622,7 @@ final class SearchViewModel: ObservableObject {
             versionsOffset = results.count
             hasMoreVersions = hasMore
 
-            await prepareReleaseRowsSequentially(
-                from: sorted,
-                append: !promotedRows.isEmpty,
-                generation: generation
-            )
+            appendReleaseRows(makeReleaseRows(from: sorted))
 
         } catch is CancellationError {
             return
@@ -659,12 +643,23 @@ final class SearchViewModel: ObservableObject {
 
     func loadMoreIfNeededForReleaseVersion(currentItem: SearchReleaseRow) {
         guard case .releaseGroupResults(let groupID) = mode else { return }
-        guard !isLoadingMoreVersions, hasMoreVersions else { return }
+        guard !isLoadingMoreVersions, hasMoreVersions, versionPaginationError == nil else { return }
 
         let threshold = max(releaseResults.count - 5, 0)
         guard let index = releaseResults.firstIndex(where: { $0.id == currentItem.id }),
               index >= threshold else { return }
 
+        startLoadingMoreVersions(groupID: groupID)
+    }
+
+    func retryReleaseVersionPagination() {
+        guard case .releaseGroupResults(let groupID) = mode,
+              hasMoreVersions, !isLoadingMoreVersions, versionPaginationError != nil else { return }
+        startLoadingMoreVersions(groupID: groupID)
+    }
+
+    private func startLoadingMoreVersions(groupID: String) {
+        versionPaginationError = nil
         isLoadingMoreVersions = true
         let generation = searchGeneration
 
@@ -696,18 +691,13 @@ final class SearchViewModel: ObservableObject {
                 id: groupID, releaseIDs: results.map(\.id)
             )
             versionsOffset += results.count
-            hasMoreVersions = hasMore
-
-            await prepareReleaseRowsSequentially(
-                from: sorted,
-                append: true,
-                generation: generation
-            )
-
-        } catch is CancellationError {
-            // ignore
+            hasMoreVersions = hasMore && !results.isEmpty
+            appendReleaseRows(makeReleaseRows(from: sorted))
         } catch {
-            // silently fail — user can scroll again
+            if !Self.isCancellation(error),
+               generation == searchGeneration, currentReleaseGroupID == groupID {
+                versionPaginationError = error
+            }
         }
 
         if generation == searchGeneration,
@@ -760,12 +750,6 @@ final class SearchViewModel: ObservableObject {
             return []
         } catch {
             return knownRows
-        }
-    }
-
-    private func publishPromotedLibraryRows(_ rows: [SearchReleaseRow]) {
-        for row in rows {
-            appendUniqueReleaseRow(row)
         }
     }
 
@@ -930,6 +914,7 @@ final class SearchViewModel: ObservableObject {
         versionsOffset = 0
         hasMoreVersions = false
         isLoadingMoreVersions = false
+        versionPaginationError = nil
     }
 
     private func cancelPaginationTasks() {
@@ -939,11 +924,12 @@ final class SearchViewModel: ObservableObject {
 
     // MARK: - Row builders
 
-    private func appendUniqueReleaseRow(_ row: SearchReleaseRow) {
-        guard !releaseResults.contains(where: { $0.id == row.id }) else { return }
-        releaseResults.append(row)
+    private func appendReleaseRows(_ rows: [SearchReleaseRow]) {
+        var seen = Set(releaseResults.map(\.id))
+        let newRows = rows.filter { seen.insert($0.id).inserted }
+        guard !newRows.isEmpty else { return }
         releaseResults = stablePlayableFirst(
-            releaseResults,
+            releaseResults + newRows,
             isPlayable: { libraryManager.containsRelease($0.id) }
         )
     }
@@ -1217,76 +1203,6 @@ final class SearchViewModel: ObservableObject {
                 // placeholder when the release has no cover.
                 hasCoverArt: true
             )
-        }
-    }
-
-    private func prepareReleaseRowsSequentially(
-        from releases: [MBReleaseSearchResult],
-        append: Bool,
-        generation: UInt64
-    ) async {
-        guard generation == searchGeneration else { return }
-        if !append { releaseResults = [] }
-
-        let maxConcurrent = 6
-        var nextIndex = 0
-        var prepared: [Int: SearchReleaseRow] = [:]
-        var iterator = releases.enumerated().makeIterator()
-        let coverArtLoader = self.coverArtLoader
-
-        await withTaskGroup(of: (Int, SearchReleaseRow).self) { group in
-            for _ in 0..<min(maxConcurrent, releases.count) {
-                guard let (i, r) = iterator.next() else { break }
-                group.addTask {
-                    let img = await coverArtLoader(r.id, .thumbnail)
-                    let row = self.makeReleaseRow(
-                        id: r.id,
-                        title: r.title,
-                        artistCredit: r.artistCredit,
-                        date: r.date,
-                        country: r.country,
-                        labelInfo: r.labelInfo,
-                        media: r.media,
-                        disambiguation: r.disambiguation,
-                        hasCoverArt: img != nil
-                    )
-                    return (i, row)
-                }
-            }
-
-            while let (finishedIndex, row) = await group.next() {
-                guard generation == searchGeneration else {
-                    group.cancelAll()
-                    return
-                }
-                prepared[finishedIndex] = row
-
-                while let readyRow = prepared[nextIndex] {
-                    withAnimation(.easeOut(duration: 0.18)) {
-                        self.appendUniqueReleaseRow(readyRow)
-                    }
-                    prepared.removeValue(forKey: nextIndex)
-                    nextIndex += 1
-                }
-
-                if let (nextI, nextR) = iterator.next() {
-                    group.addTask {
-                        let img = await coverArtLoader(nextR.id, .thumbnail)
-                        let row = self.makeReleaseRow(
-                            id: nextR.id,
-                            title: nextR.title,
-                            artistCredit: nextR.artistCredit,
-                            date: nextR.date,
-                            country: nextR.country,
-                            labelInfo: nextR.labelInfo,
-                            media: nextR.media,
-                            disambiguation: nextR.disambiguation,
-                            hasCoverArt: img != nil
-                        )
-                        return (nextI, row)
-                    }
-                }
-            }
         }
     }
 

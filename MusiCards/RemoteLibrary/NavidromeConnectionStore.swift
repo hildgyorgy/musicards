@@ -125,6 +125,11 @@ final class NavidromeConnectionStore: ObservableObject {
     private let profilesStorageKey = "NavidromeConnectionProfiles.v1"
     private var activeConnectionProfileID: UUID?
     private var draftCredentialReference: UUID?
+    private struct EditorCredentialComparison: Equatable {
+        var differsFromSelected = false
+        var matchesActive = false
+    }
+    @Published private var editorCredentials = EditorCredentialComparison()
     private var profileStorageIsReadable = true
     private let rendererStorageKey = "NavidromeRendererConnection.v1"
     private var pendingVerificationID: UUID?
@@ -152,6 +157,7 @@ final class NavidromeConnectionStore: ObservableObject {
         self.reachabilityClient = reachabilityClient ?? probeClient
         loadSavedConnection()
         loadConnectionProfiles()
+        refreshEditorCredentialComparison()
     }
 
     // MARK: - Saved connection profiles (editor only, never playback routing)
@@ -165,8 +171,7 @@ final class NavidromeConnectionStore: ObservableObject {
             || remoteServerURL.trimmingCharacters(in: .whitespacesAndNewlines) != (selected.remoteURL?.absoluteString ?? "")
             || username.trimmingCharacters(in: .whitespacesAndNewlines) != selected.username
             || !password.isEmpty { return true }
-        guard let reference = draftCredentialReference, reference != selected.id else { return false }
-        return (try? credentialStore.password(for: reference)) != (try? credentialStore.password(for: selected.id))
+        return editorCredentials.differsFromSelected
     }
 
     var isDraftConnectionCurrent: Bool {
@@ -176,10 +181,29 @@ final class NavidromeConnectionStore: ObservableObject {
               remoteServerURL.trimmingCharacters(in: .whitespacesAndNewlines) == (remoteBaseURL?.absoluteString ?? ""),
               let reference = draftCredentialReference else { return false }
         if reference == active.id { return hasStoredPassword }
-        guard
-              let draftPassword = try? credentialStore.password(for: reference),
-              let activePassword = try? credentialStore.password(for: active.id) else { return false }
-        return draftPassword == activePassword
+        return editorCredentials.matchesActive
+    }
+
+    /// Keep only comparison results in editor state. Connect and playback still
+    /// obtain credentials directly from the store when they need them.
+    private func refreshEditorCredentialComparison() {
+        var comparison = EditorCredentialComparison()
+        if let reference = draftCredentialReference {
+            let selectedID = selectedConnectionProfileID.flatMap { id in
+                connectionProfiles.contains(where: { $0.id == id }) && id != reference ? id : nil
+            }
+            let activeID = savedProfile.flatMap { $0.id != reference ? $0.id : nil }
+            if selectedID != nil || activeID != nil {
+                let draftPassword = try? credentialStore.password(for: reference)
+                if let selectedID {
+                    comparison.differsFromSelected = draftPassword != (try? credentialStore.password(for: selectedID))
+                }
+                if let activeID, let draftPassword {
+                    comparison.matchesActive = draftPassword == (try? credentialStore.password(for: activeID))
+                }
+            }
+        }
+        if editorCredentials != comparison { editorCredentials = comparison }
     }
 
     func newConnectionProfile() {
@@ -192,6 +216,7 @@ final class NavidromeConnectionStore: ObservableObject {
         username = ""
         password = ""
         hasStoredPassword = false
+        refreshEditorCredentialComparison()
         errorMessage = nil
         connectionStatus = nil
     }
@@ -210,10 +235,13 @@ final class NavidromeConnectionStore: ObservableObject {
         errorMessage = nil
         do { hasStoredPassword = try credentialStore.password(for: id) != nil }
         catch { hasStoredPassword = false; errorMessage = error.localizedDescription }
+        refreshEditorCredentialComparison()
     }
 
     func saveConnectionProfile() {
+        refreshEditorCredentialComparison()
         guard canSaveConnectionProfile else { return }
+        defer { refreshEditorCredentialComparison() }
         do {
             let home = try validatedHomeAddress(homeServerURL)
             let remote = try validatedRemoteAddress(remoteServerURL)
@@ -255,6 +283,7 @@ final class NavidromeConnectionStore: ObservableObject {
     func deleteConnectionProfile(_ id: UUID) {
         guard profileStorageIsReadable, !isConnecting,
               connectionProfiles.contains(where: { $0.id == id }) else { return }
+        defer { refreshEditorCredentialComparison() }
         do {
             let profiles = connectionProfiles.filter { $0.id != id }
             let encoded = try JSONEncoder().encode(profiles)
@@ -472,6 +501,7 @@ final class NavidromeConnectionStore: ObservableObject {
         username = profile.username
         password = ""
         hasStoredPassword = true
+        refreshEditorCredentialComparison()
         endpointState = activeURL == verifiedHomeURL ? .local : .remote
         lastReachabilityCheck = Date()
         connectionStatus = allAddressesVerified ? .verified : .partiallyVerified
@@ -800,6 +830,7 @@ final class NavidromeConnectionStore: ObservableObject {
         remoteBaseURL = nil
         isConnecting = false
         hasStoredPassword = false
+        refreshEditorCredentialComparison()
         endpointState = .notConfigured
         errorMessage = nil
         connectionActivationRevision &+= 1

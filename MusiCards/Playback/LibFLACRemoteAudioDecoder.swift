@@ -11,8 +11,7 @@ nonisolated enum LibFLACRemoteAudioDecoder {
     ) throws -> DecodedPCM {
         let startedAt = DispatchTime.now().uptimeNanoseconds
         let backend = try LibFLACPCMDecoderBackend(
-            byteSource: byteSource,
-            startedAt: startedAt
+            byteSource: byteSource
         )
 
         let bufferDuration: Double = 8
@@ -260,8 +259,7 @@ nonisolated final class LibFLACPCMDecoderBackend:
     private var didEnd = false
 
     init(
-        byteSource: HTTPRandomAccessByteSource,
-        startedAt: UInt64
+        byteSource: HTTPRandomAccessByteSource
     ) throws {
         let context = LibFLACCallbackContext(source: byteSource)
         guard let decoder = MCPFLACDecoderCreate() else {
@@ -324,8 +322,6 @@ nonisolated final class LibFLACPCMDecoderBackend:
         )
         self.frameCount = context.totalSamples
 
-        // The metadata callback is complete before the first PCM request.
-        _ = startedAt
     }
 
     deinit {
@@ -380,7 +376,7 @@ nonisolated final class LibFLACPCMDecoderBackend:
     }
 
     func beginSeek() { context.beginSeek() }
-    func endSeek(succeeded: Bool) { _ = succeeded; context.endSeek() }
+    func endSeek(succeeded _: Bool) { context.endSeek() }
     func takeReadError() -> Error? { context.takeError() }
     func didProduceFirstPCM() {}
 }

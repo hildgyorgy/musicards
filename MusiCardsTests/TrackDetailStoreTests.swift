@@ -77,9 +77,7 @@ final class TrackDetailStoreTests: XCTestCase {
         _ store: TrackDetailStore,
         recordingID: String
     ) async {
-        while store.isLoading(recordingID) {
-            await Task.yield()
-        }
+        await eventually { !store.isLoading(recordingID) }
     }
 
     private static let recordingID = "recording-id"

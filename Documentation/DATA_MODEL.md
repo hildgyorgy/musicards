@@ -107,11 +107,20 @@ Late cover data updates matching queue items, preserving IDs and transport state
 | CoverArtCache | Bounded images and coalesced in-flight requests | Memory cache, not a durable library or guarantee of artwork availability |
 | Navidrome provider | Current catalog/availability snapshots | Invalidate on verified connection revision. Revalidate cached track details on use after a successful catalog reload |
 
+Recent-release artwork is written as PNG on macOS and iOS. The snapshot decoder
+also reads older TIFF artwork on macOS. Release metadata can refresh while a
+cover request is pending, and a missing cover response preserves existing artwork.
+
 Saved SOURCE profiles migrate an older single verified connection once. Malformed
 saved-profile data is retained rather than silently overwritten. Save/select/delete
 are editor actions; Connect verifies/activates. Disconnect preserves saved profiles.
+The profile editor keeps only the results of credential comparisons. Profile
+selection and credential changes refresh them. Connect and playback read the
+credential store when obtaining a password.
 CarPlay tracks explicit connection activation independently of catalog endpoint
 revisions so a pending album request cannot cross verified Navidrome profiles.
+Local index refreshes update audio-record fields only when their values differ.
+The root's last-scan timestamp still records a completed refresh.
 Navidrome library queue entries retain an exact release-track matching identity
 and their server profile ID. Preparation can resolve a new Navidrome song ID
 after a rescan using the same recording and position rules as the Tracks card.

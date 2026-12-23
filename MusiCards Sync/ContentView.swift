@@ -62,6 +62,13 @@ struct ContentView: View {
         } message: {
             Text(model.syncConfirmationMessage)
         }
+        .alert("Delete \(model.largeDeletionFileCount) files?", isPresented: $model.showLargeDeletionConfirmation) {
+            Button("Delete files and sync", role: .destructive) { model.confirmLargeDeletion() }
+            Button("Cancel", role: .cancel) { model.cancelLargeDeletion() }
+                .keyboardShortcut(.defaultAction)
+        } message: {
+            Text("Synchronization will remove these files from the destination.")
+        }
         .sheet(isPresented: $progress.isPresented) {
             SyncProgressView(
                 title: model.progress.title,

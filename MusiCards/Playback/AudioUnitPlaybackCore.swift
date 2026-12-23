@@ -463,12 +463,14 @@ final class AudioUnitPlaybackCore {
             )
         }
         isOutputRunning = true
+        decodedPCM?.setLocalFeederRunning(true)
     }
 
     func stopOutputUnit() {
         guard isOutputRunning, let outputUnit else { return }
         _ = outputDriver.stop(outputUnit)
         isOutputRunning = false
+        decodedPCM?.setLocalFeederRunning(false)
     }
 
     func disposeOutputUnit() {

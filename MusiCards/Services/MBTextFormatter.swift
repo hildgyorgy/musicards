@@ -8,6 +8,11 @@
 import Foundation
 
 nonisolated enum MBTextFormatter {
+    static func playbackTime(_ time: TimeInterval) -> String {
+        let seconds = Int(exactly: max(time.rounded(.down), 0)) ?? 0
+        return minutesAndSeconds(seconds)
+    }
+
     static func minutesAndSeconds(_ seconds: Int) -> String {
         String(format: "%d:%02d", seconds / 60, seconds % 60)
     }

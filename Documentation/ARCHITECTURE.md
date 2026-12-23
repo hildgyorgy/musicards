@@ -9,13 +9,16 @@ Verified against source: 2026-12-05. Current release state belongs in
 `MusiCards/App/CardsApp.swift` is the SwiftUI entry point and owns the shared app
 model. `ContentView.swift` supplies content/header builders to the platform deck;
 the iOS CarPlay scene delegate uses the same model for playback.
-`MusiCardsAppModel` composes services, library providers, playback and discovery;
-it coordinates selections, background loads, recents and optional recognition.
-This is the actual architecture, not a claim that the app is split into packages.
+`MusiCardsAppModel` composes services and owns deck navigation. Its properties
+expose the observable state of the release, artist, recents and iOS discovery
+models. A playback starter prepares queues for the shared controller.
 
 | Boundary | Source / responsibility |
 | --- | --- |
-| App selection | `App/MusiCardsAppModel.swift`: selection generations, load tasks, lazy context |
+| App navigation | `App/MusiCardsAppModel.swift`: deck selection, activation generations and lazy playback context |
+| Release and artist browsing | `App/ReleaseModel.swift`, `App/ArtistModel.swift`: requests, selection state and cancellation |
+| Recents and discovery | `App/RecentsStore.swift`, `App/DiscoveryModel.swift`: history and iOS recognition/Now Playing |
+| Playback start | `App/PlaybackStarter.swift`: queue preparation for track, album and CarPlay requests |
 | Search | `ViewModels/SearchViewModel.swift`: search origin/scope, paging, library-first merging |
 | MusicBrainz | `Services/MusicBrainzService.swift`: requests, limiter, retries, Wikipedia discovery |
 | Library abstraction | `LibraryAccess/LibraryProvider.swift`, `LibraryManager.swift`: active provider and matching |

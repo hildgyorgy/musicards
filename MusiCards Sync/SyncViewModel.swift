@@ -29,6 +29,9 @@ final class SyncViewModel {
     private(set) var destinationSelectionError: String?
     var hasChecked = false
     var showSyncConfirmation = false
+    var showLargeDeletionConfirmation = false
+    private var pendingLargeDeletion: (configuration: SyncConfiguration, preview: SyncPreview)?
+    var largeDeletionFileCount: Int { pendingLargeDeletion?.preview.deletedFiles.count ?? 0 }
     var isSyncing = false
     var isIndexingSource = false
     var sourceIndexSummary: LocalLibraryManifestGenerationSummary?
@@ -264,6 +267,7 @@ final class SyncViewModel {
         guard canCheck else { return }
         guard validateSelectedPaths() else { return }
 
+        cancelLargeDeletion()
         isChecking = true
         errorMessage = nil
         hasChecked = false
@@ -395,6 +399,31 @@ final class SyncViewModel {
         guard canSync else { return }
         guard validateSelectedPaths() else { return }
 
+        if preview.deletedFiles.count > 100 {
+            pendingLargeDeletion = (configuration, preview)
+            showLargeDeletionConfirmation = true
+            return
+        }
+        cancelLargeDeletion()
+        startApprovedSync()
+    }
+
+    func confirmLargeDeletion() {
+        let pending = pendingLargeDeletion
+        cancelLargeDeletion()
+        guard let pending, canSync, configuration == pending.configuration,
+              !preview.hasNewDestructiveChanges(comparedTo: pending.preview),
+              !pending.preview.hasNewDestructiveChanges(comparedTo: preview),
+              validateSelectedPaths() else { return }
+        startApprovedSync()
+    }
+
+    func cancelLargeDeletion() {
+        showLargeDeletionConfirmation = false
+        pendingLargeDeletion = nil
+    }
+
+    private func startApprovedSync() {
         let approvedPreview = preview
         isSyncing = true
         progress.resetFileProgress()
@@ -797,6 +826,7 @@ final class SyncViewModel {
         hasChecked = false
         progress.clearCheckLog()
         showSyncConfirmation = false
+        cancelLargeDeletion()
         errorMessage = nil
 
         if resetProgress {

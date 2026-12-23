@@ -6,6 +6,41 @@ import XCTest
 /// installing a device callback. Only the hardware driver and decoder I/O vary.
 @MainActor
 final class AudioPlaybackCoreLifecycleTests: XCTestCase {
+    func testLocalFeederRefillsAfterResumingFromPausedSeek() async throws {
+        let backend = ControlledPCMBackend(isRemote: false)
+        let driver = InertAudioOutputDriver()
+        let core = AudioUnitPlaybackCore(outputDriver: driver)
+        let pcm = try makePCM(backend)
+        let unit = AudioUnit(bitPattern: 1)!
+        try pcm.prime()
+        let bufferedFrames = pcm.bufferedFrames
+        XCTAssertGreaterThanOrEqual(bufferedFrames, 8)
+        core.completePreparation(decodedPCM: pcm, audioFormatHint: nil)
+        core.installOutputUnit(unit)
+        try await core.play { try self.start(core, pcm: pcm, unit: unit) }
+
+        core.pause()
+        try await core.seek(to: 0.01) { XCTFail("Paused seek resumed output") }
+        XCTAssertFalse(core.isOutputRunning)
+        XCTAssertEqual(MCPPCMRendererCurrentFrame(pcm.renderer), 441)
+        XCTAssertEqual(pcm.bufferedFrames, bufferedFrames)
+
+        try await core.play { try self.start(core, pcm: pcm, unit: unit) }
+        var output = [Float](repeating: 0, count: 16)
+        output.withUnsafeMutableBytes { bytes in
+            var buffer = AudioBufferList(mNumberBuffers: 1, mBuffers: AudioBuffer(
+                mNumberChannels: 2, mDataByteSize: UInt32(bytes.count), mData: bytes.baseAddress
+            ))
+            var flags: AudioUnitRenderActionFlags = []
+            var timestamp = AudioTimeStamp()
+            _ = MCPPCMRenderCallback(UnsafeMutableRawPointer(pcm.renderer), &flags, &timestamp, 0, 8, &buffer)
+        }
+        XCTAssertEqual(MCPPCMRendererCurrentFrame(pcm.renderer), 449)
+        await eventually { pcm.bufferedFrames == bufferedFrames }
+        await core.stop()
+        XCTAssertEqual(driver.events, ["start", "stop", "start", "stop", "dispose"])
+    }
+
     func testUserSeekSupersedesReplayRewindWithoutLosingPlayIntent() async throws {
         let rewindEntered = expectation(description: "implicit rewind entered")
         let userSeekEntered = expectation(description: "new user seek entered")
@@ -212,7 +247,7 @@ private final class InertAudioOutputDriver: AudioUnitOutputDriving {
 private nonisolated final class ControlledPCMBackend: PCMDecoderBackend, @unchecked Sendable {
     let format = PCMDecoderFormat(sampleRate: 44_100, channelCount: 2, sampleFormat: .interleavedFloat32)
     let frameCount: UInt64 = 100_000
-    let isRemote = true
+    let isRemote: Bool
     private let seekEntered: XCTestExpectation?
     private let followingSeekEntered: XCTestExpectation?
     private let gate = DispatchSemaphore(value: 0)
@@ -222,7 +257,8 @@ private nonisolated final class ControlledPCMBackend: PCMDecoderBackend, @unchec
     var wasCancelled: Bool { lock.withLock { cancelled } }
     var seekFrames: [UInt64] { lock.withLock { frames } }
 
-    init(seekEntered: XCTestExpectation? = nil, followingSeekEntered: XCTestExpectation? = nil) {
+    init(seekEntered: XCTestExpectation? = nil, followingSeekEntered: XCTestExpectation? = nil, isRemote: Bool = true) {
+        self.isRemote = isRemote
         self.seekEntered = seekEntered
         self.followingSeekEntered = followingSeekEntered
     }

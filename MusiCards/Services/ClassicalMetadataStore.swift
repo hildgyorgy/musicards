@@ -25,7 +25,12 @@ final class ClassicalMetadataStore: ObservableObject {
     // MARK: - Private
 
     private let service: any TrackDetailServing
-    private var recordingWorkRequests: [String: Task<String?, Error>] = [:]
+    private struct WorkCredit: Sendable {
+        let workID: String
+        let composer: String?
+    }
+
+    private var recordingWorkRequests: [String: Task<WorkCredit?, Error>] = [:]
     private var completedRecordings: Set<String> = []
 
     // MARK: - Init
@@ -46,16 +51,26 @@ final class ClassicalMetadataStore: ObservableObject {
         var failedWorks = Set<String>()
         for track in tracks {
             guard !Task.isCancelled else { return }
-            guard let recordingID = track.recording?.id,
-                  seenRecordings.insert(recordingID).inserted,
+            guard let recording = track.recording else { continue }
+            let recordingID = recording.id
+            if let name = Self.embeddedComposer(for: track) {
+                if composerNames[recordingID] != name { composerNames[recordingID] = name }
+                completedRecordings.insert(recordingID)
+                failedRecordingIDs.remove(recordingID)
+                continue
+            }
+            guard seenRecordings.insert(recordingID).inserted,
                   !completedRecordings.contains(recordingID) else { continue }
             failedRecordingIDs.remove(recordingID)
 
             var workID: String?
             do {
-                workID = try await recordingWorkRequest(for: recordingID).value
+                let credit = try await recordingWorkRequest(for: recordingID).value
                 try Task.checkCancellation()
-                if let workID {
+                workID = credit?.workID
+                if let composer = credit?.composer {
+                    if composerNames[recordingID] == nil { composerNames[recordingID] = composer }
+                } else if let workID {
                     // Movements linked to the same failed work can all retry
                     // on the next pass without each making its own request.
                     if failedWorks.contains(workID) {
@@ -66,7 +81,7 @@ final class ClassicalMetadataStore: ObservableObject {
                     }
                     let work = try await service.fetchWork(id: workID)
                     try Task.checkCancellation()
-                    if let name = composerName(from: work.relations), composerNames[recordingID] == nil {
+                    if let name = Self.composerName(from: work.relations), composerNames[recordingID] == nil {
                         composerNames[recordingID] = name
                     }
                 }
@@ -85,13 +100,14 @@ final class ClassicalMetadataStore: ObservableObject {
         }
     }
 
-    private func recordingWorkRequest(for recordingID: String) -> Task<String?, Error> {
+    private func recordingWorkRequest(for recordingID: String) -> Task<WorkCredit?, Error> {
         if let existing = recordingWorkRequests[recordingID] { return existing }
 
-        let request = Task<String?, Error> {
+        let request = Task<WorkCredit?, Error> {
             do {
                 let recording = try await service.fetchRecording(id: recordingID)
-                return recording.relations?.first(where: { $0.work != nil })?.work?.id.lowercased()
+                guard let work = Self.firstWork(in: recording) else { return nil }
+                return WorkCredit(workID: work.id.lowercased(), composer: Self.composerName(from: work.relations))
             } catch {
                 recordingWorkRequests.removeValue(forKey: recordingID)
                 throw error
@@ -101,7 +117,16 @@ final class ClassicalMetadataStore: ObservableObject {
         return request
     }
 
-    private func composerName(from relations: [MBRelation]?) -> String? {
+    static func embeddedComposer(for track: MBTrack) -> String? {
+        guard let recording = track.recording else { return nil }
+        return composerName(from: firstWork(in: recording)?.relations)
+    }
+
+    private static func firstWork(in recording: MBRecording) -> MBWorkReference? {
+        recording.relations?.first(where: { $0.work != nil })?.work
+    }
+
+    private static func composerName(from relations: [MBRelation]?) -> String? {
         relations?
             .first(where: { ($0.type ?? "").lowercased() == "composer" })?
             .artist?

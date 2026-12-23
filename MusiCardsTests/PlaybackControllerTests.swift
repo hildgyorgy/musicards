@@ -179,6 +179,25 @@ final class PlaybackControllerTests: XCTestCase {
         XCTAssertNil(controller.signalLevels)
     }
     @MainActor
+    func testOlderMuteResponseCannotOverwriteNewerVolumeCommand() async {
+        let engine = PlaybackEngineSpy()
+        let controller = PlaybackController(engine: engine)
+        let gate = TestResponseGate()
+        defer { gate.open() }
+        engine.stubbedVolumeState = PlaybackVolumeState(level: 0.3, isMuted: true)
+        engine.beforeMuteReturns = { await gate.wait() }
+        let mute = Task { await controller.setOutputMuted(true) }
+        await eventually { gate.isWaiting }
+
+        let current = PlaybackVolumeState(level: 0.7, isMuted: false)
+        engine.stubbedVolumeState = current
+        await controller.setOutputVolume(0.7)
+        gate.open()
+        await mute.value
+        XCTAssertEqual(controller.outputVolumeState, current)
+    }
+
+    @MainActor
     func testRendererVolumeStateAndCommandsStaySeparateFromPlaybackStatus() async {
         let engine = PlaybackEngineSpy()
         engine.canControlVolume = true
@@ -847,6 +866,7 @@ private final class PlaybackEngineSpy: PlaybackEngine, PlaybackVolumeControlling
     var stubbedVolumeState: PlaybackVolumeState?
     var volumeLevels: [Double] = []
     var muteStates: [Bool] = []
+    var beforeMuteReturns: (() async -> Void)?
     var signalMeteringRequests: [Bool] = []
 
     func setSignalMeteringEnabled(_ enabled: Bool) {
@@ -902,7 +922,9 @@ private final class PlaybackEngineSpy: PlaybackEngine, PlaybackVolumeControlling
 
     func setOutputMuted(_ isMuted: Bool) async throws -> PlaybackVolumeState? {
         muteStates.append(isMuted)
-        return stubbedVolumeState
+        let response = stubbedVolumeState
+        await beforeMuteReturns?()
+        return response
     }
 
     func emit(_ event: PlaybackEngineEvent) {

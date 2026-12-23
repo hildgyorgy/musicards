@@ -63,8 +63,7 @@ final class LibFLACRemoteAudioDecoderTests: XCTestCase {
         let fixture = try loadFixture(named: "remote-stereo-16")
         let source = try makeSource(fixture)
         let backend = try LibFLACPCMDecoderBackend(
-            byteSource: source,
-            startedAt: DispatchTime.now().uptimeNanoseconds
+            byteSource: source
         )
         defer { backend.cancel() }
 
@@ -91,8 +90,7 @@ final class LibFLACRemoteAudioDecoderTests: XCTestCase {
 
         try await Task.detached {
             let backend = try LibFLACPCMDecoderBackend(
-                byteSource: source,
-                startedAt: DispatchTime.now().uptimeNanoseconds
+                byteSource: source
             )
             defer { backend.cancel() }
             await loader.failNextRequest()
@@ -113,8 +111,7 @@ final class LibFLACRemoteAudioDecoderTests: XCTestCase {
         let fixture = try loadFixture(named: "remote-stereo-24")
         let source = try makeSource(fixture)
         let backend = try LibFLACPCMDecoderBackend(
-            byteSource: source,
-            startedAt: DispatchTime.now().uptimeNanoseconds
+            byteSource: source
         )
         defer { backend.cancel() }
 
@@ -139,8 +136,7 @@ final class LibFLACRemoteAudioDecoderTests: XCTestCase {
         let fixture = try loadFixture(named: "remote-stereo-16")
         let source = try makeSource(fixture)
         let backend = try LibFLACPCMDecoderBackend(
-            byteSource: source,
-            startedAt: DispatchTime.now().uptimeNanoseconds
+            byteSource: source
         )
         defer { backend.cancel() }
 
@@ -158,8 +154,7 @@ final class LibFLACRemoteAudioDecoderTests: XCTestCase {
                 try loadFixture(named: "remote-stereo-16")
             )
             let comparisonBackend = try LibFLACPCMDecoderBackend(
-                byteSource: comparisonSource,
-                startedAt: DispatchTime.now().uptimeNanoseconds
+                byteSource: comparisonSource
             )
             defer { comparisonBackend.cancel() }
             try comparisonBackend.seek(to: UInt64(frame))

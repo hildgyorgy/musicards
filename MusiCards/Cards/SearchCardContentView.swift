@@ -128,6 +128,10 @@ struct SearchCardContentView: View {
                 MusiCardsSpinner()
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
+            } else if showsVersions, viewModel.versionPaginationError != nil {
+                Button("Retry loading more versions") {
+                    viewModel.retryReleaseVersionPagination()
+                }
             }
         }
     }

@@ -2,6 +2,42 @@ import XCTest
 @testable import MusiCards
 
 final class MusicBrainzSearchQueryTests: XCTestCase {
+    @MainActor
+    func testReleaseGroupBrowseDecodesMediaWithoutRequestingRecordings() async throws {
+        let group = "4c98076a-5408-4cf4-aede-f5c666df3b02"
+        // Fields used by the app from the live Become Desert browse response.
+        let fixture = Data("""
+        {"releases":[
+          {"id":"05980704-ca5b-471a-8abd-a6dcf4f8eec6","title":"Become Desert",
+           "artist-credit":[{"name":"John Luther Adams"}],
+           "label-info":[{"label":{"name":"Cantaloupe Music"}}],
+           "media":[{"format":"CD","track-count":1},{"format":"DVD-Video","track-count":1}]},
+          {"id":"987f3e2d-22a6-4a4f-b840-c80c26b8b91a","title":"Become Desert",
+           "media":[{"format":"Digital Media","track-count":1}]}
+        ]}
+        """.utf8)
+        let service = MusicBrainzService(
+            rateLimiter: RateLimiter(minimumInterval: 0), retryDelays: [],
+            requestExecutor: { request in
+                let url = try XCTUnwrap(request.url)
+                let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+                XCTAssertEqual(query?.first { $0.name == "release-group" }?.value, group)
+                XCTAssertEqual(query?.first { $0.name == "inc" }?.value, "artist-credits+labels+media")
+                return (fixture, try XCTUnwrap(HTTPURLResponse(
+                    url: url, statusCode: 200, httpVersion: nil, headerFields: nil
+                )))
+            }
+        )
+
+        let result = try await service.fetchReleasesForReleaseGroup(id: group, limit: 25, offset: 0)
+        XCTAssertEqual(result.releases.map { $0.media?.compactMap(\.format) }, [
+            ["CD", "DVD-Video"], ["Digital Media"]
+        ])
+        XCTAssertEqual(result.releases.first?.artistCredit?.first?.name, "John Luther Adams")
+        XCTAssertEqual(result.releases.first?.labelInfo?.first?.label?.name, "Cantaloupe Music")
+        XCTAssertFalse(result.hasMore)
+    }
+
     func testRateLimitAppliesOnlyToMusicBrainzHosts() throws {
         XCTAssertTrue(
             MusicBrainzService.requiresMusicBrainzRateLimit(

@@ -3,6 +3,52 @@ import XCTest
 
 final class ReleaseSelectionRaceTests: XCTestCase {
     @MainActor
+    func testStreamingLookupWaitsForReleaseCardAndRequestsOnlyNewestFiveEditions() async throws {
+        let group = MBReleaseGroupRef(id: "group", title: "Album")
+        let medium = MBMedium(position: 1, trackCount: nil, format: "Digital Media", tracks: nil)
+        func edition(_ index: Int) -> MBReleaseSearchResult {
+            MBReleaseSearchResult(
+                id: "edition-\(index)", title: "Edition", date: String(1990 + index),
+                media: [medium]
+            )
+        }
+        let detailIDs = StreamingDetailProbe()
+        var offsets: [Int] = []
+        let model = makeTestAppModel(
+            playbackEngine: PendingPlaybackEngine(),
+            releaseDetailLoader: { id in
+                if id != "physical" { await detailIDs.record(id) }
+                return MBRelease(
+                    id: id, title: id, artistCredit: nil, date: nil, country: nil, barcode: nil,
+                    disambiguation: nil, labelInfo: nil,
+                    media: id == "physical" ? nil : [medium],
+                    releaseGroup: group,
+                    relations: [MBRelation(url: MBRelationURL(resource: "https://open.spotify.com/album/\(id)"))],
+                    annotation: nil
+                )
+            },
+            releaseCoverLoader: { _ in nil },
+            streamingEditionsLoader: { _, _, offset in
+                offsets.append(offset)
+                return offset == 0 ? ((0..<15).map(edition), true) : ((15..<30).map(edition), false)
+            }
+        )
+        model.selectRelease(row(id: "physical"))
+        model.deckSelection = DeckSelection(activeID: .tracks, activeSlotIndex: MusiCardID.tracks.slotIndex)
+        await model.releaseLoadTask?.value
+        XCTAssertTrue(offsets.isEmpty)
+        XCTAssertNil(model.streamingLinksTask)
+
+        model.deckSelection = DeckSelection(activeID: .release, activeSlotIndex: MusiCardID.release.slotIndex)
+        let lookup = try XCTUnwrap(model.streamingLinksTask)
+        await lookup.value
+        let requested = await detailIDs.ids
+        XCTAssertEqual(offsets, [0, 15])
+        XCTAssertEqual(requested, (25..<30).reversed().map { "edition-\($0)" })
+        XCTAssertNotNil(model.borrowedStreamingLinks.spotify)
+    }
+
+    @MainActor
     func testBorrowedStreamingLinksChooseNewestReleasePerService() throws {
         func release(_ id: String, _ date: String, _ links: [String]) throws -> MBRelease {
             let relations = links.map { ["url": ["resource": $0]] }
@@ -290,6 +336,11 @@ final class ReleaseSelectionRaceTests: XCTestCase {
         )
     }
 
+}
+
+private actor StreamingDetailProbe {
+    private(set) var ids: [String] = []
+    func record(_ id: String) { ids.append(id) }
 }
 
 private enum ReleaseLoadTestError: Error {

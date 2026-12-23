@@ -160,6 +160,45 @@ final class NavidromeConnectionTests: XCTestCase {
     }
 
     @MainActor
+    func testProfileEditorRepeatedReadsDoNotAccessCredentialStore() async throws {
+        let suite = "NavidromeEditorReads.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let credentials = NavidromeCredentialStoreStub()
+        let identifier = NavidromeIdentifierStub(resultsByHost: ["music.example.com": .success(endpointIdentity)])
+        let store = NavidromeConnectionStore(defaults: defaults, credentialStore: credentials, client: identifier)
+        store.serverName = "My music"
+        store.remoteServerURL = "https://music.example.com"
+        store.username = "listener"
+        store.password = "fixture"
+        store.saveConnectionProfile()
+        let selected = try XCTUnwrap(store.selectedConnectionProfileID)
+        await store.verifyAndSave()
+        XCTAssertTrue(store.isConfigured)
+
+        let before = credentials.readCount
+        for _ in 0..<100 {
+            XCTAssertTrue(store.isDraftConnectionCurrent)
+            XCTAssertFalse(store.canSaveConnectionProfile)
+        }
+        let afterConnect = credentials.readCount - before
+        store.selectConnectionProfile(selected)
+        let beforeSelected = credentials.readCount
+        for _ in 0..<100 {
+            XCTAssertTrue(store.isDraftConnectionCurrent)
+            XCTAssertFalse(store.canSaveConnectionProfile)
+        }
+        let afterSelect = credentials.readCount - beforeSelected
+        XCTAssertEqual(afterConnect, 0)
+        XCTAssertEqual(afterSelect, 0)
+
+        try credentials.save(password: "updated-fixture", for: selected)
+        store.selectConnectionProfile(selected)
+        XCTAssertFalse(store.isDraftConnectionCurrent)
+        XCTAssertFalse(store.canSaveConnectionProfile)
+    }
+
+    @MainActor
     func testConnectThenNameAndSaveNewProfile() async throws {
         let suite = "NavidromeConnectThenSave.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -1315,13 +1354,18 @@ final class NavidromeCredentialStoreStub:
     NavidromeCredentialStoring, @unchecked Sendable {
     private let lock = NSLock()
     private var passwords: [UUID: String] = [:]
+    private var reads = 0
+    var readCount: Int { lock.withLock { reads } }
 
     func save(password: String, for profileID: UUID) throws {
         lock.withLock { passwords[profileID] = password }
     }
 
     func password(for profileID: UUID) throws -> String? {
-        lock.withLock { passwords[profileID] }
+        lock.withLock {
+            reads += 1
+            return passwords[profileID]
+        }
     }
 
     func deletePassword(for profileID: UUID) throws {

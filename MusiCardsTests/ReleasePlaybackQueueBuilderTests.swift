@@ -5,6 +5,24 @@ import XCTest
 
 final class ReleasePlaybackQueueBuilderTests: XCTestCase {
     @MainActor
+    func testNativeReleaseAndIndexedTrackStartTheExactPlayableRelease() async throws {
+        for playWholeRelease in [true, false] {
+            let fixture = try makeCarPlayFixture()
+            let release = try makeRelease(id: fixture.releaseID)
+            fixture.model.selectedReleaseID = release.id
+            fixture.model.selectedRelease = release
+            if playWholeRelease {
+                fixture.model.playSelectedRelease()
+            } else {
+                fixture.model.playIndexedTrack(releaseTrackID: "release-track-1", recordingID: "recording-1")
+            }
+            await eventually { fixture.engine.playCount == 1 }
+            XCTAssertEqual(fixture.model.playbackController.currentItem?.track.releaseID, release.id)
+            XCTAssertEqual(fixture.model.playbackController.currentItem?.track.releaseTrackID, "release-track-1")
+        }
+    }
+
+    @MainActor
     func testCarPlayAlbumWaitingForMetadataCannotCrossNavidromeProfiles() async throws {
         let suite = "CarPlayProfileSwitchTests.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

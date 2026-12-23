@@ -175,7 +175,7 @@ struct CollapsedPlayerBar: View {
         let bar = interactiveSeekBar
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Playback position")
-            .accessibilityValue(formatTime(displayedPosition))
+            .accessibilityValue(MBTextFormatter.playbackTime(displayedPosition))
 
         if isSeekEnabled {
             bar.accessibilityAdjustableAction(adjustSeek)
@@ -281,14 +281,9 @@ struct CollapsedPlayerBar: View {
 
     private var remainingTimeText: String {
         guard let duration, duration > 0 else {
-            return formatTime(controller.position)
+            return MBTextFormatter.playbackTime(controller.position)
         }
-        return "−\(formatTime(max(duration - displayedPosition, 0)))"
-    }
-
-    private func formatTime(_ time: TimeInterval) -> String {
-        let seconds = max(Int(time.rounded(.down)), 0)
-        return MBTextFormatter.minutesAndSeconds(seconds)
+        return "−\(MBTextFormatter.playbackTime(max(duration - displayedPosition, 0)))"
     }
 
     #if os(macOS)

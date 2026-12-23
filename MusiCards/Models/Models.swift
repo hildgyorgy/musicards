@@ -433,10 +433,12 @@ nonisolated struct MBAreaRef: Codable, Sendable {
 nonisolated struct MBWorkReference: Codable, Sendable {
     let id: String
     let title: String?
+    let relations: [MBRelation]?
 
-    init(id: String, title: String? = nil) {
+    init(id: String, title: String? = nil, relations: [MBRelation]? = nil) {
         self.id = id
         self.title = title
+        self.relations = relations
     }
 }
 

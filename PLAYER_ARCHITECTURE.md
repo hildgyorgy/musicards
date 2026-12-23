@@ -44,6 +44,9 @@ session is prepared again. Queue metadata does not determine seek availability.
   it cannot delay or control a replacement session. Do not free its buffers early.
 - `DecodedPCM` cancels before draining its feeder queue. Queue identity is per
   decoder, not a shared marker that mistakes another feeder for the same queue.
+- Local playback primes synchronously, then schedules periodic refills while
+  audio output runs. Paused seeks fill the buffer on the feeder queue.
+  Remote playback keeps its periodic buffering schedule.
 - The C FLAC bridge requires every callback plus a live context before initial
   creation, rejects repeated initialization and retains context until destruction.
 - The libFLAC callback checks frame channels and bit depth against STREAMINFO
@@ -125,8 +128,9 @@ AVTransport rejects invalid seek positions before sending a request and treats
 a SOAP Fault as a renderer error even when the response has HTTP status 200.
 The volume slider coalesces live updates during a drag and sends the final level
 on release. A canceled update cannot clear a newer update's task.
-Late artwork patches matching display metadata and Now Playing's image cache,
-without re-preparing audio. Lazy card loads preserve unrelated browsing selection.
+Late artwork fills missing queue artwork for the current release and updates
+Now Playing's image cache without re-preparing audio. Lazy card loads preserve
+unrelated browsing selection.
 
 ## Verification boundaries
 

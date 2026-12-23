@@ -3,6 +3,23 @@ import XCTest
 
 @MainActor
 final class ArtistIndependentLoadingTests: XCTestCase {
+    func testRetryDiscographyRecoversWithoutDiscardingArtistHeader() async {
+        let discography = RetryDiscographyProbe()
+        let model = makeModel(
+            artistDetailLoader: { _ in await Self.artistWithoutWikidata() },
+            artistReleaseGroupsLoader: { _, _, _ in try await discography.load() },
+            artistWikipediaLoader: { _ in nil }
+        )
+        model.selectArtist(Self.artistRow())
+        await eventually { model.discographyError != nil && model.selectedArtist != nil }
+        let artistID = model.selectedArtist?.id
+
+        model.retryDiscography()
+        await eventually { model.artistReleaseGroups.map(\.id) == ["retry-group"] }
+        XCTAssertEqual(model.selectedArtist?.id, artistID)
+        XCTAssertNil(model.discographyError)
+    }
+
     func testWikipediaPublishesWhileDiscographyIsStillLoading() async throws {
         let discographyGate = AsyncGate()
         let model = makeModel(
@@ -243,5 +260,20 @@ private actor DiscographyLoaderProbe {
             ],
             false
         )
+    }
+}
+
+private actor RetryDiscographyProbe {
+    private var hasAttempted = false
+
+    func load() throws -> (groups: [MBReleaseGroupSummary], hasMore: Bool) {
+        if !hasAttempted {
+            hasAttempted = true
+            throw URLError(.timedOut)
+        }
+        return ([MBReleaseGroupSummary(
+            id: "retry-group", title: "Album", primaryType: "Album",
+            secondaryTypes: nil, firstReleaseDate: nil, disambiguation: nil
+        )], false)
     }
 }

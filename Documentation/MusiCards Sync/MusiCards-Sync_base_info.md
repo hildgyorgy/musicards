@@ -14,6 +14,10 @@ the destination. Keep the explicit workflow:
 
 **Choose source/destination → Check → inspect Preview → confirm Sync → Verify.**
 
+When the preview lists more than 100 files for deletion, Sync asks for a second
+confirmation with the file count before starting. Cancel leaves the preview
+available for review.
+
 Preview distinguishes new/modified files and symbolic links, new folders,
 file type replacements, destination deletions and system cleanup. If the
 itemized dry run reports new items, a second read-only rsync probe checks

@@ -265,10 +265,20 @@ nonisolated final class DecodedPCM: @unchecked Sendable {
         if let error = currentFeederError() {
             throw error
         }
-        feederTimer.schedule(
-            deadline: .now(),
-            repeating: .milliseconds(10)
-        )
+        if isRemote { scheduleFeeder() }
+    }
+
+    func setLocalFeederRunning(_ running: Bool) {
+        guard !isRemote else { return }
+        if running {
+            scheduleFeeder()
+        } else {
+            feederTimer.schedule(deadline: .distantFuture)
+        }
+    }
+
+    private func scheduleFeeder() {
+        feederTimer.schedule(deadline: .now(), repeating: .milliseconds(10))
     }
 
     func cancel() {

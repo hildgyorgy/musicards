@@ -3,6 +3,21 @@ import XCTest
 
 final class AppleMusicReleaseLookupTests: XCTestCase {
     @MainActor
+    func testSameAlbumReusesSuccessfulMatchAndRetriesFailure() async {
+        var calls: [String] = []
+        let lookup = AppleMusicReleaseLookup { album, artist in
+            calls.append(artist)
+            if calls.count == 1 { throw URLError(.timedOut) }
+            return Self.match(album: album, artist: artist)
+        }
+        await lookup.refresh(album: "Album", artist: "Artist") { XCTAssertNil($0) }
+        await lookup.refresh(album: "Album", artist: "Artist") { XCTAssertNotNil($0) }
+        await lookup.refresh(album: "Album", artist: "Artist") { XCTAssertNotNil($0) }
+        await lookup.refresh(album: "Album", artist: "Another artist") { XCTAssertNotNil($0) }
+        XCTAssertEqual(calls, ["Artist", "Artist", "Another artist"])
+    }
+
+    @MainActor
     func testOlderLookupCannotPublishAfterNewerSelection() async {
         let started = expectation(description: "Old lookup is suspended")
         var pending: CheckedContinuation<AppleMusicReleaseLookup.Match?, Never>?

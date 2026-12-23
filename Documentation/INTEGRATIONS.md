@@ -29,8 +29,14 @@ universal compatibility promises. See [Decisions](DECISIONS.md) for rationale.
   release group, choosing the newest dated edition separately for each service.
   Borrowed buttons are blue and do not display source edition metadata. Discogs
   appears first and, like any own streaming relation, remains attached to the
-  browsed release. Related edition requests use the shared limiter and retry
-  policy; a changed selection discards late results.
+  browsed release. The Release card requests details for at most the five newest
+  Digital Media candidates and stops when all services have a link. Leaving
+  the card cancels the lookup. Related edition requests use the shared limiter
+  and retry policy.
+- Release-group browse requests media formats, artist credits and labels.
+  Release lookups include work relationships and their composer credits.
+  Classical headers read embedded credits when present and fall back to
+  the recording and work requests when the credit is missing.
 
 ## Local library
 

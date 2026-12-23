@@ -75,8 +75,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
         )]
         let manager = LibraryManager(provider: provider, metadataService: service)
         let model = SearchViewModel(
-            service: service, libraryManager: manager, searchDebounceNanoseconds: 0,
-            coverArtLoader: { _, _ in nil }
+            service: service, libraryManager: manager, searchDebounceNanoseconds: 0
         )
         model.searchScope = .libraryOnly
         model.searchQuery = "Grieg"
@@ -145,7 +144,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
         let manager = LibraryManager(provider: provider, metadataService: service)
         let viewModel = SearchViewModel(
             service: service, libraryManager: manager,
-            searchDebounceNanoseconds: 0, coverArtLoader: { _, _ in nil }
+            searchDebounceNanoseconds: 0
         )
         viewModel.searchScope = .libraryOnly
         viewModel.searchQuery = "Steve Khan"
@@ -353,6 +352,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
         await eventually { !viewModel.isSearching }
 
         XCTAssertEqual(viewModel.releaseResults.count, 20)
+        XCTAssertTrue(viewModel.releaseResults.allSatisfy(\.hasCoverArt))
         XCTAssertFalse(viewModel.hasMoreResults)
     }
 
@@ -376,6 +376,27 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
             ["Miles Davis|So What", "Miles Davis|So What"]
         )
         XCTAssertTrue(service.requestedQueries.isEmpty)
+    }
+
+    @MainActor
+    func testRecognizedTrackWithoutGroupPublishesAThumbnailRow() async {
+        let service = SearchServiceStub()
+        let credit = [MBArtistCredit(name: "Miles Davis", artist: nil, joinPhrase: nil)]
+        let candidate = MBReleaseSearchResult(id: "release-a", title: "Kind of Blue", artistCredit: credit)
+        service.recordingBehavior = .results([
+            MBRecordingSearchResult(id: "recording-a", title: "So What", artistCredit: credit, releases: [candidate])
+        ])
+        service.loadedReleases[candidate.id] = MBRelease(
+            id: candidate.id, title: candidate.title, artistCredit: credit,
+            date: nil, country: nil, barcode: nil, disambiguation: nil, labelInfo: nil,
+            media: [MBMedium(position: 1, trackCount: 1, format: "CD", tracks: [MBTrack(title: "So What")])],
+            releaseGroup: nil, relations: nil, annotation: nil
+        )
+        let viewModel = makeViewModel(service: service)
+
+        viewModel.searchByRecognizedTrack(artist: "Miles Davis", title: "So What")
+        await eventually { viewModel.releaseResults.map(\.id) == [candidate.id] && !viewModel.isSearching }
+        XCTAssertEqual(viewModel.releaseResults.first?.hasCoverArt, true)
     }
 
     @MainActor
@@ -458,8 +479,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
         let viewModel = SearchViewModel(
             service: service,
             libraryManager: LibraryManager(provider: provider),
-            searchDebounceNanoseconds: 0,
-            coverArtLoader: { _, _ in nil }
+            searchDebounceNanoseconds: 0
         )
 
         viewModel.searchQuery = "Miles Davis, So What"
@@ -706,8 +726,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
         let viewModel = SearchViewModel(
             service: service,
             libraryManager: LibraryManager(provider: provider),
-            searchDebounceNanoseconds: 0,
-            coverArtLoader: { _, _ in nil }
+            searchDebounceNanoseconds: 0
         )
 
         viewModel.searchQuery = "Nirvana, Nevermind"
@@ -745,8 +764,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
         let viewModel = SearchViewModel(
             service: service,
             libraryManager: LibraryManager(provider: provider),
-            searchDebounceNanoseconds: 0,
-            coverArtLoader: { _, _ in nil }
+            searchDebounceNanoseconds: 0
         )
         viewModel.loadReleaseGroupResults(
             releaseGroupID: releaseGroupID,
@@ -763,27 +781,24 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
     }
 
     @MainActor
-    func testReleaseVersionsRequestThumbnailsForOwnedAndUnownedEditions() async {
+    func testReleaseVersionsPublishThumbnailRowsForOwnedAndUnownedEditions() async {
         let provider = TestLibraryProvider(source: .local)
         provider.catalogReleases = [nevermindRelease]
         let service = SearchServiceStub()
         let groupID = "11111111-1111-1111-1111-111111111111"
         let owned = MBReleaseSearchResult(id: nevermindRelease.releaseID, title: "Nevermind")
         let unowned = MBReleaseSearchResult(id: "other-edition", title: "Nevermind")
+        let later = MBReleaseSearchResult(id: "later-edition", title: "Nevermind")
         let validationQuery = "rgid:\(groupID) AND (reid:\(owned.id))"
         service.behaviors[validationQuery] = .results([owned])
         service.releaseGroupPages[groupID] = [
-            0: .page([unowned, owned], hasMore: false)
+            0: .page([unowned, owned], hasMore: true),
+            2: .error(SearchTestError.failed)
         ]
-        let requests = CoverArtRequestProbe()
         let viewModel = SearchViewModel(
             service: service,
             libraryManager: LibraryManager(provider: provider),
-            searchDebounceNanoseconds: 0,
-            coverArtLoader: { id, size in
-                await requests.record(id: id, size: size)
-                return nil
-            }
+            searchDebounceNanoseconds: 0
         )
 
         viewModel.loadReleaseGroupResults(
@@ -791,8 +806,16 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
         )
         await eventually { viewModel.releaseResults.map(\.id) == [owned.id, unowned.id] }
 
-        let suffixes = await requests.suffixes
-        XCTAssertEqual(suffixes, [owned.id: "front-250", unowned.id: "front-250"])
+        XCTAssertTrue(viewModel.releaseResults.allSatisfy(\.hasCoverArt))
+        guard let lastRow = viewModel.releaseResults.last else { return XCTFail("Missing version rows") }
+        viewModel.loadMoreIfNeededForReleaseVersion(currentItem: lastRow)
+        await eventually { viewModel.versionPaginationError != nil }
+        XCTAssertEqual(viewModel.releaseResults.map(\.id), [owned.id, unowned.id])
+        service.releaseGroupPages[groupID]?[2] = .page([owned, later], hasMore: false)
+        viewModel.retryReleaseVersionPagination()
+        await eventually { viewModel.releaseResults.map(\.id) == [owned.id, unowned.id, later.id] }
+        XCTAssertNil(viewModel.versionPaginationError)
+        XCTAssertTrue(viewModel.releaseResults.allSatisfy(\.hasCoverArt))
     }
 
     @MainActor
@@ -807,8 +830,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
         let viewModel = SearchViewModel(
             service: service,
             libraryManager: LibraryManager(provider: provider),
-            searchDebounceNanoseconds: 0,
-            coverArtLoader: { _, _ in nil }
+            searchDebounceNanoseconds: 0
         )
         viewModel.loadReleaseGroupResults(
             releaseGroupID: releaseGroupID,
@@ -882,8 +904,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
         let viewModel = SearchViewModel(
             service: service,
             libraryManager: LibraryManager(provider: provider),
-            searchDebounceNanoseconds: 0,
-            coverArtLoader: { _, _ in nil }
+            searchDebounceNanoseconds: 0
         )
 
         viewModel.searchQuery = "Nirvana, Nevermind"
@@ -936,8 +957,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
         let viewModel = SearchViewModel(
             service: service,
             libraryManager: LibraryManager(provider: provider),
-            searchDebounceNanoseconds: 0,
-            coverArtLoader: { _, _ in nil }
+            searchDebounceNanoseconds: 0
         )
 
         viewModel.searchQuery = "Nirvana, Nevermind"
@@ -973,8 +993,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
         let viewModel = SearchViewModel(
             service: service,
             libraryManager: LibraryManager(provider: provider),
-            searchDebounceNanoseconds: 0,
-            coverArtLoader: { _, _ in nil }
+            searchDebounceNanoseconds: 0
         )
         viewModel.searchQuery = "Nirvana, Nevermind"
         viewModel.queryDidChange()
@@ -1014,8 +1033,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
         let viewModel = SearchViewModel(
             service: SearchServiceStub(),
             libraryManager: manager,
-            searchDebounceNanoseconds: 0,
-            coverArtLoader: { _, _ in nil }
+            searchDebounceNanoseconds: 0
         )
         viewModel.searchQuery = "Shared Artist, Shared Album"
         viewModel.queryDidChange()
@@ -1051,8 +1069,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
         let viewModel = SearchViewModel(
             service: service,
             libraryManager: LibraryManager(provider: provider),
-            searchDebounceNanoseconds: 0,
-            coverArtLoader: { _, _ in nil }
+            searchDebounceNanoseconds: 0
         )
 
         viewModel.searchQuery = "Artist, First"
@@ -1078,8 +1095,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
         let viewModel = SearchViewModel(
             service: service,
             libraryManager: LibraryManager(provider: provider),
-            searchDebounceNanoseconds: 0,
-            coverArtLoader: { _, _ in nil }
+            searchDebounceNanoseconds: 0
         )
 
         viewModel.searchQuery = "Nirvana"
@@ -1219,8 +1235,7 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
             libraryManager: LibraryManager(
                 provider: TestLibraryProvider(source: .local)
             ),
-            searchDebounceNanoseconds: 0,
-            coverArtLoader: { _, _ in nil }
+            searchDebounceNanoseconds: 0
         )
     }
 
@@ -1253,14 +1268,6 @@ final class SearchViewModelLibraryFirstTests: XCTestCase {
         }
     }
 
-}
-
-private actor CoverArtRequestProbe {
-    private(set) var suffixes: [String: String] = [:]
-
-    func record(id: String, size: CoverArtSize) {
-        suffixes[id] = size.urlSuffix
-    }
 }
 
 private actor LibraryDiscographyPageProbe {

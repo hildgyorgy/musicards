@@ -3,6 +3,58 @@ import XCTest
 
 @MainActor
 final class ClassicalMetadataStoreTests: XCTestCase {
+    func testReleaseWorkCreditAvoidsSeparateComposerRequests() async throws {
+        // The nested recording and work relation from the live Become Desert lookup.
+        let fixture = Data("""
+        {"id":"987f3e2d-22a6-4a4f-b840-c80c26b8b91a","title":"Become Desert","media":[
+          {"tracks":[{"title":"Become Desert","recording":{
+            "id":"d90bc0ff-c7d9-4c09-a12b-d46f46f7281d","relations":[
+              {"type":"performance","work":{"id":"b6cb19ec-08d3-4563-9e82-9562e5cab030",
+                "title":"Become Desert","relations":[
+                  {"type":"composer","artist":{"name":"John Luther Adams","id":"96681463-98e2-4032-9728-5fbb7b002427"}}
+                ]}}
+            ]}}]}
+        ]}
+        """.utf8)
+        let musicBrainz = MusicBrainzService(
+            rateLimiter: RateLimiter(minimumInterval: 0), retryDelays: [],
+            requestExecutor: { request in
+                let url = try XCTUnwrap(request.url)
+                let inc = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                    .queryItems?.first { $0.name == "inc" }?.value?.split(separator: "+") ?? []
+                XCTAssertTrue(inc.contains("work-rels"))
+                XCTAssertTrue(inc.contains("work-level-rels"))
+                return (fixture, try XCTUnwrap(HTTPURLResponse(
+                    url: url, statusCode: 200, httpVersion: nil, headerFields: nil
+                )))
+            }
+        )
+        let release = try await musicBrainz.loadRelease(id: "987f3e2d-22a6-4a4f-b840-c80c26b8b91a")
+        let tracks = try XCTUnwrap(release.media?.first?.tracks)
+        let service = ClassicalTrackMetadataStub()
+        let store = ClassicalMetadataStore(service: service)
+
+        await store.preload(for: tracks)
+
+        XCTAssertEqual(store.composerName(for: tracks.first?.recording?.id), "John Luther Adams")
+        XCTAssertTrue(service.recordingIDs.isEmpty)
+        XCTAssertTrue(service.workIDs.isEmpty)
+    }
+
+    func testRecordingWorkCreditAvoidsSeparateWorkRequest() async {
+        let service = ClassicalTrackMetadataStub()
+        service.recordingWork = MBWorkReference(
+            id: "work", relations: Self.workWithComposer.relations
+        )
+        let store = ClassicalMetadataStore(service: service)
+
+        await store.preload(for: [track("recording")])
+
+        XCTAssertEqual(store.composerName(for: "recording"), "Composer")
+        XCTAssertEqual(service.recordingIDs, ["recording"])
+        XCTAssertTrue(service.workIDs.isEmpty)
+    }
+
     func testFailedWorkCanBeRetriedWithoutResolvingRecordingAgain() async {
         let service = ClassicalTrackMetadataStub()
         service.loadWork = {
@@ -85,7 +137,7 @@ final class ClassicalMetadataStoreTests: XCTestCase {
         inFlightWork?.resume(returning: Self.workWithComposer)
         await preload.value
 
-        for _ in 0..<100 where details.isLoading("second") { await Task.yield() }
+        await eventually { !details.isLoading("second") }
         XCTAssertEqual(composers.composerName(for: "first"), "Composer")
         XCTAssertEqual(details.data(for: "second")?.creators.first?.artists.first?.name, "Composer")
         XCTAssertEqual(service.workIDs, ["work"])
@@ -120,6 +172,7 @@ final class ClassicalMetadataStoreTests: XCTestCase {
 private final class ClassicalTrackMetadataStub: TrackDetailServing {
     var loadWork: (() async throws -> MBWork)?
     var didFetchRecording: ((String) -> Void)?
+    var recordingWork = MBWorkReference(id: "work")
     private(set) var recordingIDs: [String] = []
     private(set) var workIDs: [String] = []
 
@@ -128,7 +181,7 @@ private final class ClassicalTrackMetadataStub: TrackDetailServing {
         didFetchRecording?(id)
         return MBRecording(
             id: id,
-            relations: [MBRelation(type: "performance", work: MBWorkReference(id: "work"))]
+            relations: [MBRelation(type: "performance", work: recordingWork)]
         )
     }
 

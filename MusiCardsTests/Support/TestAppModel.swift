@@ -11,6 +11,8 @@ extension XCTestCase {
         navidromeConnection: NavidromeConnectionStore? = nil,
         releaseDetailLoader: (@Sendable (String) async throws -> MBRelease)? = nil,
         releaseCoverLoader: (@Sendable (String) async -> PlatformImage?)? = nil,
+        streamingEditionsLoader:
+            ((String, Int, Int) async throws -> (releases: [MBReleaseSearchResult], hasMore: Bool))? = nil,
         artistDetailLoader: (@Sendable (String) async throws -> MBArtistDetail)? = nil,
         artistReleaseGroupsLoader: (@Sendable (String, Int, Int) async throws -> (groups: [MBReleaseGroupSummary], hasMore: Bool))? = nil,
         artistWikipediaLoader: (@Sendable (URL) async throws -> WikipediaSummary?)? = nil,
@@ -33,6 +35,7 @@ extension XCTestCase {
             ),
             releaseDetailLoader: releaseDetailLoader,
             releaseCoverLoader: releaseCoverLoader,
+            streamingEditionsLoader: streamingEditionsLoader,
             artistDetailLoader: artistDetailLoader,
             artistReleaseGroupsLoader: artistReleaseGroupsLoader,
             artistWikipediaLoader: artistWikipediaLoader,

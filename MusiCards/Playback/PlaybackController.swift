@@ -54,7 +54,7 @@ final class PlaybackController: ObservableObject {
 
     var rendererQueueResolver: ((String) async throws -> ReleasePlaybackQueue)?
     var rendererPlaybackAdopted: ((ReleasePlaybackQueue) -> Void)?
-    private var rendererFollowTask: Task<Void, Never>?
+    private(set) var rendererFollowTask: Task<Void, Never>?
     private var pendingRendererSongID: String?
     private var rendererFollowSequence: UInt64 = 0
     private var rendererFollowRetryAfter = Date.distantPast
@@ -421,10 +421,16 @@ final class PlaybackController: ObservableObject {
         guard let controller = engine as? any PlaybackVolumeControlling else {
             return
         }
+        outputVolumeGeneration &+= 1
+        let generation = outputVolumeGeneration
         do {
-            outputVolumeState = try await controller.setOutputMuted(isMuted)
+            let state = try await controller.setOutputMuted(isMuted)
+            guard generation == outputVolumeGeneration else { return }
+            outputVolumeState = state
             outputVolumeErrorMessage = nil
         } catch {
+            guard generation == outputVolumeGeneration,
+                  !(error is CancellationError) else { return }
             outputVolumeErrorMessage = error.localizedDescription
         }
     }

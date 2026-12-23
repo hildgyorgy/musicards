@@ -75,21 +75,21 @@ final class LocalAudioFileRecord {
     }
 
     func update(from scanned: ScannedAudioFile) {
-        relativePath = scanned.relativePath
-        fileSize = scanned.fileSize
-        modificationDate = scanned.modificationDate
-        title = scanned.title
-        artist = scanned.artist
-        albumTitle = scanned.albumTitle
-        releaseMBID = scanned.releaseMBID
-        recordingMBID = scanned.recordingMBID
-        releaseTrackMBID = scanned.releaseTrackMBID
-        codec = scanned.codec
-        bitDepth = scanned.bitDepth
-        sampleRate = scanned.sampleRate
-        bitrate = scanned.bitrate
-        channelCount = scanned.channelCount
-        duration = scanned.duration
+        if !relativePath.utf8.elementsEqual(scanned.relativePath.utf8) { relativePath = scanned.relativePath }
+        if fileSize != scanned.fileSize { fileSize = scanned.fileSize }
+        if modificationDate != scanned.modificationDate { modificationDate = scanned.modificationDate }
+        if title != scanned.title { title = scanned.title }
+        if artist != scanned.artist { artist = scanned.artist }
+        if albumTitle != scanned.albumTitle { albumTitle = scanned.albumTitle }
+        if releaseMBID != scanned.releaseMBID { releaseMBID = scanned.releaseMBID }
+        if recordingMBID != scanned.recordingMBID { recordingMBID = scanned.recordingMBID }
+        if releaseTrackMBID != scanned.releaseTrackMBID { releaseTrackMBID = scanned.releaseTrackMBID }
+        if codec != scanned.codec { codec = scanned.codec }
+        if bitDepth != scanned.bitDepth { bitDepth = scanned.bitDepth }
+        if sampleRate != scanned.sampleRate { sampleRate = scanned.sampleRate }
+        if bitrate != scanned.bitrate { bitrate = scanned.bitrate }
+        if channelCount != scanned.channelCount { channelCount = scanned.channelCount }
+        if duration != scanned.duration { duration = scanned.duration }
     }
 
     static func makeID(rootID: String, relativePath: String) -> String {

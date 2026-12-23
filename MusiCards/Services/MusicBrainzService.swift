@@ -396,7 +396,7 @@ struct MusicBrainzService {
     }
 
     func loadRelease(id: String) async throws -> MBRelease {
-        let urlString = "https://musicbrainz.org/ws/2/release/\(id)?fmt=json&inc=recordings+artist-credits+recording-level-rels+artist-rels+label-rels+labels+release-groups+annotation+url-rels"
+        let urlString = "https://musicbrainz.org/ws/2/release/\(id)?fmt=json&inc=recordings+artist-credits+recording-level-rels+artist-rels+label-rels+labels+release-groups+annotation+url-rels+work-rels+work-level-rels"
 
         guard let url = URL(string: urlString) else {
             throw MusicBrainzServiceError.invalidRequest(URLError(.badURL))
@@ -898,7 +898,7 @@ struct MusicBrainzService {
         var components = URLComponents(string: "https://musicbrainz.org/ws/2/release")
         components?.queryItems = [
             URLQueryItem(name: "release-group", value: id),
-            URLQueryItem(name: "inc", value: "artist-credits+labels+recordings"),
+            URLQueryItem(name: "inc", value: "artist-credits+labels+media"),
             URLQueryItem(name: "fmt", value: "json"),
             URLQueryItem(name: "limit", value: "\(limit)"),
             URLQueryItem(name: "offset", value: "\(offset)")
