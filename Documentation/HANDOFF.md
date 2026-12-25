@@ -1,6 +1,6 @@
 # MusiCards handoff
 
-Updated **2026-12-24**. Start at [README](../README.md) and [AGENTS.md](../AGENTS.md).
+Updated **2026-12-25**. Start at [README](../README.md) and [AGENTS.md](../AGENTS.md).
 
 ## Current checkout
 
@@ -10,6 +10,10 @@ Updated **2026-12-24**. Start at [README](../README.md) and [AGENTS.md](../AGENT
 - Project versions are **MusiCards 2.6 (15)** and **MusiCards Sync 1.0 (2)**.
   These are development versions. The current Store build and submission status
   have not been verified.
+- The current uncommitted UI polish tightens Home setup and SOURCE sheet pills,
+  removes the expanded Player title background, keeps Tracks titles on one line
+  with a compact selection pill, and aligns Release artist width, service logos
+  and play targets. See the [design guide](DESIGN.md) for the measurements.
 - Apple approved CarPlay Audio and the owner enabled it on the iOS App ID.
   The signed iOS Release archive 2.5 (14) from 2026-12-07 verified the CarPlay
   Audio and multicast entitlements in the app and embedded profile. A signed
@@ -18,6 +22,8 @@ Updated **2026-12-24**. Start at [README](../README.md) and [AGENTS.md](../AGENT
 
 ## Latest verification
 
+- The latest shared UI changes built for iOS Simulator and macOS Debug. The
+  final iOS now-playing target adjustment also built for iOS Simulator.
 - Full verification passed for both macOS suites, the unsigned iOS build and
   the Python UPnP tests. The Sync cancellation regression passed 15 consecutive
   runs after the fixture fix.

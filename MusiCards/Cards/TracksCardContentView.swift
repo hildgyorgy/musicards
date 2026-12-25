@@ -23,11 +23,15 @@ struct TracksCardContentView: View {
     @ObservedObject var classicalMetadataStore: ClassicalMetadataStore
 
     #if os(iOS)
-    private let trackActionWidth: CGFloat = 44
-    private let trackActionHeight: CGFloat = 44
+    private let trackActionWidth: CGFloat = 36
+    private let trackActionHeight: CGFloat = 36
+    private let trackPlayButtonWidth: CGFloat = 36
+    private let trackPlayButtonHeight: CGFloat = 36
     #else
     private let trackActionWidth: CGFloat = 28
     private let trackActionHeight: CGFloat = 32
+    private let trackPlayButtonWidth: CGFloat = 28
+    private let trackPlayButtonHeight: CGFloat = 32
     #endif
 
     private struct ComposerLoadID: Equatable {
@@ -226,7 +230,7 @@ struct TracksCardContentView: View {
     @ViewBuilder
     private func expandableTrackRow(_ row: TrackRow) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 2) {
+            HStack(spacing: isTrackPlayable(row) ? -6 : 2) {
                 Button {
                     withAnimation(AppStyle.animation) {
                         toggleExpanded(for: row)
@@ -254,7 +258,7 @@ struct TracksCardContentView: View {
                         } label: {
                             Image(systemName: "play.fill")
                                 .font(.caption)
-                                .frame(width: trackActionWidth, height: trackActionHeight)
+                                .frame(width: trackPlayButtonWidth, height: trackPlayButtonHeight)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -511,6 +515,7 @@ private struct TrackRowVisualView: View {
 
     @State private var isHovering = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .callout) private var pillHeight: CGFloat = 30
 
     private var showsPill: Bool {
         isExpanded || isHovering
@@ -521,6 +526,7 @@ private struct TrackRowVisualView: View {
             if showsPill {
                 Capsule(style: .continuous)
                     .fill(Color.gray.opacity(0.15))
+                    .frame(height: pillHeight)
             }
 
             Group {
@@ -547,7 +553,7 @@ private struct TrackRowVisualView: View {
             }
             .padding(.leading, row.layout.numberLeadingInset)
             .padding(.trailing, 12)
-            .padding(.vertical, 7)
+            .padding(.vertical, 4)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
@@ -562,8 +568,8 @@ private struct TrackRowVisualView: View {
         Text(row.title)
             .font(.callout.weight(isExpanded ? .semibold : .regular))
             .foregroundStyle(.primary)
-            .lineLimit(isExpanded || dynamicTypeSize.isAccessibilitySize ? nil : 1)
-            .fixedSize(horizontal: false, vertical: isExpanded || dynamicTypeSize.isAccessibilitySize)
+            .lineLimit(1)
+            .fixedSize(horizontal: false, vertical: false)
             .padding(.leading, row.layout.additionalTitleInset)
     }
 

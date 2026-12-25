@@ -331,11 +331,12 @@ struct LibraryConnectionView: View {
                     }
                 } label: {
                     Text(connectButtonTitle)
+                        .foregroundStyle(.blue)
                         .frame(maxWidth: .infinity)
+                        .frame(height: 42)
+                        .glassEffect(.regular.tint(.blue.opacity(0.18)), in: Capsule())
                 }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.capsule)
-                .tint(.blue)
+                .buttonStyle(.plain)
                 .disabled(navidromeConnection.isConnecting
                     || (isSavedNavidromeConnectionCurrent && navidromeConnection.endpointState.failure == nil))
 
@@ -345,11 +346,12 @@ struct LibraryConnectionView: View {
                     navidromeConnection.removeServer()
                 } label: {
                     Text("Disconnect")
+                        .foregroundStyle(.red)
                         .frame(maxWidth: .infinity)
+                        .frame(height: 42)
+                        .glassEffect(.regular.tint(.red.opacity(0.18)), in: Capsule())
                 }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.capsule)
-                .tint(.red)
+                .buttonStyle(.plain)
                 .disabled(!navidromeIsConnected && !navidromeConnection.isConnecting)
             }
             .listRowBackground(Color.clear)

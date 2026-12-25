@@ -70,33 +70,34 @@ struct ReleaseHeaderView: View {
             
             if let release = release {
                 let playbackIssue = libraryManager.playbackIssue(forRelease: release.id)
-                HStack(alignment: .top, spacing: 12) {
-                    VStack(alignment: .leading, spacing: AppStyle.headerSpacing) {
+                VStack(alignment: .leading, spacing: AppStyle.headerSpacing) {
+                    HStack(alignment: .top, spacing: 12) {
                         Text(release.title)
                             .font(AppStyle.primaryHeaderFont.weight(.bold))
                             .foregroundStyle(.primary)
                             .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 3)
+                            .frame(maxWidth: .infinity, alignment: .leading)
 
-                        ArtistCreditLinksView(
-                            artistCredits: release.artistCredit,
-                            onSelectArtist: onSelectArtist,
-                        )
-                        .font(AppStyle.secondaryHeaderFont)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                    if libraryManager.containsRelease(release.id) && playbackIssue != .ambiguousNavidromeAlbums {
-                        Button(action: onPlayRelease) {
-                            Image(systemName: "play.fill")
-                                .font(.title3)
-                                .foregroundStyle(.blue)
-                                .padding(.top, 3)
-                                .frame(width: 44, height: 44, alignment: .top)
-                                .contentShape(Rectangle())
+                        if libraryManager.containsRelease(release.id) && playbackIssue != .ambiguousNavidromeAlbums {
+                            Button(action: onPlayRelease) {
+                                Image(systemName: "play.fill")
+                                    .font(.title3)
+                                    .foregroundStyle(.blue)
+                                    .padding(.top, 3)
+                                    .frame(width: 36, height: 36, alignment: .top)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Play release")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Play release")
                     }
+
+                    ArtistCreditLinksView(
+                        artistCredits: release.artistCredit,
+                        onSelectArtist: onSelectArtist,
+                    )
+                    .font(AppStyle.secondaryHeaderFont)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.top, 6)
 
@@ -113,7 +114,7 @@ struct ReleaseHeaderView: View {
                     release.qobuzURL ?? borrowedStreamingLinks.qobuz?.url,
                     release.discogsURL
                 ].contains(where: { $0 != nil }) {
-                    HStack(spacing: 12) {
+                    HStack(spacing: 0) {
                         externalLinkButton(url: release.discogsURL, serviceName: "Discogs", imageName: "discogs_logo")
                         externalLinkButton(
                             url: release.appleMusicURL, serviceName: "Apple Music", imageName: "apple_music_logo",
@@ -160,18 +161,12 @@ struct ReleaseHeaderView: View {
                     .renderingMode(.template)
                     .resizable()
                     .scaledToFit()
-                #if os(iOS)
                     .frame(width: 20, height: 20)
-                #else
-                    .frame(width: 18, height: 18)
-                #endif
                     .foregroundStyle(
                         borrowed != nil || hoveredService == imageName ? Color.blue : .primary
                     )
-                #if os(iOS)
-                    .frame(width: 44, height: 44)
+                    .frame(width: 36, height: 36)
                     .contentShape(Rectangle())
-                #endif
             }
             .buttonStyle(.plain)
             #if os(macOS)

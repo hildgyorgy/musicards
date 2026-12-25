@@ -456,8 +456,8 @@ private struct HomeSetupCapsule: View {
             .foregroundStyle(colorScheme == .dark ? Color.black : .white)
             .padding(.horizontal, 30)
             #if os(iOS)
-            .padding(.vertical, 8)
-            .frame(minHeight: 44)
+            .padding(.vertical, 4)
+            .frame(height: 36)
             #else
             .frame(minHeight: 28)
             #endif
@@ -466,6 +466,9 @@ private struct HomeSetupCapsule: View {
                     .fill(Color.primary)
                     .shadow(color: .black.opacity(0.22), radius: 8, y: 4)
             }
+            #if os(iOS)
+            .frame(minHeight: 44)
+            #endif
             .contentShape(Rectangle())
     }
 }

@@ -275,12 +275,6 @@ struct PlayerCardContentView: View {
                 .fixedSize(horizontal: true, vertical: false)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .background {
-            Capsule(style: .continuous)
-                .fill(Color.gray.opacity(0.15))
-        }
     }
 
     private func mediumTrackTitle(_ track: PlaybackTrack) -> String {

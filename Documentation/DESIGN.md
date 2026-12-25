@@ -26,6 +26,7 @@ Artist search shows MusicBrainz disambiguation alongside names and life dates.
 Artist credits preserve MusicBrainz join phrases and their spacing. Shazam errors
 appear below the iOS search field so the current search text and error can both
 be read.
+Release artist credits use the full content width below the title and play row.
 Discography sections prefer specific secondary types over the album/single/EP
 type. Soundtrack takes precedence over Compilation when both apply; supported
 categories keep their live variants, and unrecognized combinations go in Other.
@@ -76,8 +77,10 @@ Read these owners before introducing duplicate sizes/colors or one-off replaceme
   SOURCE/OUTPUT/help remain native sheets.
 - In the iOS SOURCE sheet, a lightly blue-tinted glass pill moves between
   the two source labels by tap or drag; the
-  selected label turns blue. The connection actions use native glass buttons,
-  retaining blue and destructive red tints.
+  selected label turns blue. The connection actions use matching 42-point
+  glass capsules and picker-sized labels, with blue and destructive red tints.
+  Home SOURCE/OUTPUT
+  capsules are 36 points high and keep a 44-point touch target.
 - The iOS OUTPUT sheet uses the same sliding glass pill for System audio and
   UPnP renderer. The renderer choice stays unavailable without a usable local
   Navidrome connection. When System audio is selected, the pill stays in place
@@ -127,14 +130,20 @@ The home screen MusicBrainz logo is a labeled button that opens Help & support
 on iOS and macOS.
 Search identifies the Shazam, barcode scanner and clear-search buttons for
 VoiceOver. Track play buttons name the active music source.
-Expanded track rows and the Player title wrap long track names. Release service
+The Player title wraps long track names and has no background pill. Tracks card
+titles stay on one line with truncation, including the selected row; its
+selection pill is 30 points high at the default text size, scales with Dynamic
+Type, and playable rows keep the duration close to the trailing play action.
+Release service
 buttons announce the service and, for links from another edition, the edition
 title and available date. The Tracks now-playing indicator and Search waveform
 remain still when Reduce Motion is on.
-On iOS, small search, track-play and release service buttons have 44-point
-touch targets. Accessibility text sizes use scrolling for the Home setup and
-expanded card content. Release metadata, discography dates and track credits
-stack where fixed columns would leave too little room for their text.
+On iOS, small search buttons have 44-point touch targets; Release and Tracks
+play actions, including the now-playing indicator, use 36-point targets. Release
+service buttons use 20-point logos in 36-point controls on both iOS and macOS.
+Accessibility text sizes use scrolling for the Home setup and expanded card
+content. Release metadata, discography dates and track credits stack where
+fixed columns would leave too little room for their text.
 Release annotations display MusicBrainz wiki formatting in Tracks and open
 web links on activation.
 Loading indicators leave card navigation available. A pending release or artist
