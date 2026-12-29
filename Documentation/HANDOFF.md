@@ -4,24 +4,31 @@ Updated **2026-12-29**. Start at [README](../README.md) and [AGENTS.md](../AGENT
 
 ## Current checkout
 
-- The review follow-ups and card control polish are committed through `36c574c`.
-  Check the working tree and branch before switching Macs or preparing a release.
+- The Watch companion is on `origin/main` at `b5bcf1c`.
 - Project versions are **MusiCards 2.6 (15)** and **MusiCards Sync 1.0 (2)**.
-  These are development versions. The current Store build and submission status
-  have not been verified.
+  App Store Connect showed iOS and macOS 2.5 Ready for Distribution. On
+  2026-12-29, iOS (with watchOS) and macOS 2.6 (15) were uploaded and listed as
+  Processing. Both 2.6 drafts have English What's New and App Review notes.
+  Neither draft was submitted for review.
 - The watchOS companion shows the current front cover, track title and artist
   with circular Previous, Play/Pause and Next buttons,
   a seek bar for tracks with a known duration, and tap-to-open credits for
   the current recording. Run it with the
   [Watch scheme](RELEASE.md#workspace-and-targets).
 - Apple approved CarPlay Audio and the owner enabled it on the iOS App ID.
-  The signed iOS Release archive 2.5 (14) from 2026-12-07 verified the CarPlay
-  Audio and multicast entitlements in the app and embedded profile. A signed
-  macOS Release archive for 2.5 (14) passed strict signature verification on
-  2026-12-12. Store validation and upload were outside those checks.
 
 ## Latest verification
 
+- The local iOS Release archive **2.6 (15)** from source commit `b5bcf1c`
+  passed strict signature verification on 2026-12-29. Its embedded Watch app
+  also reports 2.6 (15) and has a matching iPhone companion ID. Both bundles
+  use the same Apple Distribution certificate with their own App Store
+  profiles. The iOS app and profile include CarPlay Audio and multicast.
+- The macOS Release archive **2.6 (15)** from source commit `b5bcf1c` was
+  archived and exported locally as a signed Mac App Store package on 2026-12-29.
+  The Apple-silicon app and metadata worker passed strict signature verification.
+  The app is sandboxed and the worker inherits its sandbox. The build includes
+  the Liquid Glass SOURCE and OUTPUT selectors.
 - The Watch companion built for watchOS Simulator and is embedded in the unsigned
   iOS build. Checks with fixture data on 42 mm and 46 mm simulators covered the
   player layout, tap-to-open credits, page swipes, heading alignment and seeking.

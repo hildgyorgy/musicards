@@ -36,6 +36,30 @@ For a paired-device development check, run the iOS app and then choose the
 `MusiCards Watch` scheme and its paired watch in Xcode. Use the same team
 for both targets and keep their version and build number aligned.
 Check the Watch bundle and its signing when validating a signed iOS archive.
+For an App Store archive, use a Watch App Store provisioning profile for
+`hu.hildgyorgy.musicards.watchkitapp` issued with the same Apple Distribution
+certificate as the iOS profile. The Watch Debug configuration uses automatic
+development signing. With the current project settings, select the Watch
+distribution profile for the local archive using an Xcode configuration file
+outside the repository:
+
+```xcconfig
+CODE_SIGN_STYLE[sdk=watchos*] = Manual
+CODE_SIGN_IDENTITY[sdk=watchos*] = Apple Distribution
+PROVISIONING_PROFILE_SPECIFIER[sdk=watchos*] = MusiCards Watch App Store
+```
+
+Set `XCODE_XCCONFIG_FILE` to that file when running
+`xcodebuild -workspace MusiCards.xcworkspace -scheme MusiCards -configuration Release -destination 'generic/platform=iOS' -archivePath <path> archive`.
+Verify the version, build number, companion bundle ID and distribution
+signatures of both apps inside the archive.
+
+The macOS Release archive uses Apple Development with the project's automatic
+signing. To produce a local Mac App Store package, export the archive with
+`method=app-store-connect` and `destination=export` in the export options.
+Set `manageAppVersionAndBuildNumber=false` to preserve the chosen build number.
+Verify the installer signature and the exported app's Apple Distribution
+signature, including its embedded metadata worker.
 
 ## Dependencies and signing boundaries
 
