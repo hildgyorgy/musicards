@@ -6,10 +6,9 @@ Updated **2026-12-29**. Start at [README](../README.md) and [AGENTS.md](../AGENT
 
 - The Watch companion is on `origin/main` at `b5bcf1c`.
 - Project versions are **MusiCards 2.6 (15)** and **MusiCards Sync 1.0 (2)**.
-  App Store Connect showed iOS and macOS 2.5 Ready for Distribution. On
-  2026-12-29, iOS (with watchOS) and macOS 2.6 (15) were uploaded and listed as
-  Processing. Both 2.6 drafts have English What's New and App Review notes.
-  Neither draft was submitted for review.
+  The iOS (with watchOS) and macOS 2.6 (15) builds were uploaded on 2026-12-29.
+  The owner reported submitting both versions and receiving iOS approval.
+  The macOS review and storefront availability have not been verified.
 - The watchOS companion shows the current front cover, track title and artist
   with circular Previous, Play/Pause and Next buttons,
   a seek bar for tracks with a known duration, and tap-to-open credits for
