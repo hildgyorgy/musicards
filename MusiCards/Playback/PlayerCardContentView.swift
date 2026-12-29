@@ -5,6 +5,7 @@
 
 import ImageIO
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct PlayerArtworkCache {
     private var data: Data?
@@ -17,18 +18,37 @@ struct PlayerArtworkCache {
     mutating func update(with data: Data?) {
         guard self.data != data else { return }
         self.data = data
-        image = data.flatMap(Self.decode)
+        image = data.flatMap { Self.decode($0) }
     }
 
-    private static func decode(_ data: Data) -> CGImage? {
+    @concurrent nonisolated static func watchThumbnail(from data: Data) async -> Data? {
+        guard !Task.isCancelled, let image = decode(data, maxPixelSize: 160) else { return nil }
+        for quality in [0.74, 0.5] {
+            let result = NSMutableData()
+            guard let destination = CGImageDestinationCreateWithData(
+                result, UTType.jpeg.identifier as CFString, 1, nil
+            ) else { return nil }
+            CGImageDestinationAddImage(destination, image, [
+                kCGImageDestinationLossyCompressionQuality: quality
+            ] as CFDictionary)
+            if CGImageDestinationFinalize(destination), result.length <= 16_000 {
+                return result as Data
+            }
+        }
+        return nil
+    }
+
+    nonisolated private static func decode(_ data: Data, maxPixelSize: Int? = nil) -> CGImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-        // Keep the source resolution and apply its orientation while decoding.
-        let options = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceShouldCacheImmediately: true
-        ] as CFDictionary
-        return CGImageSourceCreateThumbnailAtIndex(source, 0, options)
+        var options: [String: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways as String: true,
+            kCGImageSourceCreateThumbnailWithTransform as String: true,
+            kCGImageSourceShouldCacheImmediately as String: true
+        ]
+        if let maxPixelSize {
+            options[kCGImageSourceThumbnailMaxPixelSize as String] = maxPixelSize
+        }
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     }
 }
 

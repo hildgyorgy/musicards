@@ -6,17 +6,26 @@
 //
 
 import SwiftUI
+#if os(iOS)
+import WatchConnectivity
+#endif
 
 @MainActor
 enum SharedMusiCardsModel {
     static let instance = MusiCardsAppModel()
+
+    #if os(iOS)
+    static let watchPlayback: WatchPlaybackCoordinator? = WCSession.isSupported()
+        ? WatchPlaybackCoordinator(playback: instance.playbackController, details: instance.trackDetailStore)
+        : nil
+    #endif
 }
 
 @main
 struct CardsApp: App {
     #if os(iOS)
     @StateObject private var appModel = SharedMusiCardsModel.instance
-    @UIApplicationDelegateAdaptor(DeviceOrientationDelegate.self) private var orientationDelegate
+    @UIApplicationDelegateAdaptor(MusiCardsAppDelegate.self) private var appDelegate
     #endif
 
     var body: some Scene {
@@ -76,8 +85,14 @@ private struct MusiCardsMacWindow: Scene {
 #endif
 
 #if os(iOS)
-/// Foldable displays and iPads rotate; conventional phones retain portrait.
-final class DeviceOrientationDelegate: NSObject, UIApplicationDelegate {
+final class MusiCardsAppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        _ = SharedMusiCardsModel.watchPlayback
+        return true
+    }
+
+    /// Foldable displays and iPads rotate; conventional phones retain portrait.
     func application(_ application: UIApplication,
                      supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
         if UIDevice.current.userInterfaceIdiom == .pad { return .all }

@@ -71,6 +71,17 @@ Read these owners before introducing duplicate sizes/colors or one-off replaceme
   a Search row with a magnifying glass opens the same native search from the
   top of either tab. It matches artist names and release titles, including
   `artist, album` queries. Keep SOURCE setup on the phone.
+- The Watch companion places the front cover at the top left, beside the
+  system clock. A compact title and artist sit above the spaced circular
+  Previous, Play/Pause and Next buttons. The title and artist each use up to
+  two lines at standard text sizes. Accessibility text sizes can expand.
+  Tapping the blue track title opens Track Details on Performers, with Creators to the
+  left and Tech Credits to the right. The uppercase blue heading sits to the
+  left of the clock, shares its baseline and returns to the player when tapped.
+  The heading and the scrolling credits share a leading inset. Creators
+  includes work names and Tech Credits includes recording notes. When the duration is known, the seek bar below
+  the controls exposes the time to VoiceOver, previews taps or drags locally,
+  and seeks on release when the iPhone's active output supports seeking.
 - iOS uses directly selectable/draggable stacked cards; macOS keeps its accordion,
   native traffic lights and optional Liquid glass setting. The Mac Help & Support
   sheet starts with the switch on the left and its label on the right.

@@ -46,9 +46,20 @@ final class PlayerArtworkCacheTests: XCTestCase {
         XCTAssertNotNil(cache.image(for: validArtwork))
     }
 
-    private func artworkData(type: NSBitmapImageRep.FileType, width: Int) throws -> Data {
+    func testWatchThumbnailPreservesAspectRatioAndFitsTheTransferBudget() async throws {
+        let artwork = try artworkData(type: .png, width: 640, height: 480)
+        let thumbnail = await PlayerArtworkCache.watchThumbnail(from: artwork)
+        let data = try XCTUnwrap(thumbnail)
+        let image = try XCTUnwrap(NSBitmapImageRep(data: data))
+
+        XCTAssertEqual(image.pixelsWide, 160)
+        XCTAssertEqual(image.pixelsHigh, 120)
+        XCTAssertLessThanOrEqual(data.count, 16_000)
+    }
+
+    private func artworkData(type: NSBitmapImageRep.FileType, width: Int, height: Int = 3) throws -> Data {
         let bitmap = try XCTUnwrap(NSBitmapImageRep(
-            bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: 3, bitsPerSample: 8,
+            bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8,
             samplesPerPixel: 3, hasAlpha: false, isPlanar: false, colorSpaceName: .deviceRGB,
             bytesPerRow: 0, bitsPerPixel: 0
         ))

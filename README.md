@@ -5,6 +5,9 @@ for iPhone, iPad and Apple-silicon Mac. Artwork, credits, classical works and
 release editions are central; playback connects the metadata to the listener's
 own music. MusicBrainz browsing works without a music library or MusiCards account.
 
+The Apple Watch companion prototype controls the iPhone's Player and shows
+the current track's MusicBrainz credits.
+
 The five content cards are Search, Release, Tracks, Artist & Discography and
 Player. Home contains SOURCE and OUTPUT setup. Playback can use an indexed local
 folder or Navidrome; output is system audio or a compatible UPnP renderer.
@@ -35,11 +38,11 @@ preserve intent that cannot be reconstructed reliably from code alone.
 
 ## Development
 
-Use `MusiCards.xcworkspace`; it contains both Xcode projects. Schemes are
-`MusiCards` and `MusiCards Sync`, each with a macOS-hosted test target.
-The app targets iOS/iPadOS 26.0+ and macOS 26.0+; Mac products are Apple silicon
-only. Fold/rail APIs are availability-gated. The verified development toolchain
-is recorded in [Build & release](Documentation/RELEASE.md).
+Use `MusiCards.xcworkspace`; it contains both Xcode projects. The `MusiCards`
+and `MusiCards Sync` schemes each have a macOS-hosted test target. The
+`MusiCards Watch` scheme runs the companion on watchOS 26.0+.
+The main app targets iOS/iPadOS 26.0+ and macOS 26.0+. Mac products are Apple silicon
+only. Fold/rail APIs are availability-gated. See [Build & release](Documentation/RELEASE.md).
 
 ```sh
 open MusiCards.xcworkspace

@@ -7,6 +7,10 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		F7A700000000000000000011 /* WatchPlaybackCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7A700000000000000000001 /* WatchPlaybackCoordinator.swift */; };
+		F7A700000000000000000012 /* WatchPlaybackMessage.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7A700000000000000000002 /* WatchPlaybackMessage.swift */; };
+		F7A700000000000000000013 /* MusiCards Watch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = F7A700000000000000000003 /* MusiCards Watch.app */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		F7A700000000000000000014 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F53A32032F840607005A436B /* Assets.xcassets */; };
 		F6D100000000000000000011 /* MetadataWorkerMain.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6D100000000000000000001 /* MetadataWorkerMain.swift */; };
 		F6D100000000000000000012 /* LocalLibraryScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6D100000000000000000002 /* LocalLibraryScanner.swift */; };
 		F6D100000000000000000013 /* FastAudioMetadataReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6D100000000000000000003 /* FastAudioMetadataReader.swift */; };
@@ -77,6 +81,13 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		F7A700000000000000000024 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = F5E521372F8292AD00D2CEAE /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = F7A700000000000000000020;
+			remoteInfo = "MusiCards Watch";
+		};
 		F6D100000000000000000024 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = F5E521372F8292AD00D2CEAE /* Project object */;
@@ -94,6 +105,15 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
+		F7A700000000000000000027 /* Embed Watch Content */ = {
+			isa = PBXCopyFilesBuildPhase;
+			dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";
+			dstSubfolder = Product;
+			files = (
+				F7A700000000000000000013 /* MusiCards Watch.app in Embed Watch Content */,
+			);
+			name = "Embed Watch Content";
+		};
 		F6D100000000000000000027 /* Embed Executables */ = {
 			isa = PBXCopyFilesBuildPhase;
 			dstPath = "";
@@ -106,6 +126,9 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		F7A700000000000000000001 /* WatchPlaybackCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchPlaybackCoordinator.swift; sourceTree = "<group>"; };
+		F7A700000000000000000002 /* WatchPlaybackMessage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WatchPlaybackMessage.swift; path = Shared/WatchCompanion/WatchPlaybackMessage.swift; sourceTree = SOURCE_ROOT; };
+		F7A700000000000000000003 /* MusiCards Watch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "MusiCards Watch.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		F6D100000000000000000001 /* MetadataWorkerMain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MetadataWorkerMain.swift; path = MetadataWorker/MetadataWorkerMain.swift; sourceTree = SOURCE_ROOT; };
 		F6D100000000000000000002 /* LocalLibraryScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LocalLibraryScanner.swift; path = Shared/MusicLibraryIndex/LocalLibraryScanner.swift; sourceTree = SOURCE_ROOT; };
 		F6D100000000000000000003 /* FastAudioMetadataReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FastAudioMetadataReader.swift; path = Shared/MusicLibraryIndex/FastAudioMetadataReader.swift; sourceTree = SOURCE_ROOT; };
@@ -177,6 +200,11 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
+		F7A700000000000000000004 /* MusiCardsWatch */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = MusiCardsWatch;
+			sourceTree = "<group>";
+		};
 		F5A09F5E2FBC746A00E5404B /* MusiCardsMac */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = MusiCardsMac;
@@ -286,6 +314,8 @@
 			isa = PBXGroup;
 			children = (
 				F6D100000000000000000007 /* Metadata Worker */,
+				F7A700000000000000000004 /* MusiCardsWatch */,
+				F7A700000000000000000002 /* WatchPlaybackMessage.swift */,
 				F5E521402F8292AD00D2CEAE /* Products */,
 				F5C0DE032FD0000000000003 /* MusiCards */,
 				F5C0DE042FD0000000000004 /* Shared */,
@@ -298,6 +328,7 @@
 			isa = PBXGroup;
 			children = (
 				F6D100000000000000000006 /* MusiCardsMetadataWorker */,
+				F7A700000000000000000003 /* MusiCards Watch.app */,
 				F5E5213F2F8292AD00D2CEAE /* MusiCards.app */,
 				F5C70001302D000100000001 /* MusiCardsTests.xctest */,
 			);
@@ -311,6 +342,7 @@
 				F51B14C83034752B00697B18 /* LibrarySource.swift */,
 				F5F556592FC303E200CFE831 /* MusiCardID.swift */,
 				F53A32042F840607005A436B /* CardsApp.swift */,
+				F7A700000000000000000001 /* WatchPlaybackCoordinator.swift */,
 				F53A32052F840607005A436B /* ContentView.swift */,
 				F6C500023130000000000002 /* MusiCardsCarPlaySceneDelegate.swift */,
 				F59B714E2F8540150086AB37 /* MusiCardsAppModel.swift */,
@@ -414,6 +446,23 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		F7A700000000000000000020 /* MusiCards Watch */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F7A700000000000000000021 /* Build configuration list for PBXNativeTarget "MusiCards Watch" */;
+			buildPhases = (
+				F7A700000000000000000028 /* Sources */,
+				F7A700000000000000000029 /* Resources */,
+			);
+			buildRules = (
+			);
+			fileSystemSynchronizedGroups = (
+				F7A700000000000000000004 /* MusiCardsWatch */,
+			);
+			name = "MusiCards Watch";
+			productName = "MusiCards Watch";
+			productReference = F7A700000000000000000003 /* MusiCards Watch.app */;
+			productType = "com.apple.product-type.application";
+		};
 		F6D100000000000000000020 /* MusiCardsMetadataWorker */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = F6D100000000000000000022 /* Build configuration list for MusiCardsMetadataWorker */;
@@ -454,6 +503,7 @@
 			buildConfigurationList = F5E5214A2F8292AE00D2CEAE /* Build configuration list for PBXNativeTarget "MusiCards" */;
 			buildPhases = (
 				F6D100000000000000000027 /* Embed Executables */,
+				F7A700000000000000000027 /* Embed Watch Content */,
 				F5E5213B2F8292AD00D2CEAE /* Sources */,
 				F5E5213C2F8292AD00D2CEAE /* Frameworks */,
 				F5E5213D2F8292AD00D2CEAE /* Resources */,
@@ -462,6 +512,7 @@
 			);
 			dependencies = (
 				F6D100000000000000000023 /* PBXTargetDependency */,
+				F7A700000000000000000023 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				F5A09F5E2FBC746A00E5404B /* MusiCardsMac */,
@@ -519,6 +570,7 @@
 			projectRoot = "";
 			targets = (
 				F6D100000000000000000020 /* MusiCardsMetadataWorker */,
+				F7A700000000000000000020 /* MusiCards Watch */,
 				F5E5213E2F8292AD00D2CEAE /* MusiCards */,
 				F5C70004302D000100000004 /* MusiCardsTests */,
 			);
@@ -526,6 +578,12 @@
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		F7A700000000000000000029 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			files = (
+				F7A700000000000000000014 /* Assets.xcassets in Resources */,
+			);
+		};
 		F5C70006302D000100000006 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			files = (
@@ -543,6 +601,12 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		F7A700000000000000000028 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			files = (
+				F7A700000000000000000012 /* WatchPlaybackMessage.swift in Sources */,
+			);
+		};
 		F6D100000000000000000021 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			files = (
@@ -566,6 +630,7 @@
 				F5BB4C212F982A62001CA927 /* BarcodeScannerView.swift in Sources */,
 				F530226B2F8647DF0002C907 /* ArtistCreditLinksView.swift in Sources */,
 				F53A320B2F840607005A436B /* CardsApp.swift in Sources */,
+				F7A700000000000000000011 /* WatchPlaybackCoordinator.swift in Sources */,
 				F5D185AA2F93E4A200CDDB1C /* EmptyStateView.swift in Sources */,
 				F5E5111C2FC4FDEB00E797D6 /* AppStyle.swift in Sources */,
 				F59B714D2F853B7C0086AB37 /* Models.swift in Sources */,
@@ -621,6 +686,12 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		F7A700000000000000000023 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			platformFilter = ios;
+			target = F7A700000000000000000020 /* MusiCards Watch */;
+			targetProxy = F7A700000000000000000024 /* PBXContainerItemProxy */;
+		};
 		F6D100000000000000000023 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			platformFilters = (macos, );
@@ -635,6 +706,68 @@
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
+		F7A700000000000000000025 /* Debug configuration for PBXNativeTarget "MusiCards Watch" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 15;
+				DEVELOPMENT_TEAM = 963B9MS98N;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = MusiCards;
+				INFOPLIST_KEY_WKApplication = YES;
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = hu.hildgyorgy.musicards;
+				INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp = NO;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 2.6;
+				PRODUCT_BUNDLE_IDENTIFIER = hu.hildgyorgy.musicards.watchkitapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 26.0;
+			};
+			name = Debug;
+		};
+		F7A700000000000000000026 /* Release configuration for PBXNativeTarget "MusiCards Watch" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 15;
+				DEVELOPMENT_TEAM = 963B9MS98N;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = MusiCards;
+				INFOPLIST_KEY_WKApplication = YES;
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = hu.hildgyorgy.musicards;
+				INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp = NO;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 2.6;
+				PRODUCT_BUNDLE_IDENTIFIER = hu.hildgyorgy.musicards.watchkitapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 26.0;
+			};
+			name = Release;
+		};
 		F6D100000000000000000026 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -963,6 +1096,14 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		F7A700000000000000000021 /* Build configuration list for PBXNativeTarget "MusiCards Watch" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F7A700000000000000000025 /* Debug configuration for PBXNativeTarget "MusiCards Watch" */,
+				F7A700000000000000000026 /* Release configuration for PBXNativeTarget "MusiCards Watch" */,
+			);
+			defaultConfigurationName = Release;
+		};
 		F6D100000000000000000022 /* Build configuration list for MusiCardsMetadataWorker */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (

@@ -8,6 +8,7 @@ are owned by [the handoff](HANDOFF.md); Store availability is separate.
 | Scheme | Project | Platforms | Bundle ID |
 | --- | --- | --- | --- |
 | MusiCards | `MusiCards.xcodeproj` | iOS/iPadOS 26.0+, macOS 26.0+ | `hu.hildgyorgy.musicards` |
+| MusiCards Watch | `MusiCards.xcodeproj` | watchOS 26.0+ | `hu.hildgyorgy.musicards.watchkitapp` |
 | MusiCards Sync | `MusiCards Sync.xcodeproj` | macOS 26.0+ | `hu.hildgyorgy.MusiCards-Sync` |
 
 Open `MusiCards.xcworkspace` for both. Main tests are `MusiCardsTests`; Sync tests
@@ -29,6 +30,12 @@ or validate another explicitly. Do not raise deployment targets speculatively.
 The main Run scheme uses Debug without LLDB for iPhone development signing.
 Test and Sync Run use Debug. Both Archive actions use Release. Use an explicit
 Release build outside LLDB for audio listening checks.
+
+The iOS build embeds the Watch companion in `MusiCards.app/Watch`.
+For a paired-device development check, run the iOS app and then choose the
+`MusiCards Watch` scheme and its paired watch in Xcode. Use the same team
+for both targets and keep their version and build number aligned.
+Check the Watch bundle and its signing when validating a signed iOS archive.
 
 ## Dependencies and signing boundaries
 

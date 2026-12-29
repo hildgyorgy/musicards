@@ -1,19 +1,19 @@
 # MusiCards handoff
 
-Updated **2026-12-25**. Start at [README](../README.md) and [AGENTS.md](../AGENTS.md).
+Updated **2026-12-29**. Start at [README](../README.md) and [AGENTS.md](../AGENTS.md).
 
 ## Current checkout
 
-- The seven-round review landed through `1a07662`. Local follow-up changes
-  cover search pagination, saved Navidrome profile deletion and the Sync deletion
-  cap. Check the working tree and branch before switching Macs or preparing a release.
+- The review follow-ups and card control polish are committed through `36c574c`.
+  Check the working tree and branch before switching Macs or preparing a release.
 - Project versions are **MusiCards 2.6 (15)** and **MusiCards Sync 1.0 (2)**.
   These are development versions. The current Store build and submission status
   have not been verified.
-- The current uncommitted UI polish tightens Home setup and SOURCE sheet pills,
-  removes the expanded Player title background, keeps Tracks titles on one line
-  with a compact selection pill, and aligns Release artist width, service logos
-  and play targets. See the [design guide](DESIGN.md) for the measurements.
+- The watchOS companion shows the current front cover, track title and artist
+  with circular Previous, Play/Pause and Next buttons,
+  a seek bar for tracks with a known duration, and tap-to-open credits for
+  the current recording. Run it with the
+  [Watch scheme](RELEASE.md#workspace-and-targets).
 - Apple approved CarPlay Audio and the owner enabled it on the iOS App ID.
   The signed iOS Release archive 2.5 (14) from 2026-12-07 verified the CarPlay
   Audio and multicast entitlements in the app and embedded profile. A signed
@@ -22,8 +22,18 @@ Updated **2026-12-25**. Start at [README](../README.md) and [AGENTS.md](../AGENT
 
 ## Latest verification
 
-- The latest shared UI changes built for iOS Simulator and macOS Debug. The
-  final iOS now-playing target adjustment also built for iOS Simulator.
+- The Watch companion built for watchOS Simulator and is embedded in the unsigned
+  iOS build. Checks with fixture data on 42 mm and 46 mm simulators covered the
+  player layout, tap-to-open credits, page swipes, heading alignment and seeking.
+- Signed MusiCards 2.6 (15) Debug builds installed and launched on an iPhone 18 Pro
+  and Apple Watch Series 11, both on 27.3.1. The owner confirmed playback
+  controls and seeking with the iPhone locked. The Watch also followed the
+  active recording’s Performers page and replaced the Grieg/Schumann cover
+  with the Kurt Elling cover on album change. The owner confirmed that tapping
+  a credit heading returns to the player. The final blue-title build installed
+  and launched on the physical Watch.
+- Watch regressions cover progress projection, seek messages, bounded artwork
+  thumbnails and decoding older messages.
 - Full verification passed for both macOS suites, the unsigned iOS build and
   the Python UPnP tests. The Sync cancellation regression passed 15 consecutive
   runs after the fixture fix.
@@ -45,6 +55,8 @@ steps, expected behavior and the observed result. Start with the app and rendere
 flows, use a disposable destination for destructive Sync checks, and run the
 CarPlay scenarios on the signed release candidate.
 
+- Finish the Watch test with tracks with distinct credits and recovery after
+  disconnect. Check seeking across both system audio and a selected UPnP renderer.
 - On iPhone and iPad, check deck drag cleanup, post-dismissal presentation,
   SOURCE/OUTPUT picker layout and VoiceOver. Include iPad Split View and Stage
   Manager sizing and SOURCE profile migration. On iOS and macOS, use a temporary

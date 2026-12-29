@@ -94,6 +94,19 @@ changes. Do not introduce a second cache/provider to bypass these boundaries.
   `AppleMusicReleaseLookup` owns iOS system music notifications and the release
   lookup. It discards superseded responses before publishing the Search card's
   Apple Music result. The deck observes `SearchViewModel` directly for its label.
+- The watchOS companion uses the iPhone's shared Player. The iOS app delegate
+  starts `WatchPlaybackCoordinator`, which publishes the current queue item
+  and accepts immediate commands for that item. Credits come from
+  `TrackDetailStore` using the active item's recording MBID. The latest
+  snapshot goes through Watch Connectivity application context. Interactive
+  requests return a snapshot and the Watch discards older updates. The Watch
+  receives display metadata and an opaque identifier scoped to the active track.
+  The phone downsamples the current playback artwork once per image and sends
+  a bounded JPEG thumbnail. Late artwork refreshes the snapshot for that item.
+  Progress advances locally from a sampled position and time. The phone
+  corrects drift while the Watch is reachable and validates the track identifier,
+  duration and seek support before forwarding a seek to the existing controller.
+  The phone keeps ownership of source, output and renderer state.
 - Main-app folder access is sandbox/bookmark based. Sync is intentionally a
   separate, non-sandboxed macOS utility; do not copy its permissions to MusiCards.
 - Signing, deployment targets and usage descriptions are in [Release](RELEASE.md).
