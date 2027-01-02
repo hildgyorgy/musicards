@@ -631,9 +631,12 @@ nonisolated final class SyncEngine: Sendable {
             "--exclude=._*",
             "--exclude=.Spotlight-V100",
             "--exclude=.Trashes",
+            // Hide and protect Syncthing's root entries even with --delete-excluded.
+            "--filter=-sr /.stfolder",
+            "--filter=-sr /.stignore",
+            "--filter=-sr /.stversions",
             "--filter=P /\(LocalLibraryManifestLoader.fileName)",
             "--exclude=/\(LocalLibraryManifestLoader.fileName)",
-
         ]
         if probesTypeChanges {
             options.append(contentsOf: ["--ignore-existing", "--info=skip2"])

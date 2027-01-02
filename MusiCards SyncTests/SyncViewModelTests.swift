@@ -384,15 +384,50 @@ final class SyncViewModelTests: XCTestCase {
 
     @MainActor
     func testApprovedSyncCopiesTrackDeletesObsoleteTrackAndPublishesVerifiedIndex() async throws {
+        try await checkApprovedSync(destinationHasSyncthing: false)
+    }
+
+    @MainActor
+    func testApprovedSyncPreservesDestinationSyncthingEntries() async throws {
+        try await checkApprovedSync(destinationHasSyncthing: true)
+    }
+
+    @MainActor
+    private func checkApprovedSync(destinationHasSyncthing: Bool) async throws {
+        let manager = FileManager.default
         let folders = try makeSyncFolders()
-        defer { try? FileManager.default.removeItem(at: folders.root) }
+        defer { try? manager.removeItem(at: folders.root) }
         let model = makeModel()
         model.selectSource(path: folders.source.path)
         model.selectLocalDestination(path: folders.destination.path)
+
+        let syncthingEntries = [".stfolder/marker", ".stignore", ".stversions/archived.flac"]
+        let destinationMetadata = Data("destination metadata".utf8)
+        for path in syncthingEntries {
+            let source = folders.source.appendingPathComponent(path)
+            try manager.createDirectory(at: source.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("source metadata".utf8).write(to: source)
+            if destinationHasSyncthing {
+                let destination = folders.destination.appendingPathComponent(path)
+                try manager.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try destinationMetadata.write(to: destination)
+            }
+        }
+
         let track = taggedTrack()
         try track.write(to: folders.source.appendingPathComponent("new.flac"))
+        for folder in [folders.source, folders.destination] {
+            try manager.createDirectory(at: folder.appendingPathComponent("album"), withIntermediateDirectories: false)
+        }
+        try track.write(to: folders.source.appendingPathComponent("album/updated.flac"))
+        let updatedTrack = folders.destination.appendingPathComponent("album/updated.flac")
+        let oldTrack = Data("old track".utf8)
+        try oldTrack.write(to: updatedTrack)
         let obsolete = folders.destination.appendingPathComponent("obsolete.flac")
-        try Data("obsolete".utf8).write(to: obsolete)
+        let nestedIgnore = folders.destination.appendingPathComponent("album/.stignore")
+        for file in [obsolete, nestedIgnore] {
+            try Data("obsolete".utf8).write(to: file)
+        }
         let targetIndex = folders.destination.appendingPathComponent("library.json")
         let oldIndex = Data("old index".utf8)
         try oldIndex.write(to: targetIndex)
@@ -400,9 +435,15 @@ final class SyncViewModelTests: XCTestCase {
         model.checkSync()
         await eventually { !model.isChecking }
         XCTAssertEqual(model.preview.newFiles, ["new.flac"])
-        XCTAssertEqual(model.preview.deletedFiles, ["obsolete.flac"])
+        XCTAssertEqual(model.preview.modifiedFiles, ["album/updated.flac"])
+        XCTAssertEqual(Set(model.preview.deletedFiles), ["album/.stignore", "obsolete.flac"])
+        XCTAssertTrue(model.preview.newFolders.isEmpty)
+        XCTAssertEqual(model.preview.destinationDeletionCount, 2)
         XCTAssertTrue(model.canSync)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: obsolete.path))
+        XCTAssertTrue(manager.fileExists(atPath: obsolete.path))
+        XCTAssertTrue(manager.fileExists(atPath: nestedIgnore.path))
+        XCTAssertFalse(manager.fileExists(atPath: folders.destination.appendingPathComponent("new.flac").path))
+        XCTAssertEqual(try Data(contentsOf: updatedTrack), oldTrack)
         XCTAssertEqual(try Data(contentsOf: targetIndex), oldIndex)
 
         model.performSync()
@@ -412,12 +453,24 @@ final class SyncViewModelTests: XCTestCase {
         XCTAssertTrue(model.progress.indexSummary.previousIndexRemoved)
         XCTAssertTrue(model.progress.indexSummary.newIndexPublished)
         XCTAssertEqual(model.progress.completedSummary.newFiles, 1)
-        XCTAssertEqual(model.progress.completedSummary.deletedFiles, 1)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: obsolete.path))
+        XCTAssertEqual(model.progress.completedSummary.modifiedFiles, 1)
+        XCTAssertEqual(model.progress.completedSummary.deletedFiles, 2)
+        XCTAssertFalse(manager.fileExists(atPath: obsolete.path))
+        XCTAssertFalse(manager.fileExists(atPath: nestedIgnore.path))
         XCTAssertEqual(try Data(contentsOf: folders.destination.appendingPathComponent("new.flac")), track)
+        XCTAssertEqual(try Data(contentsOf: updatedTrack), track)
         XCTAssertEqual(try Data(contentsOf: targetIndex), try Data(contentsOf: folders.source.appendingPathComponent("library.json")))
         let index = try await LocalLibraryManifestLoader.load(from: folders.destination)
-        XCTAssertEqual(index.files.map(\.relativePath), ["new.flac"])
+        XCTAssertEqual(Set(index.files.map(\.relativePath)), ["album/updated.flac", "new.flac"])
+        if destinationHasSyncthing {
+            for path in syncthingEntries {
+                XCTAssertEqual(try Data(contentsOf: folders.destination.appendingPathComponent(path)), destinationMetadata)
+            }
+        } else {
+            for name in [".stfolder", ".stignore", ".stversions"] {
+                XCTAssertFalse(manager.fileExists(atPath: folders.destination.appendingPathComponent(name).path))
+            }
+        }
     }
 
     @MainActor

@@ -1,7 +1,5 @@
 # MusiCards Sync — current guide
 
-Checked against source: 2026-12-05. This replaces the earlier cleanup brief;
-its requests to add a ViewModel/tests are historical, not unfinished instructions.
 Read [AGENTS.md](../../AGENTS.md) and [the current handoff](../HANDOFF.md) first.
 Current versions/build evidence belong there; packaging rules are in [Release](../RELEASE.md).
 
@@ -119,6 +117,28 @@ need library.json; its copied files still need their MusicBrainz tags/catalog sc
 - Hungarian accented-name copying was verified. The recorded iconv path rejects
   some emoji filenames; do not claim all Unicode transfer is solved or change
   normalization without collision/round-trip and actual-copy regression tests.
+
+## Syncthing on a mirror destination
+
+Dropbox can remain the source of truth while MusiCards Sync mirrors it to a
+Syncthing Send Only destination and Syncthing replicates that copy to a Receive
+Only destination.
+
+The shared music-transfer arguments include `--filter=-sr /.stfolder`,
+`--filter=-sr /.stignore` and `--filter=-sr /.stversions`. Each rule hides the
+root entry on the sender and protects it on the receiver, including directory
+contents, even with `--delete-excluded`. Check, the type-change probe, the main
+transfer and Verify share these rules for local and SSH destinations. A plain
+destination gets no marker directories. Nested names still follow ordinary
+mirror rules. In the Send Only → Receive Only setup, Syncthing's download
+temporary files belong to the downstream destination.
+
+rsync uses temporary files and renames them into place as each transfer
+completes. Syncthing can observe changes during the full mirror operation.
+The existing index invalidation and publication steps can leave
+`library.json` temporarily absent on both the rsync destination and the
+downstream replica. After publication, Syncthing can replicate the new index
+as an ordinary library file.
 
 ## Safety and presentation invariants
 

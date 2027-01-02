@@ -183,6 +183,25 @@ python3 -B -m unittest discover -s Tools/UPnP -p 'test_didl_playlist_probe.py'
 7. Record the actual tested/submitted/approved version and date in the handoff.
    A signed archive, submitted build and live Store version are different states.
 
-For Sync packaging preserve the separate-component license/source material in
-[ThirdParty/rsync](../ThirdParty/rsync/README.md). Historical packaging intentions
-are not evidence that a distributable DMG or notarization has been completed.
+## Distributing MusiCards Sync
+
+Archive the `MusiCards Sync` scheme in Release for macOS. Sign the bundled rsync
+and metadata worker before signing the app. Use Developer ID Application,
+hardened runtime and secure timestamps for all three executables. Verify their
+arm64 architecture and the app's product version, build number and signature.
+
+Create a compressed, read-only DMG with the signed app, an Applications link
+and the [rsync license and corresponding source](../ThirdParty/rsync/README.md).
+Keep the source archive under `source/` alongside the provenance and build
+script so the packaged build instructions work.
+
+Sign the DMG with Developer ID Application, submit it with `notarytool` and
+review the Apple result and log. After acceptance, staple and validate the
+ticket on the DMG. Check its signature, mount it read-only and assess the
+app's signature and Gatekeeper status from the mounted copy.
+
+The [MusiCards Sync support page](https://hildgyorgy.github.io/app-support/musicards-sync/)
+is published from the `musicards-sync/` directory on `app-support`'s `main`
+branch. Replace the previous DMG and update its link together. After GitHub
+Pages deploys, compare the public download's SHA-256 with the verified local
+artifact and validate the downloaded ticket.
